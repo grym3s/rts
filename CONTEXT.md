@@ -3,7 +3,7 @@
 Two halves and a seam:
 
 ```
-input ──► Commands ──► sim (.NET library, deterministic, fixed-point) ──► SimState / SimEvents ──► game (Godot) / tools (headless)
+input ──► Commands ──► sim (.NET library, deterministic, fixed-point) ──► SimState / SimEvents ──► tools/sim-host ──► unreal (Unreal 5.8) / tools (headless)   [game/ = legacy Godot]
 ```
 
 - `sim/` owns all game state and rules and advances by `Tick(commands)` at a fixed rate. It depends on nothing but the .NET BCL.
