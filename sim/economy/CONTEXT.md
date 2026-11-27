@@ -24,3 +24,5 @@ A harvester walking to a live home vein fills only there, never at a vein it pas
 veins and units that are not your harvesters are ignored. Tests: `sim/tests/RefineryTests.cs` (T38 section).
 Known limits (2026-11-25): scenario refinery points remain for the old goldens (economy-2h);
 fill/deposit radii are tuning constants; SpendCommand fails silently by design (atomic, no events yet).
+Hashing preserves the default 0/1 pre-economy golden but includes materialized extra faction ledgers,
+even at starting credits.

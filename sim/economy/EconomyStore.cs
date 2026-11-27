@@ -64,11 +64,11 @@ public sealed class EconomyStore
     }
 
     /// <summary>Mix into SimWorld.StateHash — balances, pools; refinery list is static after load.
-    /// A never-touched economy (no veins, no refineries, starting balances) mixes nothing, so
-    /// pre-economy golden hashes stay byte-identical.</summary>
+    /// The untouched default two-faction economy mixes nothing, so pre-economy golden hashes
+    /// stay byte-identical; materialized extra faction ledgers are always hashed.</summary>
     public ulong Hash(ulong h)
     {
-        if (Veins.Count == 0 && Refineries.Count == 0 &&
+        if (Veins.Count == 0 && Refineries.Count == 0 && _credits.Count == 2 &&
             _credits.Values.All(c => c == StartingCredits)) return h;
         foreach (var (faction, credits) in _credits)
         {
