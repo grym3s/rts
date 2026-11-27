@@ -14,19 +14,31 @@ public sealed class EconomyStore
     public const int StartingCredits = 5000;   // economy.md: skirmish starting credits
     public const int FieldPool = 25_000;       // economy.md: resource field pool
 
-    private readonly int[] _credits = { StartingCredits, StartingCredits };
+    private readonly SortedDictionary<int, int> _credits = new()
+    {
+        [0] = StartingCredits,
+        [1] = StartingCredits,
+    };
 
-    public int Credits(int faction) => _credits[faction];
+    public IReadOnlyCollection<int> Factions => _credits.Keys;
+
+    public int Credits(int faction)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(faction);
+        return _credits.TryGetValue(faction, out var credits) ? credits : StartingCredits;
+    }
 
     /// <summary>Atomic spend: succeeds and deducts only if the balance covers it.</summary>
     public bool TrySpend(int faction, int amount)
     {
-        if (amount < 0 || _credits[faction] < amount) return false;
-        _credits[faction] -= amount;
+        if (amount < 0) return false;
+        var credits = Credits(faction);
+        if (credits < amount) return false;
+        _credits[faction] = credits - amount;
         return true;
     }
 
-    public void Deposit(int faction, int amount) => _credits[faction] += amount;
+    public void Deposit(int faction, int amount) => _credits[faction] = Credits(faction) + amount;
 
     /// <summary>Resource fields: finite pools (economy.md: 25,000 per field). Pool drains as harvesters fill.</summary>
     public sealed class Vein
@@ -57,9 +69,12 @@ public sealed class EconomyStore
     public ulong Hash(ulong h)
     {
         if (Veins.Count == 0 && Refineries.Count == 0 &&
-            _credits.All(c => c == StartingCredits)) return h;
-        foreach (var c in _credits)
-            h = (h ^ (uint)c) * 1099511628211UL;
+            _credits.Values.All(c => c == StartingCredits)) return h;
+        foreach (var (faction, credits) in _credits)
+        {
+            if (faction >= 2) h = (h ^ (uint)faction) * 1099511628211UL;
+            h = (h ^ (uint)credits) * 1099511628211UL;
+        }
         foreach (var v in Veins)
         {
             h = (h ^ (uint)v.Pool) * 1099511628211UL;
