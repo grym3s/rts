@@ -10,7 +10,8 @@ public sealed class UnitCatalog
     public record SpawnParams(string Id, Fix64 Speed, Fix64 Radius, Fix64 Hp, Fix64 Sight,
         int Faction, Fix64 Damage, Fix64 Range, int CooldownTicks,
         ArmorClass Armor, DamageType DamageType, bool Harvest,
-        int Cost, int BuildTicks, string BuiltFrom, string? DeploysTo = null, string Name = "");
+        int Cost, int BuildTicks, string BuiltFrom, string? DeploysTo = null, string Name = "",
+        MovementDomain Domain = MovementDomain.Land, TargetMask Targets = TargetMask.All);
 
     /// <summary>True when unitId names a unit this building (catalog id) fields:
     /// canon link is the unit's `builtFrom` (content/CONTEXT.md), nothing else.</summary>
@@ -46,12 +47,15 @@ public sealed class UnitCatalog
             var harvest = root.GetProperty("role").GetString() == "harvester"; // sim/economy income
             Fix64 dmg = Fix64.Zero, rng = Fix64.Zero; var cd = 0;
             var dtype = DamageType.SmallArms; // inert unless Damage > 0
+            var targets = TargetMask.All; // T25: absent weapon/targets = engage everything
             if (root.TryGetProperty("weapon", out var wp))
             {
                 dmg = Fix64.FromDouble(wp.GetProperty("damage").GetDouble());
                 rng = Fix64.FromDouble(wp.GetProperty("range").GetDouble());
                 cd = wp.GetProperty("cooldownTicks").GetInt32();
                 dtype = DamageMatrix.ParseDamageType(wp.GetProperty("damageType").GetString()!);
+                if (wp.TryGetProperty("targets", out var tg))
+                    targets = Domains.ParseTargets(tg.EnumerateArray().Select(e => e.GetString()!));
             }
             cat._byId[root.GetProperty("id").GetString()!] = new(
                 root.GetProperty("id").GetString()!, Fix64.FromDouble(speed), DefaultRadius,
@@ -60,7 +64,10 @@ public sealed class UnitCatalog
                 root.GetProperty("buildTimeSeconds").GetInt32() * Rts.Sim.Core.SimWorld.TicksPerSecond,
                 root.GetProperty("builtFrom").GetString()!,
                 root.TryGetProperty("deploysTo", out var dep) ? dep.GetString() : null,
-                root.TryGetProperty("name", out var nm) ? nm.GetString() ?? "" : "");
+                root.TryGetProperty("name", out var nm) ? nm.GetString() ?? "" : "",
+                // T25: movement domain (absent = land) and weapon target mask
+                Domains.ParseDomain(root.TryGetProperty("domain", out var dom) ? dom.GetString() : null),
+                targets);
         }
         return cat;
     }

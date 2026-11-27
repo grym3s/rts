@@ -34,6 +34,8 @@ var mapEl = doc.GetProperty("map");
 var map = new GameMap(mapEl.GetProperty("width").GetInt32(), mapEl.GetProperty("height").GetInt32());
 foreach (var r in mapEl.GetProperty("blocked").EnumerateArray())
     map.BlockRect(r[0].GetInt32(), r[1].GetInt32(), r[2].GetInt32(), r[3].GetInt32());
+// T25: typed tiles embedded as derived rects (same [x0,y0,x1,y1] shape as `blocked`).
+LoadTypedTiles(map, mapEl);
 
 // --- units (spawn order == EntityId order) ---
 var catalog = UnitCatalog.LoadFromDirectory(Path.Combine(repoRoot, "content", "units"));
@@ -46,7 +48,7 @@ if (doc.TryGetProperty("units", out var unitEls))
         units.Spawn(world.Ids.Next(),
             new FixVec2(Fix64.FromDouble(u.GetProperty("at")[0].GetDouble()), Fix64.FromDouble(u.GetProperty("at")[1].GetDouble())),
             p.Speed, p.Radius,
-            new UnitProfile(p.Faction, p.Hp, p.Sight, p.Damage, p.Range, p.CooldownTicks, p.Armor, p.DamageType, p.Harvest, p.DeploysTo));
+            new UnitProfile(p.Faction, p.Hp, p.Sight, p.Damage, p.Range, p.CooldownTicks, p.Armor, p.DamageType, p.Harvest, p.DeploysTo, p.Domain, p.Targets));
     }
 
 // --- orders + economy + production + navigation wired to the tick (steps 1-4 of sim/CONTEXT.md) ---
@@ -140,12 +142,53 @@ if (assert.ValueKind != JsonValueKind.Undefined && assert.TryGetProperty("credit
     creditIsValue = credEl.GetProperty("value").GetInt32();
 }
 
+// T25: per-unit checks evaluated at a given tick: {byTick, unit, at?, within?, hpAtLeast?, hpAtMost?}
+var unitChecks = new List<(int ByTick, int Unit, FixVec2 At, bool HasAt, Fix64 Within, Fix64 HpMin, Fix64 HpMax)>();
+if (assert.ValueKind != JsonValueKind.Undefined && assert.TryGetProperty("unitChecks", out var ucEl))
+    foreach (var c in ucEl.EnumerateArray())
+    {
+        var hasAt = c.TryGetProperty("at", out var ucAt);
+        unitChecks.Add((
+            c.GetProperty("byTick").GetInt32(),
+            c.GetProperty("unit").GetInt32(),
+            hasAt ? new FixVec2(Fix64.FromDouble(ucAt![0].GetDouble()), Fix64.FromDouble(ucAt[1].GetDouble())) : FixVec2.Zero,
+            hasAt,
+            c.TryGetProperty("within", out var wi) ? Fix64.FromDouble(wi.GetDouble()) : Fix64.One,
+            c.TryGetProperty("hpAtLeast", out var lo) ? Fix64.FromInt(lo.GetInt32()) : Fix64.MinValue,
+            c.TryGetProperty("hpAtMost", out var hi) ? Fix64.FromInt(hi.GetInt32()) : Fix64.MaxValue));
+    }
+
 // --- run ---
 var none = Array.Empty<Command>();
 for (var t = 0; t < ticks; t++)
 {
     var dueNow = commands.FindAll(c => c.Tick == t);
     world.Step(dueNow.Count > 0 ? dueNow : none);
+
+    foreach (var ck in unitChecks) // T25
+    {
+        if (ck.ByTick != t + 1) continue;
+        var u = units.Find(new EntityId(ck.Unit));
+        if (u == null)
+        {
+            Console.Error.WriteLine($"ASSERT FAIL tick {world.Tick}: unit {ck.Unit} does not exist");
+            return 1;
+        }
+        if (ck.HasAt)
+        {
+            var d = (u.Position - ck.At).Length;
+            if (d > ck.Within)
+            {
+                Console.Error.WriteLine($"ASSERT FAIL tick {world.Tick}: unit {ck.Unit} at {u.Position} is {d} from {ck.At} (limit {ck.Within})");
+                return 1;
+            }
+        }
+        if (u.Hp < ck.HpMin || u.Hp > ck.HpMax)
+        {
+            Console.Error.WriteLine($"ASSERT FAIL tick {world.Tick}: unit {ck.Unit} hp {u.Hp} not in [{ck.HpMin}, {ck.HpMax}]");
+            return 1;
+        }
+    }
 
     if (arriveBy > 0 && t + 1 == arriveBy)
     {
@@ -233,4 +276,14 @@ static string FindRepoRoot(string start)
     var dir = new DirectoryInfo(Path.GetDirectoryName(start)!);
     while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "RTS.sln"))) dir = dir.Parent;
     return dir?.FullName ?? throw new InvalidDataException("RTS.sln not found above the scenario file");
+}
+
+// T25: optional typed-tile rects on the scenario map object (parity with tools/sim-host).
+static void LoadTypedTiles(GameMap map, JsonElement mapEl)
+{
+    foreach (var (name, type) in new[]
+             { ("cliff", TileType.Cliff), ("water", TileType.Water), ("bridge", TileType.Bridge) })
+        if (mapEl.TryGetProperty(name, out var rects))
+            foreach (var r in rects.EnumerateArray())
+                map.SetTileRect(r[0].GetInt32(), r[1].GetInt32(), r[2].GetInt32(), r[3].GetInt32(), type);
 }

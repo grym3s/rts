@@ -30,7 +30,9 @@ public static class CombatSystem
 
             if (u.TargetId == EntityId.None || u.Damage.Raw == 0) continue;
             var target = units.Find(u.TargetId);
-            if (target == null || target.Hp.Raw <= 0)
+            // T25: a weapon only engages targets its `targets` mask covers (ground/air/sea);
+            // an untargetable victim is dropped exactly like a dead one.
+            if (target == null || target.Hp.Raw <= 0 || (u.Targets & Domains.CategoryOf(target.Domain)) == 0)
             {
                 u.TargetId = EntityId.None;
                 if (u.AttackMoving) continue; // resume route
@@ -127,7 +129,8 @@ public static class CombatSystem
         return t != null && t.Hp.Raw > 0;
     }
 
-    /// <summary>Nearest enemy strictly inside sight range; store order breaks distance ties.</summary>
+    /// <summary>Nearest enemy strictly inside sight range that this weapon's target mask can
+    /// engage (T25); store order breaks distance ties.</summary>
     private static EntityId Acquire(Unit u, UnitStore units)
     {
         var best = EntityId.None;
@@ -135,6 +138,7 @@ public static class CombatSystem
         foreach (var e in units.Units)
         {
             if (e.Faction == u.Faction || e.Hp.Raw <= 0) continue;
+            if ((u.Targets & Domains.CategoryOf(e.Domain)) == 0) continue; // T25: mask
             var d = (e.Position - u.Position).LengthSquared;
             if (d > u.Sight * u.Sight) continue;
             if (best == EntityId.None || d < bestD)

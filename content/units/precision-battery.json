@@ -9,6 +9,7 @@
   "cost": 1150,
   "buildTimeSeconds": 30,
   "armor": "light",
+  "domain": "land",
   "stats": {
     "hp": 86,
     "speed": 2.0,

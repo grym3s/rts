@@ -9,6 +9,7 @@
   "cost": 1050,
   "buildTimeSeconds": 30,
   "armor": "light-naval",
+  "domain": "amphibious",
   "stats": {
     "hp": 360,
     "speed": 3.5,

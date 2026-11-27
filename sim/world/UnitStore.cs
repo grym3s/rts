@@ -44,7 +44,8 @@ public sealed class UnitStore
 public sealed record UnitProfile(int Faction, Fix64 Hp, Fix64 Sight,
     Fix64 Damage, Fix64 Range, int CooldownTicks,
     ArmorClass Armor = ArmorClass.Infantry, DamageType DamageType = DamageType.SmallArms,
-    bool Harvest = false, string? DeploysTo = null);
+    bool Harvest = false, string? DeploysTo = null,
+    MovementDomain Domain = MovementDomain.Land, TargetMask Targets = TargetMask.All);
 
 /// <summary>Mutable unit state owned by the world.</summary>
 public sealed class Unit
@@ -66,6 +67,11 @@ public sealed class Unit
     public int CooldownRemaining { get; set; }
     public ArmorClass Armor { get; }
     public DamageType DamageType { get; }
+    /// <summary>T25: which tiles this unit may occupy (navigation reads this).</summary>
+    public MovementDomain Domain { get; }
+    /// <summary>T25: which target categories this weapon may engage (combat reads this).
+    /// The engagement category of a unit is <c>Domains.CategoryOf(u.Domain)</c>.</summary>
+    public TargetMask Targets { get; }
     // economy (sim/economy owns mutation; others read)
     public bool Harvest { get; }
     /// <summary>MCV-style unit (T32): the construction-yard building id a `deploy` turns it into, else null.</summary>
@@ -104,6 +110,8 @@ public sealed class Unit
         CooldownTicks = profile?.CooldownTicks ?? 0;
         Armor = profile?.Armor ?? ArmorClass.Infantry;
         DamageType = profile?.DamageType ?? DamageType.SmallArms;
+        Domain = profile?.Domain ?? MovementDomain.Land;
+        Targets = profile?.Targets ?? TargetMask.All;
         Harvest = profile?.Harvest ?? false;
         DeploysTo = profile?.DeploysTo;
     }

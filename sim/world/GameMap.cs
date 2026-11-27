@@ -2,6 +2,17 @@ using Rts.Sim.Core;
 
 namespace Rts.Sim.World;
 
+/// <summary>Map tile type (T25). Content maps carry these via their legend
+/// (`.` land, `~` water, `#` cliff, `=` bridge — content/maps/). Which domains may
+/// occupy a tile is <see cref="GameMap.IsPassable"/>; buildings never change terrain.</summary>
+public enum TileType : byte
+{
+    Land,
+    Water,
+    Cliff,
+    Bridge,
+}
+
 /// <summary>
 /// Square-cell grid world. Cell (0,0) is at the origin; cell (cx,cy) spans
 /// [cx,cx+1] x [cy,cy+1] in world units. Coordinates stay Fix64 end to end;
@@ -11,7 +22,8 @@ public sealed class GameMap
 {
     public int Width { get; }
     public int Height { get; }
-    private readonly bool[] _blocked;
+    /// <summary>T25: terrain per cell. Default Land; `Block` is the legacy cliff setter.</summary>
+    private readonly TileType[] _tiles;
     /// <summary>T31: cells covered by a building footprint (separate from terrain so a destroyed
     /// building never opens up a cliff). Owner entity id, or -1.</summary>
     private readonly int[] _structure;
@@ -27,19 +39,65 @@ public sealed class GameMap
     {
         Width = width;
         Height = height;
-        _blocked = new bool[width * height];
+        _tiles = new TileType[width * height];
         _structure = new int[width * height];
         _resource = new bool[width * height];
         Array.Fill(_structure, -1);
     }
 
     public bool InBounds(int cx, int cy) => (uint)cx < (uint)Width && (uint)cy < (uint)Height;
-    public bool IsBlocked(int cx, int cy) => InBounds(cx, cy) && _blocked[cy * Width + cx];
-    public bool IsWalkable(int cx, int cy) => InBounds(cx, cy) && !_blocked[cy * Width + cx] && _structure[cy * Width + cx] < 0;
-    /// <summary>Terrain only (ignores buildings): what the map file says.</summary>
-    public bool IsTerrainWalkable(int cx, int cy) => InBounds(cx, cy) && !_blocked[cy * Width + cx];
+    public bool IsBlocked(int cx, int cy) => InBounds(cx, cy) && _tiles[cy * Width + cx] == TileType.Cliff;
+    public bool IsWalkable(int cx, int cy) => InBounds(cx, cy) && _tiles[cy * Width + cx] != TileType.Cliff
+        && _structure[cy * Width + cx] < 0;
+    /// <summary>Terrain only (ignores buildings): what the map file says.
+    /// T25: land and bridge tiles; water and cliff are blocked terrain.</summary>
+    public bool IsTerrainWalkable(int cx, int cy) => InBounds(cx, cy)
+        && (_tiles[cy * Width + cx] == TileType.Land || _tiles[cy * Width + cx] == TileType.Bridge);
     /// <summary>Building whose footprint covers the cell, or -1.</summary>
     public int StructureAt(int cx, int cy) => InBounds(cx, cy) ? _structure[cy * Width + cx] : -1;
+
+    /// <summary>T25: terrain type of a cell (out of bounds reads as Cliff).</summary>
+    public TileType TileAt(int cx, int cy) => InBounds(cx, cy) ? _tiles[cy * Width + cx] : TileType.Cliff;
+
+    /// <summary>T25: set one cell's terrain (map load time; scenarios embed derived rects).</summary>
+    public void SetTile(int cx, int cy, TileType type)
+    {
+        if (!InBounds(cx, cy)) throw new ArgumentOutOfRangeException(nameof(cx), $"cell ({cx},{cy}) outside {Width}x{Height}");
+        _tiles[cy * Width + cx] = type;
+    }
+
+    public void SetTileRect(int x0, int y0, int x1, int y1, TileType type)
+    {
+        for (var y = y0; y <= y1; y++)
+            for (var x = x0; x <= x1; x++)
+                SetTile(x, y, type);
+    }
+
+    /// <summary>T25: terrain-only passability for a domain (ignores buildings):
+    /// land = land+bridge; naval = water+bridge (under the bridge); air = any in-bounds tile;
+    /// hover/amphibious = land+bridge+water (everything but cliff).</summary>
+    public bool IsTerrainPassable(int cx, int cy, MovementDomain domain)
+    {
+        if (!InBounds(cx, cy)) return false;
+        if (domain == MovementDomain.Air) return true;
+        return TileAt(cx, cy) switch
+        {
+            TileType.Water => domain is MovementDomain.Naval or MovementDomain.Hover or MovementDomain.Amphibious,
+            TileType.Bridge => true, // land on top, naval underneath
+            TileType.Cliff => false,
+            _ => domain is not MovementDomain.Naval, // Land tile
+        };
+    }
+
+    /// <summary>T25: can a unit of this domain stand on this cell right now?
+    /// Buildings block land/hover/amphibious movement; naval and air ignore them
+    /// (a ship passes under the bridge a building sits on; aircraft fly over).</summary>
+    public bool IsPassable(int cx, int cy, MovementDomain domain)
+    {
+        if (!IsTerrainPassable(cx, cy, domain)) return false;
+        if (domain is MovementDomain.Air or MovementDomain.Naval) return true;
+        return StructureAt(cx, cy) < 0;
+    }
 
     /// <summary>Mark a vein cell (T33): placement keeps buildings off ore.</summary>
     public void MarkResource(int cx, int cy) { if (InBounds(cx, cy)) _resource[cy * Width + cx] = true; }
@@ -85,18 +143,10 @@ public sealed class GameMap
 
     public bool TryGetFootprint(int ownerId, out (int X, int Y, int W, int H) rect) => _footprints.TryGetValue(ownerId, out rect);
 
-    public void Block(int cx, int cy)
-    {
-        if (!InBounds(cx, cy)) throw new ArgumentOutOfRangeException(nameof(cx), $"cell ({cx},{cy}) outside {Width}x{Height}");
-        _blocked[cy * Width + cx] = true;
-    }
+    /// <summary>Legacy cliff setter (pre-T25 scenarios): makes a cell impassable terrain.</summary>
+    public void Block(int cx, int cy) => SetTile(cx, cy, TileType.Cliff);
 
-    public void BlockRect(int x0, int y0, int x1, int y1)
-    {
-        for (var y = y0; y <= y1; y++)
-            for (var x = x0; x <= x1; x++)
-                Block(x, y);
-    }
+    public void BlockRect(int x0, int y0, int x1, int y1) => SetTileRect(x0, y0, x1, y1, TileType.Cliff);
 
     public static int CellOf(Fix64 v) => v.ToIntFloor();
     public static FixVec2 CellCenter(int cx, int cy) =>

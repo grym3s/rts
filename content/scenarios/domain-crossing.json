@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 2,
+  "seed": 25,
+  "ticks": 200,
+  "map": {
+    "width": 20,
+    "height": 12,
+    "blocked": [],
+    "water": [[8, 0, 11, 11]],
+    "bridge": [[8, 5, 11, 6]]
+  },
+  "units": [
+    {"unit": "rifleman", "at": [2.5, 5.5]},
+    {"unit": "gunboat", "at": [9.5, 1.5]},
+    {"unit": "falcon", "at": [2.5, 2.5]},
+    {"unit": "heavy-lander", "at": [2.5, 10.5]}
+  ],
+  "commands": [
+    {"tick": 1, "faction": 0, "type": "move", "units": [0], "target": [17.5, 5.5]},
+    {"tick": 1, "faction": 1, "type": "move", "units": [1], "target": [9.5, 10.5]},
+    {"tick": 1, "faction": 0, "type": "move", "units": [2], "target": [17.5, 2.5]},
+    {"tick": 1, "faction": 1, "type": "move", "units": [3], "target": [17.5, 10.5]}
+  ],
+  "assert": {
+    "unitChecks": [
+      {"byTick": 180, "unit": 0, "at": [17.5, 5.5], "within": 1.5},
+      {"byTick": 180, "unit": 1, "at": [9.5, 10.5], "within": 1.5},
+      {"byTick": 180, "unit": 2, "at": [17.5, 2.5], "within": 1.5},
+      {"byTick": 180, "unit": 3, "at": [17.5, 10.5], "within": 1.5}
+    ]
+  }
+}

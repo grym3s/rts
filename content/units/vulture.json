@@ -9,6 +9,7 @@
   "cost": 1850,
   "buildTimeSeconds": 40,
   "armor": "air",
+  "domain": "air",
   "stats": {
     "hp": 166,
     "speed": 6.0,

@@ -9,6 +9,7 @@
   "cost": 1050,
   "buildTimeSeconds": 30,
   "armor": "submerged",
+  "domain": "naval",
   "stats": {
     "hp": 315,
     "speed": 3.5,

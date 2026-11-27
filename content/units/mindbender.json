@@ -9,6 +9,7 @@
   "cost": 950,
   "buildTimeSeconds": 14,
   "armor": "infantry",
+  "domain": "land",
   "stats": {
     "hp": 44,
     "speed": 2.2,

@@ -47,6 +47,8 @@ public sealed class HostedWorld
         var map = new GameMap(mapEl.GetProperty("width").GetInt32(), mapEl.GetProperty("height").GetInt32());
         foreach (var r in mapEl.GetProperty("blocked").EnumerateArray())
             map.BlockRect(r[0].GetInt32(), r[1].GetInt32(), r[2].GetInt32(), r[3].GetInt32());
+        // T25: typed tiles embedded as derived rects (same [x0,y0,x1,y1] shape as `blocked`).
+        LoadTypedTiles(map, mapEl);
 
         var catalog = UnitCatalog.LoadFromDirectory(Path.Combine(repoRoot, "content", "units"));
         var world = new SimWorld(seed);
@@ -58,7 +60,7 @@ public sealed class HostedWorld
                 units.Spawn(world.Ids.Next(),
                     new FixVec2(Fix64.FromDouble(u.GetProperty("at")[0].GetDouble()), Fix64.FromDouble(u.GetProperty("at")[1].GetDouble())),
                     p.Speed, p.Radius,
-                    new UnitProfile(p.Faction, p.Hp, p.Sight, p.Damage, p.Range, p.CooldownTicks, p.Armor, p.DamageType, p.Harvest, p.DeploysTo));
+                    new UnitProfile(p.Faction, p.Hp, p.Sight, p.Damage, p.Range, p.CooldownTicks, p.Armor, p.DamageType, p.Harvest, p.DeploysTo, p.Domain, p.Targets));
             }
         var roster = new EntityId[units.Units.Count];
         for (var i = 0; i < units.Units.Count; i++) roster[i] = units.Units[i].Id;
@@ -117,6 +119,17 @@ public sealed class HostedWorld
             Power = power,
             _initialRoster = roster
         };
+    }
+
+    /// <summary>T25: optional typed-tile rects on the scenario map object
+    /// (parity with tools/scenario). Same [x0,y0,x1,y1] shape as `blocked`.</summary>
+    private static void LoadTypedTiles(GameMap map, JsonElement mapEl)
+    {
+        foreach (var (name, type) in new[]
+                 { ("cliff", TileType.Cliff), ("water", TileType.Water), ("bridge", TileType.Bridge) })
+            if (mapEl.TryGetProperty(name, out var rects))
+                foreach (var r in rects.EnumerateArray())
+                    map.SetTileRect(r[0].GetInt32(), r[1].GetInt32(), r[2].GetInt32(), r[3].GetInt32(), type);
     }
 
     /// <summary>Decode scenario-format command objects (tick-stamped). `allUnits` fills the

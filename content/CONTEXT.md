@@ -27,6 +27,7 @@ A unit file has three parts, and the split is the point: **identity is canon** (
 | `cost` | int | unit table | credits (faction-adjusted value as written in the faction file) |
 | `buildTimeSeconds` | number | unit table | ×20 = ticks at 20 t/s |
 | `armor` | enum | `Armor / Attack` | `infantry` \| `light` \| `heavy` \| `air` \| `structure`; naval extension `light-naval` \| `heavy-naval` \| `submerged` (`counter-matrix.md`) |
+| `domain` | enum | `movement domains` (T25) | `land` \| `naval` \| `air` \| `hover` \| `amphibious`; absent = `land` |
 
 ### `stats` — required object, **provisional values**
 

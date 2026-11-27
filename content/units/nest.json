@@ -9,6 +9,7 @@
   "cost": 2650,
   "buildTimeSeconds": 60,
   "armor": "heavy-naval",
+  "domain": "naval",
   "stats": {
     "hp": 720,
     "speed": 2.0,

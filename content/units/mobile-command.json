@@ -9,6 +9,7 @@
   "cost": 2500,
   "buildTimeSeconds": 30,
   "armor": "heavy",
+  "domain": "land",
   "deploysTo": "coalition-construction-yard",
   "stats": {
     "hp": 1000,
