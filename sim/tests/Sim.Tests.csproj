@@ -15,5 +15,6 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../Sim.csproj" />
+    <ProjectReference Include="../../tools/bench/Bench.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 </Project>
