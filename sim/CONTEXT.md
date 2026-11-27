@@ -29,4 +29,4 @@ Events (`core/SimWorld.Emit`) are buffered per tick and cleared at the next step
 | `production/` | live — buildings, construction, unit queues slice 2a (see `production/CONTEXT.md`) |
 | `match/` | live — win / lose (see `match/CONTEXT.md`) |
 
-Tests: `make test`. Change impact: `map/effects/CONTEXT.md`.
+Tests: `make test` (xUnit, including a process-level benchmark CLI regression; the test project builds `tools/bench` without adding a dependency to the sim library). Change impact: `map/effects/CONTEXT.md`.
