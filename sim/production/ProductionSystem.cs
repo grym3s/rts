@@ -83,7 +83,7 @@ public static class ProductionSystem
     {
         var cell = ProductionRules.FindSpawnCell(map, units, at);
         return units.Spawn(ids.Next(), cell, p.Speed, p.Radius,
-            new UnitProfile(p.Faction, p.Hp, p.Sight, p.Damage, p.Range, p.CooldownTicks, p.Armor, p.DamageType, p.Harvest, p.DeploysTo));
+            new UnitProfile(p.Faction, p.Hp, p.Sight, p.Damage, p.Range, p.CooldownTicks, p.Armor, p.DamageType, p.Harvest, p.DeploysTo, p.Engineer));
     }
 
     /// <summary>Parity gate: open when tick mod 2 != building id mod 2.

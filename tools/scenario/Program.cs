@@ -46,7 +46,7 @@ if (doc.TryGetProperty("units", out var unitEls))
         units.Spawn(world.Ids.Next(),
             new FixVec2(Fix64.FromDouble(u.GetProperty("at")[0].GetDouble()), Fix64.FromDouble(u.GetProperty("at")[1].GetDouble())),
             p.Speed, p.Radius,
-            new UnitProfile(p.Faction, p.Hp, p.Sight, p.Damage, p.Range, p.CooldownTicks, p.Armor, p.DamageType, p.Harvest, p.DeploysTo));
+            new UnitProfile(p.Faction, p.Hp, p.Sight, p.Damage, p.Range, p.CooldownTicks, p.Armor, p.DamageType, p.Harvest, p.DeploysTo, p.Engineer));
     }
 
 // --- orders + economy + production + navigation wired to the tick (steps 1-4 of sim/CONTEXT.md) ---
@@ -65,8 +65,18 @@ if (doc.TryGetProperty("refineries", out var refsEl))
         econ.Refineries.Add(new Rts.Sim.Economy.EconomyStore.Refinery(
             r.GetProperty("faction").GetInt32(),
             new FixVec2(Fix64.FromDouble(r.GetProperty("at")[0].GetDouble()), Fix64.FromDouble(r.GetProperty("at")[1].GetDouble()))));
-// Canonical tick order (see Wiki/Projects/rts-development.md, 2026-11-02): Power(1)
-// Income(2) Order(3) Production(4) Navigation(5) Deposit(6) Combat(7) Despawn(8) Match(9).
+// --- capture points (T28): optional `captures`: [{kind: "radar"|"rig", at: [x, y]}] ---
+var captures = new Rts.Sim.Capture.CaptureStore();
+if (doc.TryGetProperty("captures", out var capsEl))
+    foreach (var c in capsEl.EnumerateArray())
+        captures.Add(c.GetProperty("kind").GetString() switch
+        {
+            "radar" => Rts.Sim.Capture.CaptureKind.Radar,
+            "rig" => Rts.Sim.Capture.CaptureKind.Rig,
+            var k => throw new InvalidDataException($"unknown capture kind '{k}'"),
+        }, new FixVec2(Fix64.FromDouble(c.GetProperty("at")[0].GetDouble()), Fix64.FromDouble(c.GetProperty("at")[1].GetDouble())));
+// Canonical tick order (see sim/CONTEXT.md): Power(1) Income(2) Order(3) Production(4)
+// Navigation(5) Deposit(6) Capture(7) Combat(8) Despawn(9) Match(10).
 // Economy is split: IncomeStep credits this tick's harvest before OrderSystem/Production
 // spend; DepositStep credits arrivals after NavigationSystem has moved units, so refinery
 // proximity reads post-move positions.
@@ -81,6 +91,7 @@ world.Systems.Add((w, due) => Rts.Sim.Production.ProductionSystem.Step(
             (id, at) => orders[id] = new MoveOrder(at, new List<FixVec2>(), w.Tick)));
 world.Systems.Add((w, due) => NavigationSystem.Step(map, units, orders));
 world.Systems.Add((w, due) => Rts.Sim.Economy.EconomySystem.DepositStep(econ, units, orders, w.Tick, map, catalog.IsRefinery));
+world.Systems.Add((w, due) => Rts.Sim.Capture.CaptureSystem.Step(captures, units));
 world.Systems.Add((w, due) => CombatSystem.Step(units, orders, w.Tick, w));
 world.Systems.Add((w, due) => units.DespawnDead());
 var match = new Rts.Sim.Match.MatchState();
@@ -89,6 +100,7 @@ world.HashMixers.Add(units.Hash);
 world.HashMixers.Add(econ.Hash);
 world.HashMixers.Add(h => Rts.Sim.Production.ProductionStore.Hash(units, h));
 world.HashMixers.Add(power.Hash);
+world.HashMixers.Add(captures.Hash);
 
 // --- commands ---
 var commands = new List<Command>();

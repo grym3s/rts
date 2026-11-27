@@ -211,6 +211,12 @@ for (const s of seams) {
 }
 features.push({ type: 'rig', capture: 'engineer-or-hold', at: pt(C) });
 for (const fl of fields) features.push({ type: 'field', ...fl });
+// T28: sim-facing capture list for scenarios (radar: engineer-touch; rig: engineer-or-hold).
+const captures = [];
+for (const f of features) {
+  if (f.type === 'radar') captures.push({ kind: 'radar', at: f.at });
+  else if (f.type === 'rig') captures.push({ kind: 'rig', at: f.at });
+}
 const map = {
   schemaVersion: 1,
   id: 'tri-point',
@@ -275,6 +281,7 @@ const scenario = {
   ticks: 2400,
   map: { width: W, height: H, blocked: rects },
   veins: fields.flatMap(fl => fl.veins),
+  captures,
   units: [...formation(coalition, 'rifleman', 'lancer-mbt'), ...formation(hegemony, 'conscript', 'bulwark')],
   commands: [
     { tick: 1, faction: 0, type: 'attack-move', target: pt(shared.at) },
@@ -295,6 +302,7 @@ const skirmish = {
   ticks: 900,
   map: { width: W, height: H, blocked: rects },
   veins: fields.flatMap(fl => fl.veins),
+  captures,
   units: [{ unit: 'mobile-command', at: centreOf(coalition.main) }, { unit: 'foundry-crawler', at: centreOf(hegemony.main) }],
   commands: [
     { tick: 1, faction: 0, type: 'deploy', unit: 0 },

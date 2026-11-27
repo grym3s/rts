@@ -44,7 +44,7 @@ public sealed class UnitStore
 public sealed record UnitProfile(int Faction, Fix64 Hp, Fix64 Sight,
     Fix64 Damage, Fix64 Range, int CooldownTicks,
     ArmorClass Armor = ArmorClass.Infantry, DamageType DamageType = DamageType.SmallArms,
-    bool Harvest = false, string? DeploysTo = null);
+    bool Harvest = false, string? DeploysTo = null, bool Engineer = false);
 
 /// <summary>Mutable unit state owned by the world.</summary>
 public sealed class Unit
@@ -68,6 +68,9 @@ public sealed class Unit
     public DamageType DamageType { get; }
     // economy (sim/economy owns mutation; others read)
     public bool Harvest { get; }
+    /// <summary>Capture engineer (T28, sim/capture): role "engineer" in the unit file. Touching an
+    /// enemy or neutral capture point takes it and consumes the unit.</summary>
+    public bool Engineer { get; }
     /// <summary>MCV-style unit (T32): the construction-yard building id a `deploy` turns it into, else null.</summary>
     public string? DeploysTo { get; }
     /// <summary>Harvest load in whole credits; Carrying = full, trip to refinery.</summary>
@@ -106,5 +109,6 @@ public sealed class Unit
         DamageType = profile?.DamageType ?? DamageType.SmallArms;
         Harvest = profile?.Harvest ?? false;
         DeploysTo = profile?.DeploysTo;
+        Engineer = profile?.Engineer ?? false;
     }
 }

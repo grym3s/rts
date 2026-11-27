@@ -2089,6 +2089,36 @@
    "pool": 5000
   }
  ],
+ "captures": [
+  {
+   "kind": "radar",
+   "at": [
+    91,
+    56
+   ]
+  },
+  {
+   "kind": "radar",
+   "at": [
+    65,
+    101
+   ]
+  },
+  {
+   "kind": "radar",
+   "at": [
+    39,
+    56
+   ]
+  },
+  {
+   "kind": "rig",
+   "at": [
+    65,
+    71
+   ]
+  }
+ ],
  "units": [
   {
    "unit": "lancer-mbt",

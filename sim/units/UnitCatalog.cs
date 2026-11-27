@@ -10,7 +10,8 @@ public sealed class UnitCatalog
     public record SpawnParams(string Id, Fix64 Speed, Fix64 Radius, Fix64 Hp, Fix64 Sight,
         int Faction, Fix64 Damage, Fix64 Range, int CooldownTicks,
         ArmorClass Armor, DamageType DamageType, bool Harvest,
-        int Cost, int BuildTicks, string BuiltFrom, string? DeploysTo = null, string Name = "");
+        int Cost, int BuildTicks, string BuiltFrom, string? DeploysTo = null, string Name = "",
+        bool Engineer = false);
 
     /// <summary>True when unitId names a unit this building (catalog id) fields:
     /// canon link is the unit's `builtFrom` (content/CONTEXT.md), nothing else.</summary>
@@ -44,6 +45,7 @@ public sealed class UnitCatalog
             var faction = FactionIndex(root.GetProperty("faction").GetString());
             var armor = DamageMatrix.ParseArmor(root.GetProperty("armor").GetString()!);
             var harvest = root.GetProperty("role").GetString() == "harvester"; // sim/economy income
+            var engineer = root.GetProperty("role").GetString() == "engineer"; // sim/capture T28
             Fix64 dmg = Fix64.Zero, rng = Fix64.Zero; var cd = 0;
             var dtype = DamageType.SmallArms; // inert unless Damage > 0
             if (root.TryGetProperty("weapon", out var wp))
@@ -60,7 +62,8 @@ public sealed class UnitCatalog
                 root.GetProperty("buildTimeSeconds").GetInt32() * Rts.Sim.Core.SimWorld.TicksPerSecond,
                 root.GetProperty("builtFrom").GetString()!,
                 root.TryGetProperty("deploysTo", out var dep) ? dep.GetString() : null,
-                root.TryGetProperty("name", out var nm) ? nm.GetString() ?? "" : "");
+                root.TryGetProperty("name", out var nm) ? nm.GetString() ?? "" : "",
+                engineer);
         }
         return cat;
     }

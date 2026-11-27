@@ -331,8 +331,8 @@ public class ProtocolTests
     [Theory]
     [InlineData("chokepoint-30.json", "1727e6d2adb5efb8")]
     [InlineData("skirmish-10v10.json", "e97bc24d4f7fd6c3")] // re-pinned for T05 guard (idle units hold, chase, return): 0fbba65f760574ce -> e97bc24d4f7fd6c3
-    [InlineData("tri-point-30.json", "c209ac08ca9974f4")] // re-pinned for T34 fields: 5526cd76fdce4754 -> c209ac08ca9974f4 (ore pools hashed; same battle)
-    [InlineData("tri-point-skirmish.json", "67de1d03ad12b797")] // T36 skirmish start (MCV deploy + reactor)
+    [InlineData("tri-point-30.json", "304a4c6202df532b")] // re-pinned for T28 captures: c209ac08ca9974f4 -> 304a4c6202df532b (capture store now non-empty; same battle, no engineer near a point)
+    [InlineData("tri-point-skirmish.json", "a5b6f1122f3e4759")] // re-pinned for T28 captures: 67de1d03ad12b797 -> a5b6f1122f3e4759 (capture store now non-empty)
     [InlineData("counters-6v4.json", "39ac951e73e99076")] // re-pinned for T05 guard (idle units hold, chase, return): a418be859c7550c7 -> 39ac951e73e99076
     [InlineData("guard-hold.json", "e7a820c12422dad2")]
     [InlineData("match-end.json", "3c75053acd9d4698")]

@@ -12,9 +12,10 @@ Never: references Godot or any engine; uses floats; reads wall-clock time.
 4. production: build queues, spawn units (`production/`, live)
 5. navigation: path + avoidance + movement (`navigation/`, live)
 6. deposit: credit arrivals after movement (`economy/`, live)
-7. combat: acquire, fire, damage, death (`combat/`, live)
-8. cleanup: despawn dead
-9. match: decide win / lose (`match/`, live)
+7. capture: engineer touch, rig hold (`capture/`, live)
+8. combat: acquire, fire, damage, death (`combat/`, live)
+9. cleanup: despawn dead
+10. match: decide win / lose (`match/`, live)
 
 Events (`core/SimWorld.Emit`) are buffered per tick and cleared at the next step's start: combat emits `Shot` and `Death`, match emits `MatchEnded`. Events never enter the state hash.
 
@@ -26,6 +27,7 @@ Events (`core/SimWorld.Emit`) are buffered per tick and cleared at the next step
 | `world/`, `units/`, `orders/`, `navigation/` | live |
 | `combat/` | live — acquire/fire/damage/death (see `combat/CONTEXT.md`) |
 | `economy/` | live — credits + harvest loop slice 1 (see `economy/CONTEXT.md`) |
+| `capture/` | live — radars + rig: engineer touch, rig hold (see `capture/CONTEXT.md`) |
 | `production/` | live — buildings, construction, unit queues slice 2a (see `production/CONTEXT.md`) |
 | `match/` | live — win / lose (see `match/CONTEXT.md`) |
 
