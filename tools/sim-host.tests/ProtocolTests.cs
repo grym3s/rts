@@ -331,8 +331,8 @@ public class ProtocolTests
     [Theory]
     [InlineData("chokepoint-30.json", "1727e6d2adb5efb8")]
     [InlineData("skirmish-10v10.json", "e97bc24d4f7fd6c3")] // re-pinned for T05 guard (idle units hold, chase, return): 0fbba65f760574ce -> e97bc24d4f7fd6c3
-    [InlineData("tri-point-30.json", "c209ac08ca9974f4")] // re-pinned for T34 fields: 5526cd76fdce4754 -> c209ac08ca9974f4 (ore pools hashed; same battle)
-    [InlineData("tri-point-skirmish.json", "67de1d03ad12b797")] // T36 skirmish start (MCV deploy + reactor)
+    [InlineData("tri-point-30.json", "9cafbf3e270b76ca")] // T27: three 30-unit factions, including Ascendant at the top home
+    [InlineData("tri-point-skirmish.json", "13b90027de9182fe")] // T27: all three MCVs deploy + Coalition reactor
     [InlineData("counters-6v4.json", "39ac951e73e99076")] // re-pinned for T05 guard (idle units hold, chase, return): a418be859c7550c7 -> 39ac951e73e99076
     [InlineData("guard-hold.json", "e7a820c12422dad2")]
     [InlineData("match-end.json", "3c75053acd9d4698")]
@@ -382,6 +382,51 @@ public class ProtocolTests
 
         Assert.Equal(ticks, last.Tick);
         return last.State!.Hash;
+    }
+
+    // ---------- Tri-Point third faction (T27) ----------
+
+    [Theory]
+    [InlineData("tri-point-30.json", 30)]
+    [InlineData("tri-point-skirmish.json", 1)]
+    public void Tri_point_seats_three_distinct_factions_with_Ascendant_at_the_top_home(string scenarioFile, int unitsPerFaction)
+    {
+        var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(RepoRoot(), "content", "scenarios", scenarioFile))).RootElement;
+        var scen = new Dictionary<string, JsonElement>();
+        foreach (var p in doc.EnumerateObject())
+            if (p.Name is not ("ticks" or "commands" or "assert")) scen[p.Name] = p.Value.Clone();
+        var s = new SimHostSession(RepoRoot());
+        var init = Resp(s.Handle(JsonSerializer.Serialize(new { protocolVersion = 1, kind = "init", scenario = scen })));
+        Assert.True(init.Ok, init.Error);
+        Assert.Equal(new[] { 0, 1, 2 }, init.State!.Units.Select(u => u.Faction).Distinct().OrderBy(f => f).ToArray());
+        for (var f = 0; f < 3; f++)
+            Assert.Equal(unitsPerFaction, init.State.Units.Count(u => u.Faction == f));
+
+        var rows = JsonDocument.Parse(File.ReadAllText(Path.Combine(RepoRoot(), "content", "maps", "tri-point.json")))
+            .RootElement.GetProperty("rows").EnumerateArray().Select(r => r.GetString()!).ToArray();
+        foreach (var u in init.State.Units.Where(u => u.Faction == 2))
+        {
+            var x = u.X / (double)(1L << 32);
+            var y = u.Y / (double)(1L << 32);
+            Assert.InRange(x, 57, 73); // top main: centre (65,15), radius 8
+            Assert.InRange(y, 7, 23);
+            Assert.Equal('.', rows[(int)y][(int)x]);
+        }
+        Assert.Contains(doc.GetProperty("commands").EnumerateArray(), c => c.GetProperty("faction").GetInt32() == 2);
+        if (unitsPerFaction == 1)
+            Assert.Equal("ascendant-construction-yard", Assert.Single(init.State.Units, u => u.Faction == 2).DeploysTo);
+    }
+
+    [Fact]
+    public void Ascendant_skirmish_has_starting_credits_and_can_spend_them()
+    {
+        var s = new SimHostSession(RepoRoot());
+        var init = Resp(s.Handle("""{"protocolVersion":1,"kind":"init","scenario":{"schemaVersion":2,"seed":1,"map":{"width":8,"height":8,"blocked":[]},"units":[{"unit":"seed-core","at":[4.5,4.5]}]}}"""));
+        Assert.True(init.Ok, init.Error);
+        var spent = Resp(s.Handle("""{"protocolVersion":1,"kind":"step","tick":0,"commands":[{"tick":0,"faction":2,"type":"spend","amount":400}]}"""));
+        Assert.True(spent.Ok, spent.Error);
+        Assert.Equal(5000, Assert.Single(init.State!.Factions!, f => f.Faction == 2).Credits);
+        Assert.Equal(4600, Assert.Single(spent.State!.Factions!, f => f.Faction == 2).Credits);
     }
 
     // ---------- Tri-Point resource fields (T34) ----------

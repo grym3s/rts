@@ -3,7 +3,7 @@
 // Builds the WATER version of the map as a typed tile grid (land / water / cliff / bridge)
 // with 120-degree rotational symmetry, measures the design's distance targets, and writes:
 //   content/maps/tri-point.json          — typed tiles + features (the map itself)
-//   content/scenarios/tri-point-30.json  — 30v30 T1 combined-arms scenario on it
+//   content/scenarios/tri-point-30.json  — 30v30v30 T1 combined-arms scenario on it
 //   --preview <file.svg>                 — optional top-down preview
 // The sim has no water yet: the scenario's `blocked` = water + cliff. Bridges and land are
 // walkable. Deterministic: same script, same output. Run: node tools/mapgen/tri-point.mjs
@@ -247,7 +247,7 @@ for (let y = 0; y < H; y++) {
 for (const r of open.values()) rects.push(r);
 rects.sort((a, b) => a[1] - b[1] || a[0] - b[0]);
 
-// ---- 30v30 roster: T1 combined arms (24 line infantry + 6 MBT per side) ------------------
+// ---- 30v30v30 roster: T1 combined arms (24 line infantry + 6 MBT per side) ------------------
 function formation(n, infantry, tank) {
   // Toward the ramp: tanks in front, infantry block behind; all inside the main plateau.
   const toNat = { x: n.natural.x - n.main.x, y: n.natural.y - n.main.y };
@@ -266,8 +266,8 @@ function formation(n, infantry, tank) {
   return out;
 }
 const byId = id => nodes.find(n => n.id === id);
-const coalition = byId('coalition'), hegemony = byId('hegemony');
-// The Seam both of them border (an early Seam fight, per the design's pacing goal).
+const coalition = byId('coalition'), hegemony = byId('hegemony'), ascendant = byId('ascendant');
+// Coalition and Hegemony meet at their shared Seam; Ascendant joins from the top home.
 const shared = seams.find(s => s.between.includes('coalition') && s.between.includes('hegemony'));
 const scenario = {
   schemaVersion: 2,
@@ -275,10 +275,11 @@ const scenario = {
   ticks: 2400,
   map: { width: W, height: H, blocked: rects },
   veins: fields.flatMap(fl => fl.veins),
-  units: [...formation(coalition, 'rifleman', 'lancer-mbt'), ...formation(hegemony, 'conscript', 'bulwark')],
+  units: [...formation(coalition, 'rifleman', 'lancer-mbt'), ...formation(hegemony, 'conscript', 'bulwark'), ...formation(ascendant, 'adept', 'glaive')],
   commands: [
     { tick: 1, faction: 0, type: 'attack-move', target: pt(shared.at) },
     { tick: 1, faction: 1, type: 'attack-move', target: pt(shared.at) },
+    { tick: 1, faction: 2, type: 'attack-move', target: pt(shared.at) },
   ],
 };
 writeFileSync(join(repo, 'content', 'scenarios', 'tri-point-30.json'), JSON.stringify(scenario, null, 1) + '\n');
@@ -286,7 +287,7 @@ console.log(`tri-point: ${W}x${H}, ${rects.length} blocked rects, ${scenario.uni
 
 // ---- skirmish start (T36): the canon opening, one MCV each on its main ---------------------
 // economy.md: 5000 credits and one undeployed MCV. Unreal loads this without its commands; the
-// commands are a scripted opening for the CI golden (both deploy, Coalition adds a reactor).
+// commands are a scripted opening for the CI golden (all deploy, Coalition adds a reactor).
 const centreOf = p => { const c = cell(p); return [c.x + 0.5, c.y + 0.5]; };
 const ahead = (n, d) => { const f = unit(n.main, n.natural); return [Math.floor(n.main.x + f.x * d), Math.floor(n.main.y + f.y * d)]; };
 const skirmish = {
@@ -295,13 +296,14 @@ const skirmish = {
   ticks: 900,
   map: { width: W, height: H, blocked: rects },
   veins: fields.flatMap(fl => fl.veins),
-  units: [{ unit: 'mobile-command', at: centreOf(coalition.main) }, { unit: 'foundry-crawler', at: centreOf(hegemony.main) }],
+  units: [{ unit: 'mobile-command', at: centreOf(coalition.main) }, { unit: 'foundry-crawler', at: centreOf(hegemony.main) }, { unit: 'seed-core', at: centreOf(ascendant.main) }],
   commands: [
     { tick: 1, faction: 0, type: 'deploy', unit: 0 },
     { tick: 1, faction: 1, type: 'deploy', unit: 1 },
+    { tick: 1, faction: 2, type: 'deploy', unit: 2 },
     { tick: 205, faction: 0, type: 'place', building: 'coalition-reactor', at: ahead(coalition, 4) },
   ],
-  assert: { buildingCountIs: { count: 3 } },
+  assert: { buildingCountIs: { count: 4 } },
 };
 writeFileSync(join(repo, 'content', 'scenarios', 'tri-point-skirmish.json'), JSON.stringify(skirmish, null, 1) + '\n');
 console.log(`tri-point-skirmish: MCVs at ${skirmish.units.map(u => u.at.join(',')).join(' / ')}`);
@@ -316,7 +318,7 @@ if (previewPath) {
     svg += `<rect x="${x}" y="${y}" width="${x1 - x + 1}" height="1" fill="${col[t]}"/>`; x = x1 + 1;
   }
   const dot = (p, c, r = 0.6) => `<circle cx="${p[0]}" cy="${p[1]}" r="${r}" fill="${c}"/>`;
-  for (const u of scenario.units) svg += dot(u.at, scenario.units.indexOf(u) < 30 ? '#e04030' : '#3070e0', 0.45);
+  for (const u of scenario.units) svg += dot(u.at, ['#e04030', '#3070e0', '#b060e0'][Math.floor(scenario.units.indexOf(u) / 30)], 0.45);
   for (const fl of fields) for (const v of fl.veins)
     svg += `<rect x="${v.at[0] - 0.5}" y="${v.at[1] - 0.5}" width="1" height="1" fill="#d9b21c"/>`;
   for (const f of features) if (f.type === 'radar') svg += dot(f.at, '#ffd24a', 1.2);
