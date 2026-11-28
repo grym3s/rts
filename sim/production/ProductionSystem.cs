@@ -74,7 +74,12 @@ public static class ProductionSystem
             var unitId = b.Queue[0];
             b.Queue.RemoveAt(0);
             var trained = SpawnUnit(unitsCatalog.Get(unitId), map, units, ids, u.Position);
-            if (trained is not null && b.Rally is { } rally) rallyTo?.Invoke(trained.Id, rally); // T37: walk to the rally point
+            if (trained is null)
+            {
+                // T25: no valid launch cell — refund the paid order, never silently discard it
+                refund(u.Faction, unitsCatalog.Get(unitId).Cost);
+            }
+            else if (b.Rally is { } rally) rallyTo?.Invoke(trained.Id, rally); // T37: walk to the rally point
             if (b.Queue.Count > 0) { b.QueueHeadRemaining = unitsCatalog.Get(b.Queue[0]).BuildTicks; b.QueueEnqueuedAtTick = tick; }
         }
     }

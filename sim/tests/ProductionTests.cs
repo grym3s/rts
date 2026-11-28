@@ -213,11 +213,39 @@ public class ProductionTests
         for (var i = 0; i < 1000; i++) x.Step();
         var shipyard = x.Units.Units.Single(u => u.Building?.Id == "hegemony-shipyard");
         var before = x.Units.Units.Count;
+        var creditsBefore = x.Econ.Credits(1);
         x.Step(new[] { new TrainCommand(x.Sim.Tick, 1, shipyard.Id, "gunboat") });
+        Assert.Equal(creditsBefore - 475, x.Econ.Credits(1)); // spent on enqueue
         for (var i = 0; i < 450; i++) x.Step();
         // no gunboat spawned: no unusable ship on land
         Assert.Equal(before, x.Units.Units.Count);
         Assert.Empty(shipyard.Building!.Queue); // the queue slot was consumed, not re-queued
+        Assert.Equal(creditsBefore, x.Econ.Credits(1)); // the paid order was refunded, not silently discarded
+    }
+
+    [Fact]
+    public void LandUnitWithNoLaunchCellRefundsThePaidOrder()
+    {
+        var x = World();
+        x.Step(new[] { new PlaceBuildingCommand(x.Sim.Tick, 0, "coalition-construction-yard", At(5, 5)) });
+        for (var i = 0; i < 200; i++) x.Step();
+        x.Step(new[] { new PlaceBuildingCommand(x.Sim.Tick, 0, "coalition-barracks", At(9, 5)) });
+        for (var i = 0; i < 400; i++) x.Step();
+        var barracks = x.Units.Units.Single(u => u.Building?.Id == "coalition-barracks");
+        // block every ring cell around the barracks so no launch cell exists
+        for (var r = 1; r <= 4; r++)
+            for (var dy = -r; dy <= r; dy++)
+                for (var dx = -r; dx <= r; dx++)
+                    if (Math.Max(Math.Abs(dx), Math.Abs(dy)) == r)
+                        x.Map.SetTile(9 + dx, 5 + dy, Rts.Sim.World.TileType.Cliff);
+        var before = x.Units.Units.Count;
+        var creditsBefore = x.Econ.Credits(0);
+        x.Step(new[] { new TrainCommand(x.Sim.Tick, 0, barracks.Id, "rifleman") });
+        Assert.Equal(creditsBefore - 125, x.Econ.Credits(0)); // spent on enqueue
+        for (var i = 0; i < 200; i++) x.Step(); // rifleman builds in 6s = 120t
+        Assert.Equal(before, x.Units.Units.Count);
+        Assert.Empty(barracks.Building!.Queue);
+        Assert.Equal(creditsBefore, x.Econ.Credits(0)); // refunded the paid order
     }
 
     [Fact]
