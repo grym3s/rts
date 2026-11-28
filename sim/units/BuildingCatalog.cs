@@ -59,7 +59,9 @@ public sealed class BuildingCatalog
                 root.GetProperty("category").GetString()!,
                 root.GetProperty("cost").GetInt32(),
                 root.GetProperty("buildTimeSeconds").GetInt32() * SimWorld.TicksPerSecond,
-                Fix64.FromDouble(root.GetProperty("stats").GetProperty("hp").GetDouble()),
+                // T29: Phase Turret's tax on declared HP (same canon as the Phase units)
+                Fix64.FromDouble(root.GetProperty("stats").GetProperty("hp").GetDouble() *
+                    (100 - UnitCatalog.TaxPct(root, "phaseHpTax")) / 100),
                 root.GetProperty("prereq").ValueKind == JsonValueKind.Null ? null : root.GetProperty("prereq").GetString(),
                 root.TryGetProperty("power", out var powerEl) ? powerEl.GetInt32() : 0,
                 fpW, fpH,

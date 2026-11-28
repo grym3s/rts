@@ -26,6 +26,7 @@
   },
   "verbs": {
     "phases": true,
-    "detectRadius": 8
+    "detectRadius": 8,
+    "phaseDpsTax": 15
   }
 }

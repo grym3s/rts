@@ -55,6 +55,10 @@ public sealed class UnitCatalog
             var speed = stats.GetProperty("speed").GetDouble();
             var hp = stats.GetProperty("hp").GetDouble();
             var sight = stats.TryGetProperty("sight", out var sg) ? sg.GetDouble() : 0.0;
+            // T29: a Phase-capable unit pays a percent of its declared HP or damage for the
+            // phasing mechanic (canon: -15%); applied once here, the sim sees only taxed stats
+            var phaseHpTax = TaxPct(root, "phaseHpTax");
+            var phaseDpsTax = TaxPct(root, "phaseDpsTax");
             var faction = FactionIndex(root.GetProperty("faction").GetString());
             var armorName = root.GetProperty("armor").GetString()!;
             var armor = DamageMatrix.ParseArmor(armorName);
@@ -68,7 +72,7 @@ public sealed class UnitCatalog
             var dtype = DamageType.SmallArms; // inert unless Damage > 0
             if (root.TryGetProperty("weapon", out var wp))
             {
-                dmg = Fix64.FromDouble(wp.GetProperty("damage").GetDouble());
+                dmg = Fix64.FromDouble(wp.GetProperty("damage").GetDouble() * (100 - phaseDpsTax) / 100);
                 rng = Fix64.FromDouble(wp.GetProperty("range").GetDouble());
                 cd = wp.GetProperty("cooldownTicks").GetInt32();
                 dtype = DamageMatrix.ParseDamageType(wp.GetProperty("damageType").GetString()!);
@@ -78,7 +82,7 @@ public sealed class UnitCatalog
             }
             cat._byId[root.GetProperty("id").GetString()!] = new(
                 root.GetProperty("id").GetString()!, Fix64.FromDouble(speed), DefaultRadius,
-                Fix64.FromDouble(hp), Fix64.FromDouble(sight), faction, dmg, rng, cd, armor, dtype, harvest,
+                Fix64.FromDouble(hp * (100 - phaseHpTax) / 100), Fix64.FromDouble(sight), faction, dmg, rng, cd, armor, dtype, harvest,
                 root.GetProperty("cost").GetInt32(),
                 root.GetProperty("buildTimeSeconds").GetInt32() * Rts.Sim.Core.SimWorld.TicksPerSecond,
                 root.GetProperty("builtFrom").GetString()!,
@@ -154,6 +158,10 @@ public sealed class UnitCatalog
     /// <summary>T29: a boolean owned-verb flag under `verbs` (absent = false).</summary>
     internal static bool Verb(JsonElement root, string name) =>
         root.TryGetProperty("verbs", out var v) && v.TryGetProperty(name, out var f) && f.ValueKind == JsonValueKind.True;
+
+    /// <summary>T29: percent of a declared stat the unit pays for an owned mechanic (absent = 0).</summary>
+    internal static int TaxPct(JsonElement root, string name) =>
+        root.TryGetProperty("verbs", out var v) && v.TryGetProperty(name, out var t) ? (int)t.GetDouble() : 0;
 
     /// <summary>T33: the harvester a refinery ships and drops off at (a harvester unit whose
     /// `builtFrom` is this building), first by ordinal id; null when the building is no refinery.</summary>
