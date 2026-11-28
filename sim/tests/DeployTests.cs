@@ -187,6 +187,7 @@ public class DeployTests
 
         var near = Enemy("engineer", 15, 12); // 5 cells: in range, and unarmed so it can't fight back
         var far = Enemy("engineer", 30, 12);  // 20 cells: out of range
+        near.Stance = Stance.Guard; // T40: an engineer would flee the turret; this one stands
         for (var i = 0; i < 60; i++) x.Step();
         Assert.Equal(near.MaxHp, near.Hp); // still under construction: silent
 

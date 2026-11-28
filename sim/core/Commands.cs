@@ -17,8 +17,64 @@ public sealed class EntityIdAllocator
 /// <summary>A tick-stamped input crossing the sim boundary. Everything the player or AI does is one of these.</summary>
 public abstract record Command(int Tick, int Faction);
 
-public sealed record MoveCommand(int Tick, int Faction, EntityId[] Units, FixVec2 Target, bool Queue) : Command(Tick, Faction);
-public sealed record AttackMoveCommand(int Tick, int Faction, EntityId[] Units, FixVec2 Target, bool Queue) : Command(Tick, Faction);
+/// <summary>`Formation` (T40, optional): null or `Formation.None` = everyone heads for Target and
+/// spreads on arrival; otherwise each unit gets its own slot around Target and the group moves at its
+/// slowest member's speed (sim/orders `Formations`).</summary>
+public sealed record MoveCommand(int Tick, int Faction, EntityId[] Units, FixVec2 Target, bool Queue,
+    Formation? Formation = null) : Command(Tick, Faction);
+public sealed record AttackMoveCommand(int Tick, int Faction, EntityId[] Units, FixVec2 Target, bool Queue,
+    Formation? Formation = null) : Command(Tick, Faction);
+
+/// <summary>T40: which kind leads a mixed group. None = no ranks by kind.</summary>
+public enum FormationOrder { None, VehiclesFront, InfantryFront }
+/// <summary>T40: the group's shape. None with an Order set = a box.</summary>
+public enum FormationShape { None, Line, Column, Wedge, Box }
+/// <summary>T40: how a group moves together. Loose = wider gaps between slots.</summary>
+public sealed record Formation(FormationOrder Order, FormationShape Shape, bool Loose)
+{
+    public static readonly Formation None = new(FormationOrder.None, FormationShape.None, false);
+    public bool Active => Order != FormationOrder.None || Shape != FormationShape.None;
+}
+
+/// <summary>T40: what a unit does on its own. Guard holds its spot and shoots what comes into range;
+/// Pursue chases what it sees (up to a leash) and walks back; Flee never engages on its own and
+/// runs to the nearest friend when hit.</summary>
+public enum Stance { Guard, Pursue, Flee }
+
+/// <summary>T40: set the stance of own units. Not an order: it doesn't stop what they're doing,
+/// except an automatic chase, which a switch away from Pursue calls off.</summary>
+public sealed record StanceCommand(int Tick, int Faction, EntityId[] Units, Stance Stance) : Command(Tick, Faction);
+
+/// <summary>T40: the wire names of stances and formations (host protocol, scenario files):
+/// guard / pursue / flee; none / vehicles-front / infantry-front; none / line / column / wedge / box.
+/// Null for a name it doesn't know (the decoders turn that into an error).</summary>
+public static class T40Names
+{
+    public static string Name(Stance s) => s switch { Stance.Pursue => "pursue", Stance.Flee => "flee", _ => "guard" };
+    public static Stance? ParseStance(string? s) => s switch
+    {
+        "guard" => Stance.Guard,
+        "pursue" => Stance.Pursue,
+        "flee" => Stance.Flee,
+        _ => null,
+    };
+    public static FormationOrder? ParseOrder(string? s) => s switch
+    {
+        null or "none" => FormationOrder.None,
+        "vehicles-front" => FormationOrder.VehiclesFront,
+        "infantry-front" => FormationOrder.InfantryFront,
+        _ => null,
+    };
+    public static FormationShape? ParseShape(string? s) => s switch
+    {
+        null or "none" => FormationShape.None,
+        "line" => FormationShape.Line,
+        "column" => FormationShape.Column,
+        "wedge" => FormationShape.Wedge,
+        "box" => FormationShape.Box,
+        _ => null,
+    };
+}
 public sealed record AttackCommand(int Tick, int Faction, EntityId[] Units, EntityId Target, bool Queue) : Command(Tick, Faction);
 public sealed record StopCommand(int Tick, int Faction, EntityId[] Units) : Command(Tick, Faction);
 

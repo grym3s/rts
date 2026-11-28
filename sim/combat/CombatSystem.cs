@@ -13,7 +13,7 @@ public static class CombatSystem
     /// `events` (optional) receives a Shot per hit and a Death per kill (T09). `lowPower(faction)`
     /// (economy.md low-power rule): while true, that side's defense buildings hold fire.</summary>
     public static void Step(UnitStore units, Dictionary<EntityId, MoveOrder> orders, int tick, SimWorld? events = null,
-        Func<int, bool>? lowPower = null)
+        Func<int, bool>? lowPower = null, GameMap? map = null)
     {
         OwnedVerbs.RefreshAuras(units, tick); // T29 Marking: post-move positions, before anyone fires
         Support.Refresh(units, tick, lowPower); // shields (Anchor, Warden) and cloaks, before anyone fires
@@ -35,6 +35,7 @@ public static class CombatSystem
                 else u.AttackMoving = false; // route finished: from here on the unit guards where it stopped
             }
 
+            if (u.Stance == Stance.Flee && u.Building == null && u.Speed.Raw > 0) Flee(u, units, orders, tick, map); // T40
             if (u.Damage.Raw != 0) Guard(u, units, orders, tick);
 
             if (u.CooldownRemaining > 0) u.CooldownRemaining--;
@@ -96,6 +97,7 @@ public static class CombatSystem
         if (u.MarksOnHit) OwnedVerbs.Mark(target, u.Faction, tick + OwnedVerbs.OnHitTicks);
         var wasAlive = target.Hp.Raw > 0;
         target.Hp -= applied;
+        if (u.Faction != target.Faction) { target.LastHitTick = tick; target.LastAttacker = u.Id; } // T40 Flee
         events?.Emit(SimEventKind.Shot, u.Id, target.Id, applied);
         if (wasAlive && target.Hp.Raw <= 0)
             events?.Emit(SimEventKind.Death, target.Id, u.Id, faction: target.Faction);
@@ -182,7 +184,30 @@ public static class CombatSystem
             return;
         }
 
+        if (u.Stance == Stance.Flee) return; // T40: fights only when told to
+
         var hasLive = HasLiveTarget(u, units);
+        if (u.Stance == Stance.Guard)
+        {
+            // T40 hold: never moves on its own; shoots the nearest enemy in reach and lets it go
+            // once it leaves reach (it doesn't follow)
+            if (u.Guarding)
+            {
+                if (hasLive && InReach(u, units.Find(u.TargetId)!)) return;
+                u.TargetId = EntityId.None;
+                u.Guarding = false;
+                hasLive = false;
+            }
+            if (hasOrder || hasLive) return;
+            var near = Acquire(u, units, tick, inReach: true);
+            if (near == EntityId.None) return;
+            u.GuardAnchor = u.Position;
+            u.Guarding = true;
+            u.TargetId = near;
+            return;
+        }
+
+        // T40 Pursue (T05's guard): chase within the leash, then walk back
         if (u.Guarding)
         {
             var leash = u.Sight * LeashSights;
@@ -206,6 +231,62 @@ public static class CombatSystem
         u.TargetId = found;
     }
 
+    private static bool InReach(Unit u, Unit t) =>
+        (t.Position - u.Position).Length <= u.Range + u.Radius + t.Radius;
+
+    /// <summary>T40 Flee: how far it looks for a friend to run to, how far it runs with none, and
+    /// how close counts as already being with one.</summary>
+    public static readonly Fix64 FleeSearch = Fix64.FromInt(20);
+    public static readonly Fix64 FleeDistance = Fix64.FromInt(6);
+    public static readonly Fix64 FleeSafe = Fix64.FromInt(2);
+
+    /// <summary>T40 Flee: a unit hit by an enemy while it has nothing else to do runs to the nearest
+    /// friendly armed unit or building that isn't on the attacker's side of it; with none in
+    /// reach it runs FleeDistance straight away from the attacker. Arriving ends the run. Any order
+    /// (and an explicit attack) comes first; a working harvester keeps working.</summary>
+    private static void Flee(Unit u, UnitStore units, Dictionary<EntityId, MoveOrder> orders, int tick, GameMap? map)
+    {
+        if (u.Fleeing)
+        {
+            if (orders.ContainsKey(u.Id)) return;
+            u.Fleeing = false; // got there
+        }
+        if (u.LastAttacker == EntityId.None || u.LastHitTick < tick - 1 || u.Inside != EntityId.None) return;
+        if (orders.ContainsKey(u.Id) || HasLiveTarget(u, units) || u.AttackMoving || u.BridgeTarget >= 0
+            || u.CaptureTarget != EntityId.None || u.BoardTarget != EntityId.None) return;
+        if (u.Harvest && (u.HomeVein >= 0 || u.Load > 0)) return;
+        var from = units.Find(u.LastAttacker)?.Position ?? u.Position;
+        var toFoe = from - u.Position;
+        Unit? best = null;
+        var bestD = Fix64.Zero;
+        foreach (var e in units.Units)
+        {
+            if (e == u || e.Faction != u.Faction || e.Hp.Raw <= 0 || e.Inside != EntityId.None) continue;
+            if (e.Damage.Raw == 0 && e.Building == null) continue;
+            if ((e.Position - u.Position).Dot(toFoe).Raw > 0) continue; // on the attacker's side
+            var d = (e.Position - u.Position).LengthSquared;
+            if (d > FleeSearch * FleeSearch) continue;
+            if (best == null || d < bestD) { best = e; bestD = d; }
+        }
+        FixVec2 to;
+        if (best != null)
+        {
+            if (bestD <= FleeSafe * FleeSafe) return; // already with a friend
+            to = best.Position;
+        }
+        else
+        {
+            var away = (u.Position - from).Normalized();
+            if (away == FixVec2.Zero) return;
+            to = u.Position + away * FleeDistance;
+            if (map != null)
+                to = new FixVec2(Fix64.Min(Fix64.FromInt(map.Width) - Fix64.Half, Fix64.Max(Fix64.Half, to.X)),
+                    Fix64.Min(Fix64.FromInt(map.Height) - Fix64.Half, Fix64.Max(Fix64.Half, to.Y)));
+        }
+        u.Fleeing = true;
+        orders[u.Id] = new MoveOrder(to, new List<FixVec2>(), tick);
+    }
+
     private static void ReturnToAnchor(Unit u, Dictionary<EntityId, MoveOrder> orders, int tick)
     {
         u.TargetId = EntityId.None;
@@ -227,7 +308,7 @@ public static class CombatSystem
 
     /// <summary>Nearest enemy strictly inside sight range that the weapon can engage; store order
     /// breaks distance ties.</summary>
-    private static EntityId Acquire(Unit u, UnitStore units, int tick)
+    private static EntityId Acquire(Unit u, UnitStore units, int tick, bool inReach = false)
     {
         var best = EntityId.None;
         var bestD = Fix64.Zero;
@@ -237,6 +318,7 @@ public static class CombatSystem
             if (e.Inside != EntityId.None || !Support.CanSee(u.Faction, e, tick)) continue; // carried, or cloaked and undetected
             var d = (e.Position - u.Position).LengthSquared;
             if (d > u.Sight * u.Sight) continue;
+            if (inReach && !InReach(u, e)) continue; // T40 Guard: only what it can shoot from here
             if (best == EntityId.None || d < bestD)
             {
                 best = e.Id;

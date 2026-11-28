@@ -274,6 +274,7 @@ public class AbilityTests
         Assert.False(far.Cloaked);
         var foe = a.Unit("rifleman", 1, 25.5, 20.5);
         foe.Hp = Fix64.FromInt(10000);
+        adept.Stance = Stance.Pursue; // T40: walk up and shoot (Guard would wait in place)
         a.RunUntil(() => a.Seen.Any(e => e.Kind == SimEventKind.Shot && e.Subject == adept.Id), 200);
         Assert.True(adept.RevealedUntilTick > a.W.Tick - 1);
         Assert.True(Rts.Sim.Combat.Support.CanSee(1, adept, a.W.Tick - 1));

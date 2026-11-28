@@ -89,8 +89,10 @@ public sealed class HostedWorld
                 ? new FixVec2(Fix64.FromDouble(target[0].GetDouble()), Fix64.FromDouble(target[1].GetDouble())) : FixVec2.Zero;
             commands.Add(c.GetProperty("type").GetString() switch
             {
-                "move" => new MoveCommand(tick, faction, unitIds, tgt, false),
-                "attack-move" => new AttackMoveCommand(tick, faction, unitIds, tgt, false),
+                "move" => new MoveCommand(tick, faction, unitIds, tgt, false, DecodeFormation(c)),
+                "attack-move" => new AttackMoveCommand(tick, faction, unitIds, tgt, false, DecodeFormation(c)),
+                "stance" => new StanceCommand(tick, faction, unitIds, T40Names.ParseStance(c.TryGetProperty("stance", out var st) ? st.GetString() : null)
+                    ?? throw new ProtocolException("malformed_request", "stance must be guard, pursue or flee")),
                 "attack" => new AttackCommand(tick, faction, unitIds, DecodeAttackTarget(hasTgt ? target : null), false),
                 "stop" => new StopCommand(tick, faction, unitIds),
                 "spend" => new SpendCommand(tick, faction, c.GetProperty("amount").GetInt32()),
@@ -115,6 +117,18 @@ public sealed class HostedWorld
         }
 
         return commands;
+    }
+
+    /// <summary>T40: optional `formation = {order, shape, loose}` on move / attack-move.</summary>
+    private static Formation? DecodeFormation(JsonElement c)
+    {
+        if (!c.TryGetProperty("formation", out var f) || f.ValueKind == JsonValueKind.Null) return null;
+        if (f.ValueKind != JsonValueKind.Object) throw new ProtocolException("malformed_request", "formation must be an object");
+        string? Str(string k) => f.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+        var order = T40Names.ParseOrder(Str("order")) ?? throw new ProtocolException("malformed_request", "formation order must be none, vehicles-front or infantry-front");
+        var shape = T40Names.ParseShape(Str("shape")) ?? throw new ProtocolException("malformed_request", "formation shape must be none, line, column, wedge or box");
+        var loose = f.TryGetProperty("loose", out var l) && l.ValueKind == JsonValueKind.True;
+        return new Formation(order, shape, loose);
     }
 
     /// <summary>An `attack` command's `target` is an entity id — strictly a JSON integer
@@ -176,6 +190,7 @@ public sealed class HostedWorld
                 for (var i = Math.Max(0, o.Waypoint); i < o.Path.Count && path.Count < HostDebug.MaxPathPoints; i++)
                     path.Add([o.Path[i].X.Raw, o.Path[i].Y.Raw]);
             var state = u.Returning ? "returning"
+                : u.Fleeing ? "flee"
                 : u.Guarding ? "guard"
                 : u.AttackMoving ? "attack-move"
                 : u.TargetId != EntityId.None ? "attack"
@@ -249,7 +264,8 @@ public sealed class HostedWorld
                 a.HoldCapture ? Rts.Sim.Combat.Control.StateOf(u, Units).ToString().ToLowerInvariant() : null,
                 a.HoldCapture && u.HoldProgress > 0 ? u.HoldFaction : null,
                 a.HoldCapture ? u.HoldProgress : null,
-                a.HoldCapture ? Rts.Sim.Combat.Control.HoldTicks : null));
+                a.HoldCapture ? Rts.Sim.Combat.Control.HoldTicks : null,
+                u.Building == null ? T40Names.Name(u.Stance) : null));
         }
 
         var factions = new List<HostFaction>(2);

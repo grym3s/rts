@@ -305,6 +305,7 @@ bool URtsSimHostBridge::Step(const FString& RequestJson, double TimeoutSeconds, 
 				UO->TryGetNumberField(TEXT("holdFaction"), U.HoldFaction);
 				UO->TryGetNumberField(TEXT("hold"), U.Hold);
 				UO->TryGetNumberField(TEXT("holdNeed"), U.HoldNeed);
+				UO->TryGetStringField(TEXT("stance"), U.Stance); // T40
 				UO->TryGetNumberField(TEXT("bridge"), U.Bridge); // T28: bridge huts only
 				UO->TryGetStringField(TEXT("type"), U.Type); // T29 owned verbs (all optional)
 				UO->TryGetBoolField(TEXT("marked"), U.bMarked);

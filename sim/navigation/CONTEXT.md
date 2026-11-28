@@ -16,4 +16,4 @@ Runs at: tick step 3 (see ../CONTEXT.md). Plan budget: ≤25 A* runs/tick, spawn
 Tests: `../tests/NavigationTests.cs`, `../tests/FootprintTests.cs`, `../tests/TerrainDomainTests.cs`; golden replay `content/scenarios/chokepoint-30.json`.
 Do NOT touch from here: combat, presentation.
 Change impact: see `map/effects/CONTEXT.md#navigation` — every change breaks golden hashes.
-Known limits / leftover / ghost (2026-09-13): per-unit A* only — **flow fields are the known next step** if the 500-unit bench degrades; separation is pairwise O(n²) (`ponytail: fine to ~1k units; spatial hash if bench says so`); no formations by design (arrive-and-spread).
+Known limits / leftover / ghost (2026-09-13): per-unit A* only — **flow fields are the known next step** if the 500-unit bench degrades; separation is pairwise O(n²) (`ponytail: fine to ~1k units; spatial hash if bench says so`); formations (T40, ADR 0007) are slots chosen by `../orders`; navigation only honours `MoveOrder.SpeedCap` (a formation keeps its slowest member's pace) — no regrouping on the way.

@@ -240,6 +240,7 @@ void ARtsMinimapHud::DrawHUD()
 	DrawBuildMenu();
 	DrawProductionPanel();
 	DrawAbilityBar();
+	DrawSquadPanel();
 	DrawHoverTooltip();
 
 	// Box-select drag rectangle (screen space, under the minimap).
@@ -1543,5 +1544,104 @@ void ARtsMinimapHud::DrawRigBars()
 			DrawRect(Col, X, Y, W * FMath::Clamp(float(R->Hold) / float(R->HoldNeed), 0.0f, 1.0f), H);
 		}
 		DrawCentredText(R->Control.ToUpper(), GEngine->GetSmallFont(), S.X, Y - 14.0f, 1.0f, Col);
+	}
+}
+
+// ---- T40: squad panel (stance, formation shape and spacing, vehicles/infantry order) --------
+
+namespace
+{
+	constexpr float SquadBtnW = 74.0f, SquadBtnH = 24.0f, SquadGap = 3.0f, SquadRowGap = 20.0f;
+}
+
+FString ARtsMinimapHud::SquadRowTitle(ESquadKind Kind)
+{
+	switch (Kind)
+	{
+	case ESquadKind::Stance: return TEXT("Stance");
+	case ESquadKind::Order: return TEXT("In front");
+	default: return TEXT("Formation");
+	}
+}
+
+TArray<ARtsMinimapHud::FSquadButton> ARtsMinimapHud::SquadButtons(int32 Mobile, int32 Infantry, int32 Vehicles, const FString& Stance,
+	const FString& Order, const FString& Shape, bool bLoose, const FVector2D& Vp)
+{
+	TArray<FSquadButton> B;
+	if (Mobile <= 0)
+		return B;
+	auto Add = [&B](ESquadKind K, const TCHAR* V, const TCHAR* L, bool bOn, int32 Row) { B.Add({ K, V, L, bOn, Row, FBox2D(ForceInit) }); };
+	int32 Row = 0;
+	Add(ESquadKind::Stance, TEXT("guard"), TEXT("Guard"), Stance == TEXT("guard"), Row);
+	Add(ESquadKind::Stance, TEXT("pursue"), TEXT("Pursue"), Stance == TEXT("pursue"), Row);
+	Add(ESquadKind::Stance, TEXT("flee"), TEXT("Flee"), Stance == TEXT("flee"), Row);
+	if (Mobile >= 2)
+	{
+		++Row;
+		static const TCHAR* Shapes[][2] = { { TEXT("none"), TEXT("None") }, { TEXT("line"), TEXT("Line") }, { TEXT("column"), TEXT("Column") },
+			{ TEXT("wedge"), TEXT("Wedge") }, { TEXT("box"), TEXT("Box") } };
+		for (const auto& S : Shapes)
+			Add(ESquadKind::Shape, S[0], S[1], Shape == S[0], Row);
+		Add(ESquadKind::Spacing, bLoose ? TEXT("tight") : TEXT("loose"), bLoose ? TEXT("Loose") : TEXT("Tight"), false, Row);
+	}
+	if (Infantry > 0 && Vehicles > 0)
+	{
+		++Row;
+		Add(ESquadKind::Order, TEXT("none"), TEXT("Either"), Order == TEXT("none"), Row);
+		Add(ESquadKind::Order, TEXT("vehicles-front"), TEXT("Vehicles"), Order == TEXT("vehicles-front"), Row);
+		Add(ESquadKind::Order, TEXT("infantry-front"), TEXT("Infantry"), Order == TEXT("infantry-front"), Row);
+	}
+	// bottom row sits just above the minimap; each row has its title above it
+	const float Base = MinimapRect(Vp).Min.Y - 10.0f;
+	TArray<int32> Col;
+	Col.Init(0, Row + 1);
+	for (FSquadButton& Btn : B)
+	{
+		const float Y1 = Base - Btn.Row * (SquadBtnH + SquadRowGap);
+		const float X0 = 14.0f + Col[Btn.Row]++ * (SquadBtnW + SquadGap);
+		Btn.Box = FBox2D(FVector2D(X0, Y1 - SquadBtnH), FVector2D(X0 + SquadBtnW, Y1));
+	}
+	return B;
+}
+
+TArray<ARtsMinimapHud::FSquadButton> ARtsMinimapHud::SquadButtons(ARtsBridgeGameMode& GM, const FVector2D& Vp)
+{
+	if (GM.IsMatchScreenUp())
+		return {};
+	const ARtsBridgeGameMode::FSquadInfo Q = GM.GetSquadInfo();
+	return SquadButtons(Q.Mobile, Q.Infantry, Q.Vehicles, Q.Stance, GM.FormationOrder, GM.FormationShape, GM.bFormationLoose, Vp);
+}
+
+int32 ARtsMinimapHud::SquadHit(ARtsBridgeGameMode& GM, const FVector2D& Vp, const FVector2D& Pos)
+{
+	const TArray<FSquadButton> B = SquadButtons(GM, Vp);
+	for (int32 i = 0; i < B.Num(); ++i)
+		if (B[i].Box.IsInside(Pos))
+			return i;
+	return INDEX_NONE;
+}
+
+void ARtsMinimapHud::DrawSquadPanel()
+{
+	ARtsBridgeGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<ARtsBridgeGameMode>() : nullptr;
+	if (!GM)
+		return;
+	const FVector2D Vp(Canvas->SizeX, Canvas->SizeY);
+	const TArray<FSquadButton> B = SquadButtons(*GM, Vp);
+	float MX = -1.0f, MY = -1.0f;
+	if (PlayerOwner)
+		PlayerOwner->GetMousePosition(MX, MY);
+	UFont* Small = GEngine ? GEngine->GetSmallFont() : nullptr;
+	int32 TitledRow = -1;
+	for (const FSquadButton& Btn : B)
+	{
+		if (Btn.Row != TitledRow)
+		{
+			TitledRow = Btn.Row;
+			DrawText(SquadRowTitle(Btn.Kind), FLinearColor(0.8f, 0.85f, 0.9f, 0.9f), Btn.Box.Min.X, Btn.Box.Min.Y - 15.0f, Small, 1.0f);
+		}
+		DrawButton(Btn.Box, Btn.Label, Btn.bActive || Btn.Box.IsInside(FVector2D(MX, MY)), 1.0f);
+		if (Btn.bActive)
+			DrawRect(FLinearColor(0.35f, 0.9f, 0.45f, 1.0f), Btn.Box.Min.X + 3.0f, Btn.Box.Max.Y - 4.0f, Btn.Box.GetSize().X - 6.0f, 2.0f);
 	}
 }

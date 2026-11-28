@@ -75,6 +75,8 @@ private:
 	void RunAbility(ARtsMinimapHud::EAbility Ability);
 	/** LMB on the ability bar; true = the click was the bar's. */
 	bool HandleAbilityClick();
+	/** T40: a click on the squad panel (stance / formation toggles); true = consumed. */
+	bool HandleSquadClick();
 	/** Waiting for a click: a Teleport Node to send the selection to, or a superweapon target. */
 public:
 	enum class ETargeting : uint8 { None, Teleport, Fire };

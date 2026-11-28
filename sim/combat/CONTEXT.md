@@ -3,7 +3,12 @@
 Tick step 4 (see `../CONTEXT.md`). `CombatSystem.Step(units, orders, tick)` per tick, in store order:
 1. skip units killed this tick;
 2. attack-movers without a live target auto-acquire the nearest enemy in sight (ties → lowest id); an attack-mover whose route has finished stops attack-moving and guards from there;
-3. guard (T05, armed units only) — hold, chase, return:
+3. stance (T40, ADR 0007; `Unit.Stance`, set by `StanceCommand`; armed units start on Guard, unarmed on Flee):
+   - **Guard** (armed): never moves on its own; idle, it takes the nearest enemy in *reach* (`Range + radii`), `Guarding`, and lets it go once it leaves reach;
+   - **Flee**: never auto-engages; hit by an enemy (`LastHitTick` / `LastAttacker`, written by `Hit`) while it has no order, target or job (a harvester with a home vein or a load keeps working), it runs (`Fleeing`, a `MoveOrder`) to the nearest own armed unit or building within 20 cells that isn't on the attacker's side, or 6 cells straight away with none; within 2 cells of one it stays; arrival ends the run;
+   - **Pursue** = T05's hold, chase, return, below (the computer players put their soldiers on it);
+   - switching away from a stance calls off its automatic chase / return / run (`OrderSystem`);
+   Pursue (T05) — hold, chase, return:
    - idle (no order, no target) → hold; nearest enemy in sight → `Guarding`, `GuardAnchor` = where it stood;
    - guarding past the leash (`1.5 × Sight` from the anchor), or nothing left in sight → `Returning` with a `MoveOrder` to the anchor; no acquiring on the way; arrival → idle again;
    - immobile armed units (speed 0) fire in range only and never chase;
@@ -16,7 +21,7 @@ Events (T09, when given the world): one `Shot` per hit (subject = shooter, targe
 Step 6 cleanup: `UnitStore.DespawnDead()`. No RNG, no floats — fights are replays.
 Defense buildings fire too: a building with a `weapon` (content) gets it in its profile with sight = range; once built it shoots the nearest enemy in range, drops a target that leaves range, never moves and never guards/returns (`CombatSystem.Guard`, building branch). Test: `DeployTests.A_built_guard_turret_shoots_enemies_in_range_and_never_moves`.
 
-Guard state is not in the state hash directly; it shows up through positions and HP. Scenario: `content/scenarios/guard-hold.json`.
+Guard state is not in the state hash directly; it shows up through positions and HP. A stance that differs from the unit's default is hashed (T40). Scenario: `content/scenarios/guard-hold.json`. Tests: `../tests/StanceFormationTests.cs`.
 Weapon/HP/sight/faction/armor/damageType numbers come from `content/units/*.json` via `UnitProfile` (sim/units).
 `DamageMatrix` cells are design canon (`docs/factions/counter-matrix.md`) — do not tune them here;
 naval-extension cells not in canon stay 1.0, cross-domain engagement is a targeting fact, not a multiplier.

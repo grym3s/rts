@@ -319,6 +319,8 @@ void ARtsRtsPlayerController::OnLeftClick()
 		return;
 	if (HandleAbilityClick())
 		return;
+	if (HandleSquadClick())
+		return;
 	if (HandleTargetingClick())
 		return;
 	if (!PlacingBuildingId.IsEmpty())
@@ -620,6 +622,28 @@ bool ARtsRtsPlayerController::HandleAbilityClick()
 	const TArray<ARtsMinimapHud::FAbilityButton> Buttons = ARtsMinimapHud::AbilityButtons(*GM);
 	if (Buttons.IsValidIndex(Hit) && Buttons[Hit].bEnabled)
 		RunAbility(Buttons[Hit].Ability);
+	return true;
+}
+
+bool ARtsRtsPlayerController::HandleSquadClick()
+{
+	ARtsBridgeGameMode* GM = GetWorld()->GetAuthGameMode<ARtsBridgeGameMode>();
+	float MX, MY;
+	if (!GM || MatchScreenUp() || !GetMousePosition(MX, MY))
+		return false;
+	const TArray<ARtsMinimapHud::FSquadButton> B = ARtsMinimapHud::SquadButtons(*GM, HudViewport());
+	const int32 Hit = ARtsMinimapHud::SquadHit(*GM, HudViewport(), FVector2D(MX, MY));
+	if (!B.IsValidIndex(Hit))
+		return false;
+	bLeftDownOnView = false;
+	const ARtsMinimapHud::FSquadButton& Btn = B[Hit];
+	switch (Btn.Kind)
+	{
+	case ARtsMinimapHud::ESquadKind::Stance: GM->RequestStanceSelected(Btn.Value); break;
+	case ARtsMinimapHud::ESquadKind::Shape: GM->FormationShape = Btn.Value; break;
+	case ARtsMinimapHud::ESquadKind::Spacing: GM->bFormationLoose = Btn.Value == TEXT("loose"); break;
+	case ARtsMinimapHud::ESquadKind::Order: GM->FormationOrder = Btn.Value; break;
+	}
 	return true;
 }
 

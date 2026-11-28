@@ -81,6 +81,7 @@ public class CombatTests
         var (w, units, orders) = World();
         var anchor = new FixVec2(Fix64.FromInt(2), Fix64.FromInt(2));
         var g = units.Spawn(w.Ids.Next(), anchor, Fix64.One, Fix64.FromInt(1), Profile(1, dmg: 20, cd: 2));
+        g.Stance = Stance.Pursue; // T40: the chase-and-return stance
         // in sight (8) but out of reach (range 4 + radii 2): the guard must walk to it
         var intruder = units.Spawn(w.Ids.Next(), new FixVec2(Fix64.FromInt(9), Fix64.FromInt(2)), Fix64.One, Fix64.FromInt(1), Profile(0, hp: 40, dmg: 0));
 
@@ -107,6 +108,7 @@ public class CombatTests
         var anchor = new FixVec2(Fix64.FromInt(2), Fix64.FromInt(2));
         // slow guard, weapon never reaches (range 0), sight 4 -> leash 6 cells from anchor
         var g = units.Spawn(w.Ids.Next(), anchor, Fix64.One, Fix64.Ratio(3, 10), Profile(1, range: 0, sight: 4));
+        g.Stance = Stance.Pursue;
         var bait = units.Spawn(w.Ids.Next(), new FixVec2(Fix64.FromInt(5), Fix64.FromInt(2)), Fix64.One, Fix64.Ratio(3, 10), Profile(0, dmg: 0));
         // bait runs away along the row
         w.Step(new Command[] { new MoveCommand(w.Tick, 0, new[] { bait.Id }, new FixVec2(Fix64.FromInt(22), Fix64.FromInt(2)), false) });

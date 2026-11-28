@@ -108,6 +108,25 @@ public:
 	static TArray<FBox2D> AbilityLayout(class ARtsBridgeGameMode& GM, const FVector2D& Viewport, int32 NumButtons);
 	/** Index of the ability button under Pos, else INDEX_NONE. */
 	static int32 AbilityHit(class ARtsBridgeGameMode& GM, const FVector2D& Viewport, const FVector2D& Pos);
+	/** T40 squad panel (bottom left, above the minimap): rows of toggles. Stance shows for any
+	 *  own unit; shape and spacing for two or more; the vehicles/infantry order only for a mix.
+	 *  Static and pure so the layout and hit test are unit-tested. */
+	enum class ESquadKind : uint8 { Stance, Shape, Spacing, Order };
+	struct FSquadButton
+	{
+		ESquadKind Kind = ESquadKind::Stance;
+		FString Value; // wire name (spacing: "loose" / "tight")
+		FString Label;
+		bool bActive = false;
+		int32 Row = 0; // 0 = bottom row
+		FBox2D Box;
+	};
+	static TArray<FSquadButton> SquadButtons(int32 Mobile, int32 Infantry, int32 Vehicles, const FString& Stance,
+		const FString& Order, const FString& Shape, bool bLoose, const FVector2D& Viewport);
+	static TArray<FSquadButton> SquadButtons(class ARtsBridgeGameMode& GM, const FVector2D& Viewport);
+	/** Index into SquadButtons(GM, Vp) under Pos, else INDEX_NONE. */
+	static int32 SquadHit(class ARtsBridgeGameMode& GM, const FVector2D& Viewport, const FVector2D& Pos);
+	static FString SquadRowTitle(ESquadKind Kind);
 	static FProductionLayout ProductionLayout(const FVector2D& Viewport, int32 NumUnits);
 	enum class EProductionHit : uint8 { None, Panel, Unit, Queue };
 	static EProductionHit ProductionHit(const FVector2D& Viewport, int32 NumUnits, const FVector2D& Pos, int32& OutIndex);
@@ -133,6 +152,7 @@ private:
 	static constexpr double TracerSeconds = 0.2;
 	static constexpr int32 MaxTracers = 256; // a 500-unit brawl stays bounded
 	void DrawTracers();
+	void DrawSquadPanel();
 	void DrawMatchScreen();
 	void DrawFactionPick();
 	/** T20 F1-F4 overlays (reads the game mode's debug rows; draws nothing when off). */

@@ -207,7 +207,57 @@ bool ARtsBridgeGameMode::QueueOrderForSelection(const TCHAR* Type, const FString
 	FString Body = FString::Printf(TEXT("\"faction\":%d,\"type\":\"%s\",\"units\":[%s]"), PlayerFaction, Type, *Ids);
 	if (!TargetJson.IsEmpty())
 		Body += TEXT(",\"target\":") + TargetJson;
+	// T40: a group move carries the player's formation (the sim ignores it for a lone unit)
+	if ((FCString::Strcmp(Type, TEXT("move")) == 0 || FCString::Strcmp(Type, TEXT("attack-move")) == 0) && Ids.Contains(TEXT(",")))
+	{
+		const FString F = FormationJson(FormationOrder, FormationShape, bFormationLoose);
+		if (!F.IsEmpty())
+			Body += TEXT(",") + F;
+	}
 	PendingCommandBodies.Add(MoveTemp(Body));
+	return true;
+}
+
+FString ARtsBridgeGameMode::FormationJson(const FString& Order, const FString& Shape, bool bLoose)
+{
+	if (Order == TEXT("none") && Shape == TEXT("none"))
+		return FString();
+	return FString::Printf(TEXT("\"formation\":{\"order\":\"%s\",\"shape\":\"%s\",\"loose\":%s}"),
+		*Order, *Shape, bLoose ? TEXT("true") : TEXT("false"));
+}
+
+ARtsBridgeGameMode::FSquadInfo ARtsBridgeGameMode::GetSquadInfo() const
+{
+	FSquadInfo Q;
+	bool bFirst = true;
+	for (const int32 Id : Selection.GetSelected())
+	{
+		const FRtsUnitSnapshot* R = RowsById.Find(Id);
+		if (!R || R->Faction != PlayerFaction || R->IsBuilding() || R->Stance.IsEmpty())
+			continue;
+		++Q.Mobile;
+		const FRtsUnitType* T = FindUnitType(R->Type);
+		if (T && T->Armor == TEXT("infantry"))
+			++Q.Infantry;
+		else
+			++Q.Vehicles;
+		if (bFirst)
+			Q.Stance = R->Stance;
+		else if (Q.Stance != R->Stance)
+			Q.Stance.Reset();
+		bFirst = false;
+	}
+	return Q;
+}
+
+bool ARtsBridgeGameMode::RequestStanceSelected(const FString& Stance)
+{
+	if (!bHostAlive || IsMatchScreenUp())
+		return false;
+	const FString Ids = SelectedIdsJson([&Stance](const FRtsUnitSnapshot& R) { return !R.IsBuilding() && !R.Stance.IsEmpty() && R.Stance != Stance; });
+	if (Ids.IsEmpty())
+		return false;
+	PendingCommandBodies.Add(FString::Printf(TEXT("\"faction\":%d,\"type\":\"stance\",\"units\":[%s],\"stance\":\"%s\""), PlayerFaction, *Ids, *Stance));
 	return true;
 }
 

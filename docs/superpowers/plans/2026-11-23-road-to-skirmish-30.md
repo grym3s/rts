@@ -107,6 +107,10 @@ Our rifleman (1.8 cells/s) and 0.3-cell unit radius are close to SC2's own scale
   - **Hashes:** re-pin the Tri-Point golden hashes with a reason comment.
   - **Status (2026-11-28, built, awaiting play-test):** confirmed scale 2x. `SCALE = 2` in the generator doubles every distance, radius and half-width: grid 260×232, 9,980 walkable cells (4× before), same layout and ratios. The water flood-fill check is in the generator. Hashes are re-pinned. Still open: the land target above (2x reaches about half of it), and the 500-unit bench.
 
+## Squad controls (added 2026-11-28)
+
+- [ ] **T40 Formations and stances.** A panel for a mixed selection picks who leads (vehicles in front or infantry in front) and a formation (none, line, column, wedge, box; tight or loose); a group in formation moves at its slowest unit's speed. Stance per unit: Guard (holds its spot, shoots what comes into reach), Pursue (chases, then returns), Flee (runs to the nearest friend when hit). *Built 2026-11-28 (awaiting play-test), ADR 0007: sim slots and pace, stance rules, host `formation` / `stance` wire, Unreal squad panel above the minimap. Armed units start on Guard, unarmed on Flee; the computer players use Pursue. Golden hashes re-pinned.*
+
 ---
 
 ## After the demo (not in scope)

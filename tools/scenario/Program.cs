@@ -50,8 +50,10 @@ if (doc.TryGetProperty("commands", out var cmds))
         var tgt = hasTgt ? new FixVec2(Fix64.FromDouble(target[0].GetDouble()), Fix64.FromDouble(target[1].GetDouble())) : FixVec2.Zero;
         commands.Add(c.GetProperty("type").GetString() switch
         {
-            "move" => new MoveCommand(tick, faction, unitIds, tgt, false),
-            "attack-move" => new AttackMoveCommand(tick, faction, unitIds, tgt, false),
+            "move" => new MoveCommand(tick, faction, unitIds, tgt, false, Formation(c)),
+            "attack-move" => new AttackMoveCommand(tick, faction, unitIds, tgt, false, Formation(c)),
+            "stance" => new StanceCommand(tick, faction, unitIds, T40Names.ParseStance(c.GetProperty("stance").GetString())
+                ?? throw new InvalidDataException("stance must be guard, pursue or flee")),
             "stop" => new StopCommand(tick, faction, unitIds),
             "spend" => new SpendCommand(tick, faction, c.GetProperty("amount").GetInt32()),
             "place" => new PlaceBuildingCommand(tick, faction, c.GetProperty("building").GetString()!,
@@ -179,4 +181,15 @@ static string FindRepoRoot(string start)
     var dir = new DirectoryInfo(Path.GetDirectoryName(start)!);
     while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "RTS.sln"))) dir = dir.Parent;
     return dir?.FullName ?? throw new InvalidDataException("RTS.sln not found above the scenario file");
+}
+
+// T40: optional `formation = {order, shape, loose}` on move / attack-move (same names as the host)
+static Formation? Formation(System.Text.Json.JsonElement c)
+{
+    if (!c.TryGetProperty("formation", out var f)) return null;
+    string? Str(string k) => f.TryGetProperty(k, out var v) ? v.GetString() : null;
+    return new Formation(
+        T40Names.ParseOrder(Str("order")) ?? throw new InvalidDataException("bad formation order"),
+        T40Names.ParseShape(Str("shape")) ?? throw new InvalidDataException("bad formation shape"),
+        f.TryGetProperty("loose", out var l) && l.GetBoolean());
 }

@@ -17,6 +17,8 @@ public sealed class MoveOrder
     /// <summary>GameMap.StructureEpoch when Path was planned (T31): navigation re-checks it after
     /// buildings appear or vanish.</summary>
     public int PlannedEpoch { get; set; }
+    /// <summary>T40: a formation moves at its slowest member's speed. Null = the unit's own speed.</summary>
+    public Fix64? SpeedCap { get; init; }
 
     public MoveOrder(FixVec2 target, List<FixVec2> path, int issuedTick)
     {
@@ -35,7 +37,8 @@ public static class OrderSystem
     /// so multiple worlds can live in one process (tests) without cross-contamination.
     /// Re-issuing Move replaces the old order (no shift-queue until the game layer defines it).</summary>
     public static void ApplyCommands(Dictionary<EntityId, MoveOrder> orders, IReadOnlyList<Command> dueCommands,
-        Func<EntityId, Rts.Sim.World.Unit?>? unitOf = null, Action<int, int>? spend = null)
+        Func<EntityId, Rts.Sim.World.Unit?>? unitOf = null, Action<int, int>? spend = null,
+        Rts.Sim.World.GameMap? map = null)
     {
         foreach (var c in dueCommands)
         {
@@ -45,21 +48,42 @@ public static class OrderSystem
                     spend?.Invoke(s.Faction, s.Amount); // atomic TrySpend lives in EconomyStore
                     break;
                 case MoveCommand m:
-                    foreach (var unit in m.Units)
                     {
-                        orders[unit] = new MoveOrder(m.Target, new List<FixVec2>(), m.Tick);
-                        // a plain move overrides any fight; otherwise combat's chase re-paths it
-                        if (unitOf != null && unitOf(unit) is { } u) Disengage(u);
-                    }
-                    break;
-                case AttackMoveCommand am:
-                    foreach (var unit in am.Units)
-                    {
-                        orders[unit] = new MoveOrder(am.Target, new List<FixVec2>(), am.Tick);
-                        if (unitOf != null && unitOf(unit) is { } u)
+                        var (slots, cap) = Plan(m.Units, m.Formation, m.Target, unitOf, map);
+                        foreach (var unit in m.Units)
                         {
-                            Disengage(u);
-                            u.AttackMoving = true;
+                            orders[unit] = Order(unit, m.Target, slots, cap, m.Tick);
+                            // a plain move overrides any fight; otherwise combat's chase re-paths it
+                            if (unitOf != null && unitOf(unit) is { } u) Disengage(u);
+                        }
+                        break;
+                    }
+                case AttackMoveCommand am:
+                    {
+                        var (slots, cap) = Plan(am.Units, am.Formation, am.Target, unitOf, map);
+                        foreach (var unit in am.Units)
+                        {
+                            orders[unit] = Order(unit, am.Target, slots, cap, am.Tick);
+                            if (unitOf != null && unitOf(unit) is { } u)
+                            {
+                                Disengage(u);
+                                u.AttackMoving = true;
+                            }
+                        }
+                        break;
+                    }
+                case StanceCommand sc:
+                    foreach (var unit in sc.Units)
+                    {
+                        if (unitOf == null || unitOf(unit) is not { } u || u.Faction != sc.Faction || u.Building != null) continue;
+                        if (u.Stance == sc.Stance) continue;
+                        u.Stance = sc.Stance;
+                        // an automatic chase or run belongs to the old stance: call it off
+                        if (u.Guarding || u.Returning || u.Fleeing)
+                        {
+                            orders.Remove(unit);
+                            u.TargetId = EntityId.None;
+                            u.Guarding = u.Returning = u.Fleeing = false;
                         }
                     }
                     break;
@@ -120,6 +144,25 @@ public static class OrderSystem
         }
     }
 
+    /// <summary>T40: the formation's slots and speed for a group move (null, null = plain move).
+    /// Only the command's own live units take part.</summary>
+    private static (Dictionary<EntityId, FixVec2>? Slots, Fix64? Cap) Plan(EntityId[] ids, Formation? f, FixVec2 target,
+        Func<EntityId, Rts.Sim.World.Unit?>? unitOf, Rts.Sim.World.GameMap? map)
+    {
+        if (f is not { Active: true } || unitOf == null) return (null, null);
+        var group = new List<Rts.Sim.World.Unit>();
+        foreach (var id in ids)
+            if (unitOf(id) is { Hp.Raw: > 0, Building: null, Inside.Value: < 0 } u && u.Speed.Raw > 0) group.Add(u);
+        var slots = Formations.Slots(f, group, target, map);
+        if (slots == null) return (null, null);
+        return (slots, Formations.SlowestSpeed(group));
+    }
+
+    private static MoveOrder Order(EntityId unit, FixVec2 target, Dictionary<EntityId, FixVec2>? slots, Fix64? cap, int tick) =>
+        slots != null && slots.TryGetValue(unit, out var slot)
+            ? new MoveOrder(slot, new List<FixVec2>(), tick) { SpeedCap = cap }
+            : new MoveOrder(target, new List<FixVec2>(), tick);
+
     /// <summary>Every player order ends the unit's current fight: target, attack-move and guard state (T05).</summary>
     private static void Disengage(Rts.Sim.World.Unit u)
     {
@@ -127,6 +170,7 @@ public static class OrderSystem
         u.AttackMoving = false;
         u.Guarding = false;
         u.Returning = false;
+        u.Fleeing = false;
         u.BridgeTarget = -1;
         u.CaptureTarget = EntityId.None;
         u.ChannelTicks = 0;

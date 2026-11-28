@@ -139,7 +139,8 @@ public sealed record HostUnit(
     string? Control = null, // a hold-to-capture rig: neutral / occupied / contested / held / fortified
     int? HoldFaction = null, // the side taking it
     int? Hold = null, // ticks it has held
-    int? HoldNeed = null); // ticks it needs
+    int? HoldNeed = null, // ticks it needs
+    string? Stance = null); // T40: guard / pursue / flee (every non-building unit)
 
 /// <summary>T30: credits and the power ledger (net = supply − draw; low power when net &lt; 0).</summary>
 public sealed record HostFaction(int Faction, int Credits, int PowerSupply = 0, int PowerDraw = 0,

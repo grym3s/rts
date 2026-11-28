@@ -223,7 +223,8 @@ public static class NavigationSystem
                 if (o.Waypoint >= o.Path.Count) orders.Remove(u.Id); // arrived
                 continue;
             }
-            var stepSpeed = Fix64.Min(u.Speed, dist * Fix64.FromInt(SimWorld.TicksPerSecond));
+            var speed = o.SpeedCap is { } cap ? Fix64.Min(u.Speed, cap) : u.Speed; // T40: a formation keeps pace
+            var stepSpeed = Fix64.Min(speed, dist * Fix64.FromInt(SimWorld.TicksPerSecond));
             u.Velocity = delta.Normalized() * stepSpeed;
         }
 

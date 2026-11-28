@@ -157,6 +157,9 @@ public sealed class AiBrain
         // 5. army: defend, else gather and send waves
         var soldiers = mine.Where(u => u.Building == null && u.Inside == EntityId.None && u.CarrierId == EntityId.None
             && (u.Damage.Raw > 0 || u.Ability.IsCarrier || u.Ability.ShieldPercent > 0) && !u.Harvest && u.DeploysTo == null).ToList();
+        // T40: the computer's soldiers chase (Pursue), as they did before stances existed
+        var holding = soldiers.Where(u => u.Damage.Raw > 0 && u.Stance != Stance.Pursue).Select(u => u.Id).ToArray();
+        if (holding.Length > 0) cmds.Add(new StanceCommand(tick, Faction, holding, Stance.Pursue));
         var threat = Threat(m, mine);
         if (threat != null)
         {

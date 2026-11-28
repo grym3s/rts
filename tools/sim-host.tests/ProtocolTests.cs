@@ -331,12 +331,13 @@ public class ProtocolTests
     [Theory]
     [InlineData("chokepoint-30.json", "1727e6d2adb5efb8")]
     // T29 re-pin (Rifleman marks on hit): skirmish-10v10, tri-point-30, counters-6v4, guard-hold, match-end
-    [InlineData("skirmish-10v10.json", "b379d768bf134db0")] // re-pinned for T05 guard (idle units hold, chase, return): 0fbba65f760574ce -> e97bc24d4f7fd6c3
-    [InlineData("tri-point-30.json", "c824228e5f815702")] // re-pinned for T34 fields (ore pools hashed); T29 Rifleman marking; T28 neutral oil derrick on the rig, then bridge huts; T28 widened piers; T39 map at 2x; Seam Radars
+    // T40 re-pin (stances: idle armed units hold on Guard, unarmed ones flee): the same five
+    [InlineData("skirmish-10v10.json", "336a9c9ea381d090")] // re-pinned for T05 guard (idle units hold, chase, return): 0fbba65f760574ce -> e97bc24d4f7fd6c3
+    [InlineData("tri-point-30.json", "052acdd39478d4f9")] // re-pinned for T34 fields (ore pools hashed); T29 Rifleman marking; T28 neutral oil derrick on the rig, then bridge huts; T28 widened piers; T39 map at 2x; Seam Radars
     [InlineData("tri-point-skirmish.json", "be1b2938e81c256c")] // T36 skirmish start (MCV deploy + reactor); T27 re-pin: Ascendant seated, 1v1v1; T28: oil derrick, bridge huts; T28 widened piers; T39 map at 2x; Seam Radars
-    [InlineData("counters-6v4.json", "d2343b13b00b679f")] // re-pinned for T05 guard (idle units hold, chase, return): a418be859c7550c7 -> 39ac951e73e99076
-    [InlineData("guard-hold.json", "26db13b0d757bcea")]
-    [InlineData("match-end.json", "3c7502ae4d9d4698")]
+    [InlineData("counters-6v4.json", "c061fa28a6a63367")] // re-pinned for T05 guard (idle units hold, chase, return): a418be859c7550c7 -> 39ac951e73e99076
+    [InlineData("guard-hold.json", "e8b4dfa7e09c7a1f")]
+    [InlineData("match-end.json", "3c74effd4d9d4698")]
     [InlineData("economy-2h.json", "05829563b6901d19")]
     [InlineData("produce-1t1.json", "5752e0ece297f09b")] // re-pinned for T33: 2cb5e49325482ab9 -> 5752e0ece297f09b (refinery building ships a harvester; spawns at cell centres)
     public void Host_replay_matches_scenario_runner_golden_hash(string scenarioFile, string expectedHex)
@@ -637,6 +638,40 @@ public class ProtocolTests
         var row = r.State!.Units.Single(u => u.BuildingId == "hegemony-siege-cannon");
         Assert.True(row.ConstructionRemaining > 0);
         Assert.Equal(row.ChargeNeed, row.Charge);
+    }
+
+    // ---------- stances and formations (T40) ----------
+
+    private static readonly string MixedPair =
+        """{"protocolVersion":1,"kind":"init","scenario":{"schemaVersion":2,"seed":1,"map":{"width":48,"height":48,"blocked":[]},"units":[{"unit":"rifleman","at":[6.5,20.5]},{"unit":"recon-buggy","at":[6.5,23.5]},{"unit":"engineer","at":[3.5,3.5]}]}}""";
+
+    [Fact]
+    public void Rows_carry_the_stance_and_a_stance_command_changes_it()
+    {
+        var s = new SimHostSession(RepoRoot());
+        var init = Resp(s.Handle(MixedPair));
+        Assert.True(init.Ok, init.Error);
+        Assert.Equal(new[] { "guard", "guard", "flee" }, init.State!.Units.Select(u => u.Stance));
+        var r = Resp(s.Handle($$"""{"protocolVersion":1,"kind":"step","tick":0,"commands":[{"tick":0,"faction":0,"type":"stance","units":[{{init.State.Units[0].Id}}],"stance":"pursue"}]}"""));
+        Assert.True(r.Ok, r.Error);
+        Assert.Equal("pursue", r.State!.Units[0].Stance);
+        var bad = Resp(s.Handle("""{"protocolVersion":1,"kind":"step","tick":1,"commands":[{"tick":1,"faction":0,"type":"stance","units":[0],"stance":"berserk"}]}"""));
+        Assert.False(bad.Ok);
+    }
+
+    [Fact]
+    public void A_move_with_a_formation_keeps_the_group_at_the_slowest_pace()
+    {
+        var s = new SimHostSession(RepoRoot());
+        var init = Resp(s.Handle(MixedPair));
+        var (rif, bug) = (init.State!.Units[0], init.State.Units[1]);
+        var r = Resp(s.Handle($$$"""{"protocolVersion":1,"kind":"step","tick":0,"commands":[{"tick":0,"faction":0,"type":"move","units":[{{{rif.Id}}},{{{bug.Id}}}],"target":[40.5,22],"formation":{"order":"vehicles-front","shape":"line","loose":true}}]}"""));
+        Assert.True(r.Ok, r.Error);
+        for (var t = 1; t < 40; t++) r = Resp(s.Handle($$"""{"protocolVersion":1,"kind":"step","tick":{{t}},"commands":[]}"""));
+        var (rx, bx) = (r.State!.Units[0].X, r.State.Units[1].X);
+        Assert.True(Math.Abs(bx - rx) < Fix64Raw(3), "the buggy ran ahead of the rifleman");
+        var bad = Resp(s.Handle("""{"protocolVersion":1,"kind":"step","tick":40,"commands":[{"tick":40,"faction":0,"type":"move","units":[0],"target":[1,1],"formation":{"shape":"circle"}}]}"""));
+        Assert.False(bad.Ok);
     }
 
     [Fact]

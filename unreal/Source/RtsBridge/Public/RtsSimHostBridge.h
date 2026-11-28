@@ -180,6 +180,7 @@ public:
 	int32 HoldFaction = -1;
 	int32 Hold = 0;
 	int32 HoldNeed = 0;
+	FString Stance;              // T40: guard / pursue / flee (non-building units)
 
 	bool IsSuperweapon() const { return Charge >= 0; }
 	bool IsInside() const { return Inside >= 0; }

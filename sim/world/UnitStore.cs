@@ -37,6 +37,7 @@ public sealed class UnitStore
             // T28: ownership mixes in only once it changed hands, so uncaptured worlds hash as before
             if (u.Faction != u.SpawnFaction) h = (h ^ (ulong)(uint)u.Faction ^ 0xC0FFEEUL) * 1099511628211UL;
             // Mindbender: channel progress and control mix in only while set
+            if (u.Stance != u.DefaultStance) h = (h ^ (ulong)(uint)u.Stance ^ 0x57A4UL) * 1099511628211UL; // T40
             if (u.ChannelTicks != 0) h = (h ^ (ulong)(uint)u.ChannelTicks ^ 0xC4A7UL) * 1099511628211UL;
             if (u.ControlledBy != EntityId.None)
             {
@@ -208,6 +209,14 @@ public sealed class Unit
     public bool Returning { get; set; }
     /// <summary>Where a guarding unit was standing when it engaged.</summary>
     public FixVec2 GuardAnchor { get; set; }
+    /// <summary>T40: what it does on its own (combat). Armed units start on Guard, unarmed on Flee.</summary>
+    public Stance Stance { get; set; }
+    public Stance DefaultStance => Damage.Raw != 0 ? Stance.Guard : Stance.Flee;
+    /// <summary>T40 Flee: running to a friend after being hit (its move order is the run).</summary>
+    public bool Fleeing { get; set; }
+    /// <summary>Last tick an enemy hit this unit, and who (combat writes it; Flee reads it).</summary>
+    public int LastHitTick { get; set; } = -1;
+    public EntityId LastAttacker { get; set; } = EntityId.None;
 
     public Unit(EntityId id, FixVec2 position, Fix64 speed, Fix64 radius, UnitProfile? profile = null)
     {
@@ -240,5 +249,6 @@ public sealed class Unit
         MindControl = profile?.MindControl ?? false;
         RepairsStructures = profile?.RepairsStructures ?? false;
         Ability = profile?.Ability ?? Abilities.None;
+        Stance = DefaultStance;
     }
 }

@@ -16,5 +16,6 @@ First-order only. If a row and a folder contract disagree, fix the contract and 
 | harvesting / refineries (T33) | `sim/economy/CONTEXT.md`, `sim/production/CONTEXT.md` | credit income, `produce-1t1` and `economy-2h` hashes, `power-*` scenario unit ids (a refinery ships a harvester, which takes the next entity id) | combat rules, presentation |
 | Tri-Point geometry or fields (`tools/mapgen`) | `tools/mapgen/CONTEXT.md` | `tri-point-30` hash (CI + `tools/sim-host.tests`), Unreal `RtsBridge.Content.TriPoint`, minimap/terrain | sim rules |
 | combat (when created) | `sim/combat/CONTEXT.md` | balance scenarios; `shot` / `death` events (health bars, tracers) | navigation, presentation |
+| stances / formations (T40) | `sim/combat/CONTEXT.md`, `sim/orders/CONTEXT.md`, ADR 0007 | any scenario with idle armed or hit unarmed units (golden hashes), the computer players' fighting (they set Pursue), the host `stance` / `formation` wire, the Unreal squad panel | content, economy, production |
 | match rules (win / lose) | `sim/match/CONTEXT.md` | the host snapshot `match` field and `match_end` event; Unreal win/lose screen (T19); `match-end` scenario | golden replay hashes (match state is derived, not hashed) |
 | how things look/control | `game/CONTEXT.md` | nothing in `sim/` | sim |

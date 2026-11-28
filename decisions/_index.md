@@ -8,3 +8,4 @@
 | [0004](0004-repo-is-icm-system-map-subject.md) | accepted | 2026-08-17 | The repository is an ICM System Map subject with a thin factory |
 | [0005](0005-answers-not-holes.md) | accepted | 2026-08-30 | Answers, not holes: every faction can answer every strategy |
 | [0006](0006-engine-unreal-csharp-sim-bridge.md) | accepted | 2026-09-26 | Presentation engine: Unreal Engine 5 with an engine-independent .NET simulation |
+| [0007](0007-formations-and-stances.md) | accepted | 2026-11-28 | Formations and stances |

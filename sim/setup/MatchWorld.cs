@@ -106,14 +106,14 @@ public sealed class MatchWorld
         World.Systems.Add((w, due) => PowerSystem.Step(power, bcat, units, w.Tick));
         World.Systems.Add((w, due) => EconomySystem.IncomeStep(econ, units, orders, w.Tick, map, catalog.IsRefinery, due));
         World.Systems.Add((w, due) => EconomySystem.DripStep(econ, units, id => bcat.Get(id).OilIncome, w.Tick)); // T28
-        World.Systems.Add((w, due) => OrderSystem.ApplyCommands(orders, due, units.Find, (f, a) => econ.TrySpend(f, a)));
+        World.Systems.Add((w, due) => OrderSystem.ApplyCommands(orders, due, units.Find, (f, a) => econ.TrySpend(f, a), map));
         World.Systems.Add((w, due) => Production.ProductionSystem.Step(bcat, catalog, units, map, w.Ids, due,
             (f, a) => econ.TrySpend(f, a), (f, a) => { econ.Deposit(f, a); return true; }, power, w.Tick,
             (id, at) => orders[id] = new MoveOrder(at, new List<FixVec2>(), w.Tick), w));
         World.Systems.Add((w, due) => Transport.TransportSystem.Step(units, orders, map, due, w.Tick, w));
         World.Systems.Add((w, due) => NavigationSystem.Step(map, units, orders));
         World.Systems.Add((w, due) => EconomySystem.DepositStep(econ, units, orders, w.Tick, map, catalog.IsRefinery));
-        World.Systems.Add((w, due) => CombatSystem.Step(units, orders, w.Tick, w, power.IsLowPower));
+        World.Systems.Add((w, due) => CombatSystem.Step(units, orders, w.Tick, w, power.IsLowPower, map));
         World.Systems.Add((w, due) => BridgeSystem.Step(bridges, map, units, orders, w.Tick, w)); // T26
         World.Systems.Add((w, due) => CaptureSystem.Step(map, units, orders, w.Tick, w, (f, id) => econ.Deposit(f, catalog.Get(id).Cost), bridges)); // T28
         World.Systems.Add((w, due) => Control.Step(units, orders, w.Tick, w)); // Tri-Point rig hold-to-capture

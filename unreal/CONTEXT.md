@@ -68,7 +68,12 @@ simulation authority. See `docs/superpowers/specs/2026-09-26-unreal-rts-migratio
   (`RtsContent::WithComputerPlayers`, scenario `ai`). Ability bar (bottom centre, above the production
   panel, `AbilityButtons` / `AbilityLayout` / `AbilityHit`) and keys: Q phase, C conscript, U unload,
   T teleport (then LMB one of your Teleport Nodes), G fire a charged superweapon (then LMB the target,
-  blast radius under the cursor), E deploy; RMB cancels a pending target. RMB your own transport, bunker
+  blast radius under the cursor), E deploy; RMB cancels a pending target. T40 squad panel (bottom left,
+  above the minimap; `SquadButtons` / `SquadHit`, test `RtsBridge.UI.SquadPanel`): Stance (Guard /
+  Pursue / Flee) for any own unit, sent as `stance`; Formation (None / Line / Column / Wedge / Box and
+  Tight/Loose) for two or more; In front (Either / Vehicles / Infantry) for a mix. The formation is the
+  player's standing choice (`ARtsBridgeGameMode::FormationOrder` / `FormationShape` / `bFormationLoose`)
+  and rides on every move and attack-move of two or more units (`FormationJson`). RMB your own transport, bunker
   or tunnel loads the selection (`RequestLoad`); Operatives / Hijackers take the capture path. Fog of war
   (presentation; F6 toggles): `FogCell` 2x2-cell grid, never seen / seen / in sight from your units' sight
   and Seam Radar radius; the view gets a soft dark overlay (one batched triangle item), the minimap dark

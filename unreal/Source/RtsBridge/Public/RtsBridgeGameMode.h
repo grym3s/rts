@@ -30,6 +30,25 @@ public:
 	bool RequestAttackMoveTo(const FVector& WorldDestination); // attack-move selected
 	bool RequestAttackUnit(int32 TargetSimId);             // attack one unit (sim id)
 	bool RequestStop();                                    // stop selected
+
+	/** T40 squad controls. The formation is the player's standing choice: every move and
+	 *  attack-move of two or more units carries it (wire names: order none / vehicles-front /
+	 *  infantry-front, shape none / line / column / wedge / box). Stance is per unit (rows). */
+	FString FormationOrder = TEXT("none");
+	FString FormationShape = TEXT("none");
+	bool bFormationLoose = false;
+	/** The `"formation":{...}` member for a move body, or empty when nothing is set. Pure. */
+	static FString FormationJson(const FString& Order, const FString& Shape, bool bLoose);
+	struct FSquadInfo
+	{
+		int32 Mobile = 0;   // own non-building units selected
+		int32 Infantry = 0; // of those, infantry
+		int32 Vehicles = 0; // the rest
+		FString Stance;     // their shared stance, empty when mixed
+	};
+	FSquadInfo GetSquadInfo() const;
+	/** Set the stance (guard / pursue / flee) of the selected own units; false = none to set. */
+	bool RequestStanceSelected(const FString& Stance);
 	/** Sim id of a non-own unit within click tolerance of ScreenPos, or INDEX_NONE. */
 	int32 PickEnemyUnitAt(const FVector2D& ScreenPos) const;
 	/** Weaver: selected repairers mend your own damaged building `TargetSimId`; false = nothing queued. */
