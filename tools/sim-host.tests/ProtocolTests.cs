@@ -550,6 +550,46 @@ public class ProtocolTests
     // ---------- economy in the snapshot (T30) ----------
 
     [Fact]
+    public void Third_faction_can_spend_and_its_economy_appears_in_the_snapshot()
+    {
+        var s = new SimHostSession(RepoRoot());
+        var init = Resp(s.Handle("""{"protocolVersion":1,"kind":"init","scenario":{"schemaVersion":2,"seed":895,"map":{"width":24,"height":24,"blocked":[]},"units":[{"unit":"seed-core","at":[8.5,8.5]}]}}"""));
+        Assert.True(init.Ok, init.Error);
+        var startingFactions = init.State!.Factions!;
+        Assert.Equal(new[] { 0, 1, 2 }, startingFactions.Select(f => f.Faction));
+        Assert.Equal(5000, startingFactions[2].Credits);
+
+        var spent = Resp(s.Handle("""{"protocolVersion":1,"kind":"step","tick":0,"commands":[{"tick":0,"faction":2,"type":"spend","amount":400}]}"""));
+
+        Assert.True(spent.Ok, spent.Error);
+        var factions = spent.State!.Factions!;
+        Assert.Equal(new[] { 0, 1, 2 }, factions.Select(f => f.Faction));
+        Assert.Equal(5000, factions[0].Credits);
+        Assert.Equal(5000, factions[1].Credits);
+        Assert.Equal(4600, factions[2].Credits);
+    }
+
+    [Fact]
+    public void Zero_spend_that_adds_a_faction_changes_the_state_hash()
+    {
+        var baseline = new SimHostSession(RepoRoot());
+        var baselineInit = Resp(baseline.Handle($$"""{"protocolVersion":1,"kind":"init","scenario":{{MiniScenario}}}"""));
+        Assert.True(baselineInit.Ok, baselineInit.Error);
+        var baselineStep = Resp(baseline.Handle("""{"protocolVersion":1,"kind":"step","tick":0,"commands":[]}"""));
+
+        var withZeroSpend = new SimHostSession(RepoRoot());
+        var spendInit = Resp(withZeroSpend.Handle($$"""{"protocolVersion":1,"kind":"init","scenario":{{MiniScenario}}}"""));
+        Assert.True(spendInit.Ok, spendInit.Error);
+        var spendStep = Resp(withZeroSpend.Handle("""{"protocolVersion":1,"kind":"step","tick":0,"commands":[{"tick":0,"faction":2,"type":"spend","amount":0}]}"""));
+
+        Assert.True(baselineStep.Ok, baselineStep.Error);
+        Assert.True(spendStep.Ok, spendStep.Error);
+        Assert.Equal(new[] { 0, 1 }, baselineStep.State!.Factions!.Select(f => f.Faction));
+        Assert.Equal(new[] { 0, 1, 2 }, spendStep.State!.Factions!.Select(f => f.Faction));
+        Assert.NotEqual(baselineStep.State.Hash, spendStep.State.Hash);
+    }
+
+    [Fact]
     public void Snapshot_carries_credits_power_veins_refineries_and_build_progress()
     {
         var s = new SimHostSession(RepoRoot());

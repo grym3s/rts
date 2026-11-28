@@ -254,8 +254,11 @@ public sealed class HostedWorld
                 u.Harvest ? Rts.Sim.Economy.EconomySystem.Capacity : 0));
         }
 
-        var factions = new List<HostFaction>(2);
-        for (var f = 0; f < 2; f++) factions.Add(new HostFaction(f, Econ.Credits(f), Power.Supply(f), Power.Draw(f)));
+        var factionIds = new SortedSet<int> { 0, 1 };
+        foreach (var unit in Units.Units) factionIds.Add(unit.Faction);
+        factionIds.UnionWith(Econ.Factions);
+        var factions = new List<HostFaction>(factionIds.Count);
+        foreach (var f in factionIds) factions.Add(new HostFaction(f, Econ.Credits(f), Power.Supply(f), Power.Draw(f)));
         var veins = new List<HostVein>(Econ.Veins.Count);
         foreach (var v in Econ.Veins) veins.Add(new HostVein(v.Id, v.Position.X.Raw, v.Position.Y.Raw, v.Pool));
         var refineries = new List<HostRefinery>(Econ.Refineries.Count);

@@ -1,6 +1,6 @@
 # sim/economy — credits, harvest loop, (later: power, production)
 
-Owns: credit balances per faction (start 5000), vein pools (finite, 25,000/field), refinery registry
+Owns: credit balances per faction (start 5000; missing nonnegative faction balances read as 5000 and are stored on first spend or deposit), vein pools (finite, 25,000/field), refinery registry
 (legacy scenario drop-off points; T33: refinery *buildings* are drop-offs too, read from UnitStore), harvester load/carry state transitions on `Unit`.
 Reads: `world/UnitStore` (Harvest units), orders dictionary (issues deposit/fill MoveOrders), `content/units` role flags.
 Writes: `EconomyStore` state; MoveOrders via the shared orders dict; `Unit.Load/Carrying/HomeVein`. Nothing else.
@@ -24,3 +24,5 @@ A harvester walking to a live home vein fills only there, never at a vein it pas
 veins and units that are not your harvesters are ignored. Tests: `sim/tests/RefineryTests.cs` (T38 section).
 Known limits (2026-11-25): scenario refinery points remain for the old goldens (economy-2h);
 fill/deposit radii are tuning constants; SpendCommand fails silently by design (atomic, no events yet).
+Hashing preserves the default 0/1 pre-economy golden but includes materialized extra faction ledgers,
+even at starting credits.
