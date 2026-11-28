@@ -74,15 +74,19 @@ public static class ProductionSystem
             var unitId = b.Queue[0];
             b.Queue.RemoveAt(0);
             var trained = SpawnUnit(unitsCatalog.Get(unitId), map, units, ids, u.Position);
-            if (b.Rally is { } rally) rallyTo?.Invoke(trained.Id, rally); // T37: walk to the rally point
+            if (trained is not null && b.Rally is { } rally) rallyTo?.Invoke(trained.Id, rally); // T37: walk to the rally point
             if (b.Queue.Count > 0) { b.QueueHeadRemaining = unitsCatalog.Get(b.Queue[0]).BuildTicks; b.QueueEnqueuedAtTick = tick; }
         }
     }
 
-    private static Unit SpawnUnit(UnitCatalog.SpawnParams p, Rts.Sim.World.GameMap map, UnitStore units, EntityIdAllocator ids, FixVec2 at)
+    /// <summary>Spawn a completed unit at a launch cell valid for its domain (T25: a ship launches
+    /// on water, not on land next to the shipyard). Returns null when no ring cell is passable —
+    /// the caller must not spawn an unusable unit.</summary>
+    private static Unit? SpawnUnit(UnitCatalog.SpawnParams p, Rts.Sim.World.GameMap map, UnitStore units, EntityIdAllocator ids, FixVec2 at)
     {
-        var cell = ProductionRules.FindSpawnCell(map, units, at);
-        return units.Spawn(ids.Next(), cell, p.Speed, p.Radius,
+        var cell = ProductionRules.FindSpawnCell(map, units, at, p.Domain);
+        if (cell is not { } spawn) return null;
+        return units.Spawn(ids.Next(), spawn, p.Speed, p.Radius,
             new UnitProfile(p.Faction, p.Hp, p.Sight, p.Damage, p.Range, p.CooldownTicks, p.Armor, p.DamageType, p.Harvest, p.DeploysTo, p.Domain, p.Targets));
     }
 

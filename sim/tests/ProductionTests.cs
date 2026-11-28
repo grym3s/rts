@@ -180,6 +180,47 @@ public class ProductionTests
     }
 
     [Fact]
+    public void NavalUnitLaunchesOnWaterNextToTheShipyardAndCanMoveAcrossIt()
+    {
+        var x = World();
+        // water on the east side of the map, shipyard next to it
+        x.Map.SetTileRect(11, 0, 23, 23, Rts.Sim.World.TileType.Water);
+        x.Step(new[] { new PlaceBuildingCommand(x.Sim.Tick, 1, "hegemony-construction-yard", At(5, 5)) });
+        for (var i = 0; i < 200; i++) x.Step(); // yard done (10s)
+        x.Step(new[] { new PlaceBuildingCommand(x.Sim.Tick, 1, "hegemony-shipyard", At(9, 5)) });
+        for (var i = 0; i < 1000; i++) x.Step(); // shipyard done (50s)
+        var shipyard = x.Units.Units.Single(u => u.Building?.Id == "hegemony-shipyard");
+        x.Sim.Systems.Add((_, due) => Rts.Sim.Navigation.NavigationSystem.Step(x.Map, x.Units, x.Orders));
+        x.Step(new[] { new TrainCommand(x.Sim.Tick, 1, shipyard.Id, "gunboat") });
+        for (var i = 0; i < 450; i++) x.Step(); // gunboat builds in 22s = 440t
+        var boat = x.Units.Units.Single(u => u.Building == null && u.Faction == 1);
+        // launched on water, not on land next to the shipyard
+        Assert.Equal(Rts.Sim.World.TileType.Water,
+            x.Map.TileAt(Rts.Sim.World.GameMap.CellOf(boat.Position.X), Rts.Sim.World.GameMap.CellOf(boat.Position.Y)));
+        // and it can move across the water
+        x.Step(new[] { new MoveCommand(x.Sim.Tick, 1, new[] { boat.Id }, At(14, 5), false) });
+        for (var i = 0; i < 300; i++) x.Step();
+        Assert.True(boat.Position.X > Rts.Sim.World.GameMap.CellCenter(11, 5).X, $"ship did not leave the shore: {boat.Position}");
+    }
+
+    [Fact]
+    public void NavalUnitWithNoLaunchCellDoesNotSpawnAnUnusableShip()
+    {
+        var x = World(); // no water anywhere: the shipyard is surrounded by land
+        x.Step(new[] { new PlaceBuildingCommand(x.Sim.Tick, 1, "hegemony-construction-yard", At(5, 5)) });
+        for (var i = 0; i < 200; i++) x.Step();
+        x.Step(new[] { new PlaceBuildingCommand(x.Sim.Tick, 1, "hegemony-shipyard", At(9, 5)) });
+        for (var i = 0; i < 1000; i++) x.Step();
+        var shipyard = x.Units.Units.Single(u => u.Building?.Id == "hegemony-shipyard");
+        var before = x.Units.Units.Count;
+        x.Step(new[] { new TrainCommand(x.Sim.Tick, 1, shipyard.Id, "gunboat") });
+        for (var i = 0; i < 450; i++) x.Step();
+        // no gunboat spawned: no unusable ship on land
+        Assert.Equal(before, x.Units.Units.Count);
+        Assert.Empty(shipyard.Building!.Queue); // the queue slot was consumed, not re-queued
+    }
+
+    [Fact]
     public void TrainRejectsWrongBuildingFactionAndUnderConstruction()
     {
         var x = World();

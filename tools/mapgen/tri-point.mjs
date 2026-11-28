@@ -224,28 +224,35 @@ const map = {
 };
 writeFileSync(join(repo, 'content', 'maps', 'tri-point.json'), JSON.stringify(map, null, 1) + '\n');
 
-// ---- blocked rects (water + cliff) for today's land-only sim -----------------------------
-const blockedCell = (x, y) => !landWalk(tiles[y][x]);
-const rects = [];
-const open = new Map(); // key "x0,x1" -> rect being grown downward
-for (let y = 0; y < H; y++) {
-  const runs = [];
-  for (let x = 0; x < W;) {
-    if (!blockedCell(x, y)) { x++; continue; }
-    let x1 = x; while (x1 + 1 < W && blockedCell(x1 + 1, y)) x1++;
-    runs.push([x, x1]); x = x1 + 1;
-  }
-  const next = new Map();
-  for (const [x0, x1] of runs) {
-    const k = `${x0},${x1}`;
-    const r = open.get(k);
-    if (r) { r[3] = y; next.set(k, r); open.delete(k); } else next.set(k, [x0, y, x1, y]);
+// ---- typed tile rects (water / cliff / bridge) for the engine-free sim --------------------
+// T25: the scenario carries the map's real terrain types, not a flattened blocked set.
+const rectsFor = pred => {
+  const rects = [];
+  const open = new Map(); // key "x0,x1" -> rect being grown downward
+  for (let y = 0; y < H; y++) {
+    const runs = [];
+    for (let x = 0; x < W;) {
+      if (!pred(x, y)) { x++; continue; }
+      let x1 = x; while (x1 + 1 < W && pred(x1 + 1, y)) x1++;
+      runs.push([x, x1]); x = x1 + 1;
+    }
+    const next = new Map();
+    for (const [x0, x1] of runs) {
+      const k = `${x0},${x1}`;
+      const r = open.get(k);
+      if (r) { r[3] = y; next.set(k, r); open.delete(k); } else next.set(k, [x0, y, x1, y]);
+    }
+    for (const r of open.values()) rects.push(r);
+    open.clear(); for (const [k, r] of next) open.set(k, r);
   }
   for (const r of open.values()) rects.push(r);
-  open.clear(); for (const [k, r] of next) open.set(k, r);
-}
-for (const r of open.values()) rects.push(r);
-rects.sort((a, b) => a[1] - b[1] || a[0] - b[0]);
+  rects.sort((a, b) => a[1] - b[1] || a[0] - b[0]);
+  return rects;
+};
+const waterRects = rectsFor((x, y) => tiles[y][x] === T.WATER);
+const cliffRects = rectsFor((x, y) => tiles[y][x] === T.CLIFF);
+const bridgeRects = rectsFor((x, y) => tiles[y][x] === T.BRIDGE);
+const typedMap = { width: W, height: H, blocked: [], water: waterRects, cliff: cliffRects, bridge: bridgeRects };
 
 // ---- 30v30 roster: T1 combined arms (24 line infantry + 6 MBT per side) ------------------
 function formation(n, infantry, tank) {
@@ -273,7 +280,7 @@ const scenario = {
   schemaVersion: 2,
   seed: 3,
   ticks: 2400,
-  map: { width: W, height: H, blocked: rects },
+  map: typedMap,
   veins: fields.flatMap(fl => fl.veins),
   units: [...formation(coalition, 'rifleman', 'lancer-mbt'), ...formation(hegemony, 'conscript', 'bulwark')],
   commands: [
@@ -282,7 +289,7 @@ const scenario = {
   ],
 };
 writeFileSync(join(repo, 'content', 'scenarios', 'tri-point-30.json'), JSON.stringify(scenario, null, 1) + '\n');
-console.log(`tri-point: ${W}x${H}, ${rects.length} blocked rects, ${scenario.units.length} units, ${fields.length} fields`);
+console.log(`tri-point: ${W}x${H}, ${waterRects.length + cliffRects.length + bridgeRects.length} typed rects (water ${waterRects.length} / cliff ${cliffRects.length} / bridge ${bridgeRects.length}), ${scenario.units.length} units, ${fields.length} fields`);
 
 // ---- skirmish start (T36): the canon opening, one MCV each on its main ---------------------
 // economy.md: 5000 credits and one undeployed MCV. Unreal loads this without its commands; the
@@ -293,7 +300,7 @@ const skirmish = {
   schemaVersion: 2,
   seed: 5,
   ticks: 900,
-  map: { width: W, height: H, blocked: rects },
+  map: typedMap,
   veins: fields.flatMap(fl => fl.veins),
   units: [{ unit: 'mobile-command', at: centreOf(coalition.main) }, { unit: 'foundry-crawler', at: centreOf(hegemony.main) }],
   commands: [
@@ -305,6 +312,25 @@ const skirmish = {
 };
 writeFileSync(join(repo, 'content', 'scenarios', 'tri-point-skirmish.json'), JSON.stringify(skirmish, null, 1) + '\n');
 console.log(`tri-point-skirmish: MCVs at ${skirmish.units.map(u => u.at.join(',')).join(' / ')}`);
+
+// ---- naval route (T25): a ship through an actual bridge route to the rig ------------------
+// Hegemony seam at 90 deg (south of the atoll): the channel bridge carries land over the water
+// band; a gunboat passes underneath it on its way from open water to the rig.
+const navalStart = { x: C.x + 0.5, y: C.y + 14.5 };   // open water south of the ring
+const navalTarget = { x: C.x + 0.5, y: C.y + 0.5 };    // the rig
+const naval = {
+  schemaVersion: 2,
+  seed: 7,
+  ticks: 200,
+  map: typedMap,
+  units: [{ unit: 'gunboat', at: [r1(navalStart.x), r1(navalStart.y)] }],
+  commands: [
+    { tick: 1, faction: 1, type: 'move', units: [0], target: [r1(navalTarget.x), r1(navalTarget.y)] },
+  ],
+  assert: { unitChecks: [{ byTick: 150, unit: 0, at: [r1(navalTarget.x), r1(navalTarget.y)], within: 2.0 }] },
+};
+writeFileSync(join(repo, 'content', 'scenarios', 'tri-point-naval.json'), JSON.stringify(naval, null, 1) + '\n');
+console.log(`tri-point-naval: gunboat from (${r1(navalStart.x)},${r1(navalStart.y)}) to the rig through the channel bridge`);
 
 // ---- preview ------------------------------------------------------------------------------
 if (previewPath) {

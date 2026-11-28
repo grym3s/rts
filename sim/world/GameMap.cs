@@ -47,7 +47,7 @@ public sealed class GameMap
 
     public bool InBounds(int cx, int cy) => (uint)cx < (uint)Width && (uint)cy < (uint)Height;
     public bool IsBlocked(int cx, int cy) => InBounds(cx, cy) && _tiles[cy * Width + cx] == TileType.Cliff;
-    public bool IsWalkable(int cx, int cy) => InBounds(cx, cy) && _tiles[cy * Width + cx] != TileType.Cliff
+    public bool IsWalkable(int cx, int cy) => InBounds(cx, cy) && IsTerrainWalkable(cx, cy)
         && _structure[cy * Width + cx] < 0;
     /// <summary>Terrain only (ignores buildings): what the map file says.
     /// T25: land and bridge tiles; water and cliff are blocked terrain.</summary>

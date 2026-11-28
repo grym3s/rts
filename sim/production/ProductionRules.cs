@@ -25,9 +25,12 @@ public static class ProductionRules
     }
 
     /// <summary>The cell a completed unit spawns on: deterministic outward ring scan
-    /// (spiral offsets, lowest radius then angle) for the first walkable, unoccupied cell; the unit
-    /// stands at that cell's centre.</summary>
-    public static FixVec2 FindSpawnCell(Rts.Sim.World.GameMap map, UnitStore units, FixVec2 buildingCell)
+    /// (spiral offsets, lowest radius then angle) for the first cell passable for the unit's
+    /// domain and unoccupied; the unit stands at that cell's centre. T25: a naval unit launches
+    /// on water, not on land next to the shipyard. Returns null when no cell in the ring is
+    /// passable for the domain — the caller must not spawn an unusable unit.</summary>
+    public static FixVec2? FindSpawnCell(Rts.Sim.World.GameMap map, UnitStore units, FixVec2 buildingCell,
+        MovementDomain domain = MovementDomain.Land)
     {
         var bx = (int)(buildingCell.X.Raw >> Fix64.FractionBits);
         var by = (int)(buildingCell.Y.Raw >> Fix64.FractionBits);
@@ -37,7 +40,7 @@ public static class ProductionRules
                 {
                     if (Math.Max(Math.Abs(dx), Math.Abs(dy)) != r) continue; // ring only
                     var (cx, cy) = (bx + dx, by + dy);
-                    if (!map.IsWalkable(cx, cy)) continue;
+                    if (!map.IsPassable(cx, cy, domain)) continue;
                     // T33: the cell centre, not its corner: a unit on a corner straddles four cells
                     // and is wedged for good if one of them is a building footprint.
                     var cell = Rts.Sim.World.GameMap.CellCenter(cx, cy);
@@ -50,6 +53,6 @@ public static class ProductionRules
                     }
                     if (!occupied) return cell;
                 }
-        return buildingCell; // full ring: spawn on top (separation resolves)
+        return null; // no valid launch cell in the ring: do not spawn an unusable unit
     }
 }

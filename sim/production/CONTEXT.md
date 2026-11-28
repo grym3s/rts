@@ -37,6 +37,10 @@ Rally (T37): `RallyCommand` sets `BuildingState.Rally` on an own, live building;
 trains is handed to the `rallyTo` callback (the last `Step` parameter; hosts give it a plain move
 order), so production never depends on sim/orders. Shipped harvesters ignore it. The rally mixes into
 `ProductionStore.Hash` only once set, so worlds without one hash as before. Tests: `sim/tests/RallyTests.cs`.
+Spawn placement (T25): the ring scan picks a cell passable for the produced unit's domain
+(`GameMap.IsPassable`), not land-only — a ship launches on water next to the shipyard, not on land.
+A null result (no passable ring cell) consumes the queue slot without spawning an unusable unit;
+the rally callback is skipped for that unit. Tests: `sim/tests/ProductionTests.cs`.
 Known limits (2026-11-25): scenarios still bootstrap yards by `place` (and a player could too, for
 its cost); one queue per
 building; construction is not interruptible.
