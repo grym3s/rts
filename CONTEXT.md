@@ -3,15 +3,15 @@
 Two halves and a seam:
 
 ```
-input ──► Commands ──► sim (.NET library, deterministic, fixed-point) ──► SimState / SimEvents ──► unreal (presentation) ◄─ sim-host / tools (headless)
+input ──► Commands ──► sim (.NET library, deterministic, fixed-point) ──► SimState / SimEvents ──► game (Godot 4.7 .NET presentation)
 ```
 
 - `sim/` owns all game state and rules and advances by `Tick(commands)` at a fixed rate. It depends on nothing but the .NET BCL.
-- `unreal/` converts input to Commands, sends them to `tools/sim-host` (which owns the world), and draws its snapshots; it never writes sim state. `game/` is the legacy Godot shell (retiring).
-- `tools/` drives the same sim headlessly (scenarios, replays, benches).
+- `game/` is the primary presentation engine: Godot 4.7 .NET, calls `SimWorld` directly in-process; it never writes sim state outside Commands. `unreal/` is a frozen read-only UX/feature reference (do not add features there).
+- `tools/` drives the same sim headlessly (scenarios, replays, benches); `tools/sim-host` is the optional headless bridge, not the presentation path.
 - `content/` is data both sides read.
 
-Working folders (`sim/<system>/`, `tools/<tool>/`, `unreal/`, legacy `game/<area>/`) each carry a `CONTEXT.md`: owns / reads / writes / tests / do-not-touch. Read the one for the folder you are editing; do not read them all.
+Working folders (`sim/<system>/`, `tools/<tool>/`, `game/<area>/`, legacy `unreal/`) each carry a `CONTEXT.md`: owns / reads / writes / tests / do-not-touch. Read the one for the folder you are editing; do not read them all.
 
 ## Universes
 
