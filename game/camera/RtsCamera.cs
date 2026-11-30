@@ -2,7 +2,9 @@ using Godot;
 
 namespace Rts.Game;
 
-/// <summary>High-angle 3D RTS camera. Map north is -Z; the camera keeps a fixed battlefield pitch.</summary>
+/// <summary>High-angle 3D RTS camera. Map north is -Z; the camera keeps a fixed battlefield pitch.
+/// Pans with WASD/arrows and screen edges, clamps to the loaded map bounds, and zooms smoothly
+/// with the wheel anchored to the ground point under the cursor.</summary>
 public partial class RtsCamera : Camera3D
 {
     private const float PitchDegrees = 52.0f;
@@ -12,10 +14,15 @@ public partial class RtsCamera : Camera3D
     private const float ZoomStep = 1.12f;
     private const float PanSpeed = 24.0f;
     private const float Edge = 8.0f;
+    // Exponential zoom damping (never linear): fraction of the remaining gap closed per second.
+    private const float ZoomResponse = 14.0f;
 
     private Vector3 _target;
     private Vector2 _mapSize = new(48, 32);
     private float _distance = DefaultDistance;
+    private float _targetDistance = DefaultDistance;
+    private Vector2 _zoomAnchorScreen;
+    private bool _zoomAnchored;
 
     public void Configure(Vector3 target, Vector2 mapSize)
     {
@@ -26,6 +33,8 @@ public partial class RtsCamera : Camera3D
         Near = 0.05f;
         Far = 300.0f;
         _distance = DefaultDistance;
+        _targetDistance = DefaultDistance;
+        _zoomAnchored = false;
         PlaceCamera();
     }
 
@@ -37,13 +46,19 @@ public partial class RtsCamera : Camera3D
         PlaceCamera();
     }
 
-    /// <summary>Sets the orbit distance (clamped to zoom limits); used by the shot choreography.</summary>
+    /// <summary>Instantly recentres on a world point (minimap clicks, group double-tap focus).</summary>
+    public void JumpTo(Vector3 world) => FocusOn(world);
+
+    /// <summary>Sets the orbit distance (clamped to zoom limits); used by the shot choreography.
+    /// Instant: it cancels any in-flight smooth zoom.</summary>
     public float FocusDistance
     {
         get => _distance;
         set
         {
             _distance = Mathf.Clamp(value, MinDistance, MaxDistance);
+            _targetDistance = _distance;
+            _zoomAnchored = false;
             PlaceCamera();
         }
     }
@@ -61,10 +76,11 @@ public partial class RtsCamera : Camera3D
     public override void _Process(double delta)
     {
         var direction = Vector2.Zero;
-        if (Input.IsKeyPressed(Key.Left)) direction.X -= 1;
-        if (Input.IsKeyPressed(Key.Right)) direction.X += 1;
-        if (Input.IsKeyPressed(Key.Up)) direction.Y -= 1;
-        if (Input.IsKeyPressed(Key.Down)) direction.Y += 1;
+        // Ctrl+A is select-all (game/orders); skip pan-A while Ctrl is held.
+        if (Input.IsKeyPressed(Key.Left) || (Input.IsKeyPressed(Key.A) && !Input.IsKeyPressed(Key.Ctrl))) direction.X -= 1;
+        if (Input.IsKeyPressed(Key.Right) || Input.IsKeyPressed(Key.D)) direction.X += 1;
+        if (Input.IsKeyPressed(Key.Up) || Input.IsKeyPressed(Key.W)) direction.Y -= 1;
+        if (Input.IsKeyPressed(Key.Down) || Input.IsKeyPressed(Key.S)) direction.Y += 1;
 
         var viewport = GetViewport().GetVisibleRect().Size;
         var mouse = GetViewport().GetMousePosition();
@@ -73,13 +89,37 @@ public partial class RtsCamera : Camera3D
         if (mouse.Y < Edge) direction.Y -= 1;
         else if (mouse.Y > viewport.Y - Edge) direction.Y += 1;
 
+        var moved = false;
         if (direction != Vector2.Zero)
         {
             var scale = _distance / DefaultDistance;
             _target += new Vector3(direction.X, 0, direction.Y).Normalized() * PanSpeed * scale * (float)delta;
             ClampTarget();
-            PlaceCamera();
+            moved = true;
         }
+
+        // Smooth zoom: close the gap exponentially; keep the anchor point pinned under the cursor.
+        if (!Mathf.IsEqualApprox(_distance, _targetDistance))
+        {
+            var anchorBefore = _zoomAnchored ? GroundPointAt(_zoomAnchorScreen) : null;
+            var gap = _targetDistance - _distance;
+            var step = gap * Mathf.Min(1f, ZoomResponse * (float)delta);
+            if (Mathf.Abs(gap - step) < 0.05f) step = gap; // settle exactly
+            _distance += step;
+            PlaceCamera();
+            if (anchorBefore is { } before && GroundPointAt(_zoomAnchorScreen) is { } after)
+            {
+                _target += new Vector3(before.X - after.X, 0, before.Z - after.Z);
+                ClampTarget();
+            }
+            moved = true;
+        }
+        else
+        {
+            _zoomAnchored = false;
+        }
+
+        if (moved) PlaceCamera();
     }
 
     public override void _UnhandledInput(InputEvent @event)
@@ -93,17 +133,12 @@ public partial class RtsCamera : Camera3D
         };
         if (Mathf.IsEqualApprox(factor, 1.0f)) return;
 
-        var before = GroundPointAt(button.Position);
-        _distance = Mathf.Clamp(_distance * factor, MinDistance, MaxDistance);
-        PlaceCamera();
-        var after = GroundPointAt(button.Position);
-        if (before.HasValue && after.HasValue)
+        if (GroundPointAt(button.Position) is { })
         {
-            _target += before.Value - after.Value;
-            _target.Y = 0;
-            ClampTarget();
-            PlaceCamera();
+            _zoomAnchorScreen = button.Position;
+            _zoomAnchored = true;
         }
+        _targetDistance = Mathf.Clamp(_targetDistance * factor, MinDistance, MaxDistance);
     }
 
     private void PlaceCamera()
