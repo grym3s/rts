@@ -72,7 +72,7 @@ One owned verb per faction is the strongest identity tool we use (ADR 0005: iden
 
 ---
 
-**Implementation status (T29, 2026-11-26):** all three verbs are live in the sim — `sim/combat/OwnedVerbs.cs` holds the knobs above. Gaps: Marking uses radius only (no line of sight yet); the Sapper's blast base damage is a placeholder 60 pending the balance pass; the per-unit Phase stat tax is not applied yet.
+**Implementation status (T29, 2026-11-26):** all three verbs are live in the sim — `sim/combat/OwnedVerbs.cs` holds the knobs above. Gaps: Marking uses radius only (no line of sight yet); the Sapper's blast base damage is a placeholder 60 pending the balance pass. The per-unit Phase stat tax is applied at catalog load (content `verbs.phaseHpTax` / `verbs.phaseDpsTax`, canon 15%; the sim sees only the taxed stats). The faction-wide −20% HP is not applied yet.
 
 ## What to tune first (balance sensitivity)
 
