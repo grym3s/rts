@@ -11,8 +11,8 @@ Why: one language (C#) across sim/tools/presentation, text-first project files, 
 
 Rules:
 - `sim/` never references any engine (CI checks).
-- Presentation code lives in `game/` and reads sim state only through Commands into the sim's inbox; it never mutates sim state.
+- Presentation code lives in `game/` and reads sim state/events directly from the sim; it submits Commands only for mutations and never mutates sim state directly.
 - `unreal/` is read-only reference until the retirement gate passes; do not add features there.
-- `make godot-test` (headless import + run + SMOKE PASS) is the presentation CI gate.
+- `make godot-test` (headless import + run + SMOKE PASS) is the local M1 acceptance gate; CI smoke enforcement stays in GRY-906.
 
 **Promotion condition:** ADR 0007 is accepted by the board decision of 2026-11-30 (GRY-901). It supersedes ADR 0006; ADR 0002 (Godot primary) is re-confirmed by this ADR rather than edited.
