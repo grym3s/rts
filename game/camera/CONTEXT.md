@@ -1,3 +1,3 @@
 # game/camera — pan/zoom
 
-`RtsCamera` (Camera3D): perspective high-angle RTS camera with fixed 52° elevation, arrow/edge-scroll pan, wheel zoom anchored to the ground point under the cursor, and clamping to the 48×32 test map. It exposes ground-plane ray intersection for input. Simulation X/Y corresponds to Godot world X/Z. WASD remains unbound (A and S are order hotkeys). No sim types here.
+`RtsCamera` (Camera3D): perspective high-angle RTS camera with fixed 52° elevation, WASD/arrow/edge-scroll pan clamped to the loaded map bounds, and smooth (exponentially damped) wheel zoom anchored to the ground point under the cursor. `JumpTo(worldPos)` recentres instantly for minimap clicks and group double-tap focus; `FocusOn`/`FocusDistance` stay for the scripted shot choreography. It exposes ground-plane ray intersection for input. Simulation X/Y corresponds to Godot world X/Z. Pan-A is skipped while Ctrl is held so Ctrl+A selects without panning. No sim types here.

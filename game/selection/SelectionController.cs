@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using Godot;
 
 namespace Rts.Game;
 
@@ -41,6 +40,31 @@ public sealed class SelectionController
 
     public void AssignGroup(int group) => _groups[group] = new HashSet<int>(_selected);
     public IReadOnlyCollection<int> GetGroup(int group) => _groups[group];
+
+    /// <summary>Select-all (Ctrl+A): replaces the selection with every id offered (owner filters
+    /// to own movable units; buildings are skipped like box select).</summary>
+    public void SelectAll(IEnumerable<int> ids)
+    {
+        _selected.Clear();
+        foreach (var id in ids) _selected.Add(id);
+    }
+
+    /// <summary>Seconds two presses of the same group key count as one double-tap.</summary>
+    public const double DoubleTapSeconds = 0.4;
+    private int _lastRecallGroup = -1;
+    private double _lastRecallTime = double.NegativeInfinity;
+
+    /// <summary>Recall a control group (replace, or shift-add). Returns true when the same group
+    /// was recalled again within <see cref="DoubleTapSeconds"/>: the owner focuses the camera
+    /// on the group. Time is passed in so this class stays pure and headless-testable.</summary>
+    public bool RecallGroup(int group, bool shift, double now)
+    {
+        var doubleTap = group == _lastRecallGroup && now - _lastRecallTime <= DoubleTapSeconds;
+        _lastRecallGroup = group;
+        _lastRecallTime = now;
+        BoxSelect(_groups[group], shift);
+        return doubleTap;
+    }
 
     /// <summary>Drop ids that no longer exist (unit deaths later).</summary>
     public void Prune(Func<int, bool> stillExists) => _selected.RemoveWhere(id => !stillExists(id));

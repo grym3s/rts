@@ -7,7 +7,11 @@ using Rts.Sim.World;
 
 namespace Rts.Game;
 
-/// <summary>Mouse/keyboard intent for the 3D battlefield. Emits Commands only; never changes sim state.</summary>
+/// <summary>Mouse/keyboard intent for the 3D battlefield. Emits Commands only; never changes sim state.
+/// Right-click builds the context order (move / attack / attack-move / harvest / capture / repair /
+/// load / rally / bridge) via the pure <see cref="OrderIntent"/> mapping; F arms attack-move mode,
+/// X stops, E deploys MCVs, 1-3 recall groups (double-tap focuses the camera), Ctrl+A selects all
+/// movable units. Every issued order shows a 1-frame acknowledgement ping (see <see cref="OrderFeedback"/>).</summary>
 public partial class OrdersInput : Node
 {
     public required Func<IReadOnlyCollection<int>> SelectedIds;
@@ -19,9 +23,28 @@ public partial class OrdersInput : Node
     public required Func<int, bool> EnemiesOf;
     public const int Faction = 0;
 
+    /// <summary>Optional world lookups (null = that order kind is inert on this map).</summary>
+    public Func<FixVec2, int?>? VeinAt;    // resource vein id under a world point
+    public Func<FixVec2, int?>? BridgeAt;  // bridge/causeway id under a world point
+
     private Vector2 _dragStart;
     private bool _dragging;
+    private bool _attackMoveMode;
+    private OrderFeedback? _feedback;
     public Action<Vector2, Vector2>? DragBoxChanged; // screen-space rectangle for the HUD overlay
+
+    public override void _Ready()
+    {
+        var hud = new CanvasLayer { Name = "OrderFeedbackHud" };
+        _feedback = new OrderFeedback
+        {
+            Name = "OrderPings",
+            AnchorRight = 1,
+            AnchorBottom = 1,
+        };
+        hud.AddChild(_feedback);
+        AddChild(hud);
+    }
 
     public override void _UnhandledInput(InputEvent @event)
     {
@@ -32,7 +55,7 @@ public partial class OrdersInput : Node
                 else OnSelectRelease(left.Position, left.ShiftPressed);
                 break;
             case InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true } right:
-                OnOrderPress(right.Position, right.ShiftPressed);
+                OnOrderPress(right.Position, right.CtrlPressed, right.ShiftPressed);
                 break;
             case InputEventKey { Pressed: true } key:
                 OnKey(key.Keycode, key.CtrlPressed, key.ShiftPressed);
@@ -48,6 +71,14 @@ public partial class OrdersInput : Node
 
     private void OnSelectRelease(Vector2 screen, bool shift)
     {
+        // F-armed attack-move: a click issues the order and disarms the mode.
+        if (_attackMoveMode && !shift && Camera.GroundPointAt(screen) is { } ground)
+        {
+            IssueMoveOrder(ground, OrderKind.AttackMove, shift);
+            _attackMoveMode = false;
+            DragBoxChanged?.Invoke(screen, screen);
+            return;
+        }
         if (!_dragging && screen.DistanceTo(_dragStart) <= SelectionController.BoxDragThreshold)
         {
             var hit = HitTest(screen);
@@ -58,8 +89,9 @@ public partial class OrdersInput : Node
         else
         {
             var rect = MakeRect(_dragStart, screen);
+            // Box select takes movable units only; buildings are click-selected.
             var ids = Units.Units
-                .Where(unit => rect.HasPoint(UnitScreenPosition(unit)))
+                .Where(unit => unit.Building == null && unit.Faction == Faction && rect.HasPoint(UnitScreenPosition(unit)))
                 .Select(unit => unit.Id.Value);
             Selection.BoxSelect(ids, shift);
         }
@@ -75,22 +107,104 @@ public partial class OrdersInput : Node
         if (_dragging) DragBoxChanged?.Invoke(_dragStart, screen);
     }
 
-    private void OnOrderPress(Vector2 screen, bool shiftQueue)
+    private void OnOrderPress(Vector2 screen, bool ctrl, bool shiftQueue)
     {
         if (SelectedIds().Count == 0 || Camera.GroundPointAt(screen) is not { } ground) return;
-        var selected = SelectedIds().Select(id => new EntityId(id)).ToArray();
+        var selected = SelectedIds().Select(id => Units.Find(new EntityId(id))).Where(u => u != null)
+            .Select(u => u!).ToArray();
+        if (selected.Length == 0) return;
         var tick = CurrentTick();
-        if (HitTest(screen) is { } hit && EnemiesOf(hit))
-        {
-            Emit(new AttackCommand(tick, Faction, selected, new EntityId(hit), shiftQueue));
-            return;
-        }
+        var dest = new FixVec2(Fix64.FromDouble(ground.X), Fix64.FromDouble(ground.Z));
 
-        var target = new FixVec2(Fix64.FromDouble(ground.X), Fix64.FromDouble(ground.Z));
-        Emit(Input.IsKeyPressed(Key.A)
-            ? new AttackMoveCommand(tick, Faction, selected, target, shiftQueue)
-            : new MoveCommand(tick, Faction, selected, target, shiftQueue));
+        var target = ResolveTarget(dest, screen);
+        var kind = OrderIntent.Resolve(
+            ctrl, _attackMoveMode,
+            allSelectedHarvest: selected.All(u => u.Harvest),
+            anyCapturer: selected.Any(u => (u.Engineer || u.MindControl) && !u.CannotCapture),
+            anyRepairer: selected.Any(u => u.RepairsStructures),
+            ownProductionSelected: selected.All(IsOwnProductionBuilding),
+            target.Kind);
+        if (kind == OrderKind.None) return;
+
+        var ids = selected.Select(u => u.Id).ToArray();
+        switch (kind)
+        {
+            case OrderKind.Bridge:
+                Emit(new BridgeCommand(tick, Faction, ids, target.BridgeId!.Value));
+                Ping(ground, OrderPingKind.Move);
+                break;
+            case OrderKind.Attack:
+                Emit(new AttackCommand(tick, Faction, ids, new EntityId(target.UnitId!.Value), shiftQueue));
+                Ping(ground, OrderPingKind.Attack);
+                break;
+            case OrderKind.Harvest:
+                Emit(new HarvestCommand(tick, Faction, ids, target.VeinId!.Value));
+                Ping(ground, OrderPingKind.Move);
+                break;
+            case OrderKind.Capture:
+                Emit(new CaptureCommand(tick, Faction, ids, new EntityId(target.UnitId!.Value)));
+                Ping(ground, OrderPingKind.Move);
+                break;
+            case OrderKind.Load:
+                Emit(new LoadCommand(tick, Faction, ids, new EntityId(target.UnitId!.Value)));
+                Ping(ground, OrderPingKind.Move);
+                break;
+            case OrderKind.Rally:
+                foreach (var building in selected)
+                    Emit(new RallyCommand(tick, Faction, building.Id, dest));
+                Ping(ground, OrderPingKind.Move);
+                break;
+            default: // Move / AttackMove (the pure mapper never returns None here)
+                IssueMoveOrder(ground, kind, shiftQueue);
+                break;
+        }
+        _attackMoveMode = false;
     }
+
+    private void IssueMoveOrder(Vector3 ground, OrderKind kind, bool shiftQueue)
+    {
+        var ids = SelectedIds().Select(id => new EntityId(id)).ToArray();
+        if (ids.Length == 0) return;
+        var tick = CurrentTick();
+        var dest = new FixVec2(Fix64.FromDouble(ground.X), Fix64.FromDouble(ground.Z));
+        Emit(kind == OrderKind.AttackMove
+            ? new AttackMoveCommand(tick, Faction, ids, dest, shiftQueue)
+            : new MoveCommand(tick, Faction, ids, dest, shiftQueue));
+        Ping(ground, kind == OrderKind.AttackMove ? OrderPingKind.AttackMove : OrderPingKind.Move);
+    }
+
+    /// <summary>Classify what the right-click landed on: bridge first (ground feature), then a
+    /// hit unit (enemy / holder / capture / repair), then a vein, else bare ground.</summary>
+    private (OrderTargetKind Kind, int? UnitId, int? VeinId, int? BridgeId) ResolveTarget(FixVec2 ground, Vector2 screen)
+    {
+        if (BridgeAt is { } bridgeAt && bridgeAt(ground) is { } bridge)
+            return (OrderTargetKind.Bridge, null, null, bridge);
+        if (HitTest(screen) is { } hitId)
+        {
+            var hit = Units.Find(new EntityId(hitId));
+            if (hit != null)
+            {
+                // An enemy/neutral structure is a capture target; the pure mapper falls back
+                // to Attack when the selection holds no engineer or Mindbender.
+                if (EnemiesOf(hitId))
+                    return (hit.Building != null ? OrderTargetKind.CaptureTarget : OrderTargetKind.EnemyUnit, hitId, null, null);
+                if (hit.Ability.Holds && hit.Building == null && hit.Hp == hit.MaxHp)
+                    return (OrderTargetKind.OwnHolder, hitId, null, null);
+                if (hit.Building is { } state && !state.Wrecked && hit.Hp < hit.MaxHp)
+                    return (OrderTargetKind.RepairTarget, hitId, null, null);
+                return (OrderTargetKind.None, hitId, null, null);
+            }
+        }
+        if (VeinAt is { } veinAt && veinAt(ground) is { } vein)
+            return (OrderTargetKind.Vein, null, vein, null);
+        return (OrderTargetKind.None, null, null, null);
+    }
+
+    private static bool IsOwnProductionBuilding(Unit u) =>
+        u.Building is { ConstructionRemaining: 0 } && u.Faction == Faction;
+
+    private void Ping(Vector3 world, OrderPingKind kind) =>
+        _feedback?.ShowPing(Camera.UnprojectPosition(world), kind);
 
     private void OnKey(Key key, bool ctrl, bool shift)
     {
@@ -98,16 +212,57 @@ public partial class OrdersInput : Node
         {
             var group = (int)key - (int)'1';
             if (ctrl) Selection.AssignGroup(group);
-            else Selection.BoxSelect(Selection.GetGroup(group), shift);
+            else if (Selection.RecallGroup(group, shift, Time.GetTicksMsec() / 1000.0))
+                FocusCameraOnGroup(group);
             return;
         }
 
-        if (key == Key.S)
+        // Camera skips pan-A while Ctrl is held, so Ctrl+A selects without panning.
+        if (ctrl && key == Key.A)
         {
-            var selected = SelectedIds();
-            if (selected.Count > 0)
-                Emit(new StopCommand(CurrentTick(), Faction, selected.Select(id => new EntityId(id)).ToArray()));
+            Selection.SelectAll(Units.Units
+                .Where(u => u.Faction == Faction && u.Building == null)
+                .Select(u => u.Id.Value));
+            return;
         }
+
+        switch (key)
+        {
+            case Key.X:
+                var selected = SelectedIds();
+                if (selected.Count > 0)
+                {
+                    Emit(new StopCommand(CurrentTick(), Faction, selected.Select(id => new EntityId(id)).ToArray()));
+                    PingSelection(OrderPingKind.Stop);
+                }
+                break;
+            case Key.F:
+                _attackMoveMode = !_attackMoveMode;
+                break;
+            case Key.E:
+                foreach (var id in SelectedIds().Select(id => new EntityId(id)))
+                    if (Units.Find(id) is { DeploysTo: not null })
+                        Emit(new DeployCommand(CurrentTick(), Faction, id));
+                break;
+        }
+    }
+
+    private void FocusCameraOnGroup(int group)
+    {
+        var positions = Selection.GetGroup(group)
+            .Select(id => Units.Find(new EntityId(id)))
+            .Where(u => u != null)
+            .Select(u => UnitRenderer.ToWorld(u!.Position.X, u.Position.Y))
+            .ToArray();
+        if (positions.Length > 0)
+            Camera.JumpTo(positions.Aggregate(Vector3.Zero, (a, p) => a + p) / positions.Length);
+    }
+
+    private void PingSelection(OrderPingKind kind)
+    {
+        foreach (var id in SelectedIds())
+            if (Units.Find(new EntityId(id)) is { } u)
+                Ping(UnitRenderer.ToWorld(u.Position.X, u.Position.Y), kind);
     }
 
     private int? HitTest(Vector2 screen)
