@@ -28,6 +28,9 @@ public sealed class HudSnapshot
     public IReadOnlyList<HudAbilityState> Abilities { get; init; } = Array.Empty<HudAbilityState>();
     public IReadOnlyList<HudMapUnit> MapUnits { get; init; } = Array.Empty<HudMapUnit>();
     public IReadOnlyList<HudMapCell> MapCells { get; init; } = Array.Empty<HudMapCell>();
+    /// <summary>Grid the MapCells are laid out on; zero = one cell per map cell. Larger grids
+    /// downsample terrain for cheap minimaps on big maps (units and camera rect stay in map units).</summary>
+    public Vector2I CellGrid { get; init; } = Vector2I.Zero;
     public Vector2I MapSize { get; init; } = Vector2I.One;
     public Rect2 CameraBounds { get; init; }
     public bool FactionPickerVisible { get; init; }

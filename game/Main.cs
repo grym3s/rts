@@ -2,11 +2,13 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using Godot;
+using Rts.Game.Ui;
 using Rts.Game.World;
 using Rts.Sim.Core;
 using Rts.Sim.Orders;
 using Rts.Sim.Economy;
 using Rts.Sim.Match;
+using Rts.Sim.Power;
 using Rts.Sim.Setup;
 using Rts.Sim.Units;
 using Rts.Sim.World;
@@ -16,7 +18,10 @@ namespace Rts.Game;
 /// <summary>Root scene: owns the SimWorld, steps it at a fixed rate, drives render/overlay.
 /// Input → Commands only (rule 2); sim state is read-only here. Boots from a scenario
 /// (default content/scenarios/tri-point-skirmish.json, RTS_SCENARIO env override) and wires
-/// every sim system through sim/setup MatchWorld — the one canonical tick order.</summary>
+/// every sim system through sim/setup MatchWorld — the one canonical tick order. M4 integration:
+/// HUD (HudBridge), audio (RtsAudioController), fog of war and combat feedback (UnitRenderer
+/// fed by SimWorld.Events), debug overlays (F1 selection, F4 stats + world paths/targets/labels),
+/// and the `--fps-test <seconds>` frame-time measurement.</summary>
 public partial class Main : Node3D
 {
     /// <summary>Interpolation alpha for UnitRenderer, refreshed every frame.</summary>
@@ -28,25 +33,44 @@ public partial class Main : Node3D
     private EconomyStore _econ = null!;
     private BridgeStore _bridges = null!;
     private MatchState _match = null!;
+    private PowerStore _power = null!;
     private readonly Dictionary<EntityId, MoveOrder> _orders = new();
     private readonly List<Command> _outbox = new();
     private double _accumulator;
     private double _simMs; // ms spent in the last step (smoothed)
+    private double _stepMs; // ms spent in sim Step only (smoothed)
+    private double _snapMs; // ms spent in CaptureSnapshot only (smoothed)
+    private double _fps = 60;
 
     private UnitRenderer _renderer = null!;
     private OrdersInput _input = null!;
     private DebugOverlay _overlay = null!;
+    private DebugWorld _debugWorld = null!;
     private SelectionOverlay _selectionOverlay = null!;
     private RtsCamera _camera = null!;
     private TerrainBuilder _terrain = null!;
     private VeinVisuals _veins = null!;
     private BridgeVisuals _bridgeVisuals = null!;
+    private RtsAudioController _audio = null!;
+    private HudBridge _bridge = null!;
+
+    // audio diff state (no sim events exist for these completions)
+    private int _underConstruction;
+    private int _queueTotal;
+    private bool _lowPower;
+
+    // --fps-test <seconds> frame measurement
+    private double _fpsTestRemaining = -1;
+    private double _warmup;
+    private readonly List<double> _frameMs = new();
+    private string _scenarioId = "";
 
     public override void _Ready()
     {
         // --- sim: boot from a scenario through the canonical wiring ---
         var scenarioId = OS.GetEnvironment("RTS_SCENARIO");
         var loaded = ScenarioLoader.Load(string.IsNullOrEmpty(scenarioId) ? null : scenarioId);
+        _scenarioId = loaded.Id;
         var match = MatchWorld.FromScenario(loaded.Scenario, loaded.RepoRoot);
         _sim = match.World;
         _units = match.Units;
@@ -54,6 +78,7 @@ public partial class Main : Node3D
         _econ = match.Econ;
         _bridges = match.Bridges;
         _match = match.Match;
+        _power = match.Power;
         foreach (var kv in match.Orders) _orders[kv.Key] = kv.Value;
 
         // --- 3D presentation ---
@@ -77,6 +102,8 @@ public partial class Main : Node3D
         {
             Units = _units,
             SelectedIds = () => _selection.Selected,
+            MapCells = new Vector2I(_map.Width, _map.Height),
+            Events = () => _sim.Events,
             TargetPos = id =>
             {
                 var t = _units.Find(new EntityId(id));
@@ -85,6 +112,9 @@ public partial class Main : Node3D
         };
         AddChild(_renderer);
 
+        _audio = new RtsAudioController { Name = "Audio" };
+        AddChild(_audio);
+
         var sel = new SelectionController();
         _input = new OrdersInput
         {
@@ -92,10 +122,12 @@ public partial class Main : Node3D
             Selection = sel,
             Units = _units,
             Camera = camera,
-            Emit = c => _outbox.Add(c),
+            Emit = IssueOrder,
             CurrentTick = () => _sim.Tick,
             EnemiesOf = id => _units.Find(new EntityId(id)) is { } u && u.Faction != 0,
         };
+        _input.VeinAt = FindVeinUnder;
+        _input.BridgeAt = p => _bridges.At(GameMap.CellOf(p.X), GameMap.CellOf(p.Y))?.Id;
         var selectionLayer = new CanvasLayer { Name = "SelectionHud" };
         AddChild(selectionLayer);
         _selectionOverlay = new SelectionOverlay
@@ -120,13 +152,120 @@ public partial class Main : Node3D
 
         _overlay = new DebugOverlay();
         AddChild(_overlay);
+        _debugWorld = new DebugWorld { Name = "DebugWorld", Visible = false };
+        AddChild(_debugWorld);
+
+        // --- HUD: hud.tscn bound through HudBridge (snapshot out, Commands back) ---
+        var hudLayer = new CanvasLayer { Name = "Hud" };
+        var hud = GD.Load<PackedScene>("res://ui/hud.tscn").Instantiate<HudRoot>();
+        hudLayer.AddChild(hud);
+        AddChild(hudLayer);
+        _bridge = new HudBridge
+        {
+            Name = "HudBridge",
+            World = _sim,
+            Units = _units,
+            Econ = _econ,
+            Power = _power,
+            Map = _map,
+            Match = _match,
+            Buildings = match.BuildingsCatalog,
+            UnitCatalog = match.UnitsCatalog,
+            Camera = camera,
+            Visibility = _renderer.Visibility,
+            SelectedIds = () => _selection.Selected,
+            Emit = c => _outbox.Add(c),
+            UiSound = PlayHudSound,
+        };
+        AddChild(_bridge);
+        hud.Bind(_bridge.Model);
 
         AddEnvironment();
 
         GD.Print($"sim ready: {loaded.Id} ({_map.Width}x{_map.Height}), {_units.Units.Count} units, {_econ.Veins.Count} veins, {_bridges.Bridges.Count} bridges");
 
-        if (OS.GetCmdlineUserArgs().Any(a => a == "--smoke")) RunSmoke();
-        if (OS.GetCmdlineUserArgs().Any(a => a == "--shots")) StartShots();
+        var args = OS.GetCmdlineUserArgs();
+        if (args.Any(a => a == "--smoke")) RunSmoke();
+        if (args.Any(a => a == "--shots")) StartShots();
+        var fpsAt = args.ToList();
+        var at = fpsAt.IndexOf("--fps-test");
+        if (at >= 0 && at + 1 < fpsAt.Count && double.TryParse(fpsAt[at + 1], out var seconds))
+        {
+            DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Disabled);
+            _fpsTestRemaining = seconds;
+            _warmup = 1.0;
+        }
+    }
+
+    /// <summary>OrdersInput orders: queue the Command and acknowledge it audibly.</summary>
+    private void IssueOrder(Command c)
+    {
+        _outbox.Add(c);
+        if (c is AttackCommand or AttackMoveCommand) _audio.PlayAttackConfirm();
+        else _audio.PlayOrderAck();
+    }
+
+    private void PlayHudSound(string kind)
+    {
+        switch (kind)
+        {
+            case "placed": _audio.PlayBuildingPlaced(); break;
+            default: _audio.PlayOrderAck(); break;
+        }
+    }
+
+    private int? FindVeinUnder(FixVec2 p)
+    {
+        int? best = null;
+        var bestDist = 4.0; // within 2 cells
+        foreach (var v in _econ.Veins)
+        {
+            var dx = (v.Position.X - p.X).ToDouble();
+            var dy = (v.Position.Y - p.Y).ToDouble();
+            var d = dx * dx + dy * dy;
+            if (d < bestDist) { bestDist = d; best = v.Id; }
+        }
+        return best;
+    }
+
+    /// <summary>Completion sounds the sim does not emit events for: construction done, a
+    /// trained unit left the queue, and the low-power alarm on its rising edge.</summary>
+    private void AudioDiffs()
+    {
+        var under = 0;
+        var queueTotal = 0;
+        foreach (var u in _units.Units)
+            if (u.Building is { } b)
+            {
+                if (b.ConstructionRemaining > 0) under++;
+                queueTotal += b.Queue.Count;
+            }
+        if (under < _underConstruction) _audio.PlayConstructionComplete();
+        if (queueTotal < _queueTotal) _audio.PlayUnitReady();
+        _underConstruction = under;
+        _queueTotal = queueTotal;
+        var low = _power.IsLowPower(0);
+        if (low && !_lowPower) _audio.PlayLowPowerAlarm();
+        _lowPower = low;
+    }
+
+    /// <summary>`--fps-test <seconds>`: sample every frame time, print one FPS_TEST line and quit.
+    /// Run on a real display with RTS_SCENARIO=perf-500 for the 500-unit framerate check.</summary>
+    private void FpsTestStep(double delta)
+    {
+        _fpsTestRemaining -= delta;
+        // Skip the first second: shader compilation and first-frame spikes are not steady state.
+        if (_warmup > 0) { _warmup -= delta; return; }
+        _frameMs.Add(delta * 1000.0);
+        if (_fpsTestRemaining > 0) return;
+        var sorted = new List<double>(_frameMs);
+        sorted.Sort();
+        var avg = _frameMs.Average();
+        var p95 = sorted[System.Math.Min(sorted.Count - 1, (int)(sorted.Count * 0.95))];
+        GD.Print($"FPS_TEST scenario={_scenarioId} units={_units.Units.Count} frames={_frameMs.Count} " +
+            $"fps_avg={1000.0 / avg:F1} fps_min={1000.0 / sorted[^1]:F1} frame_ms_avg={avg:F2} " +
+            $"frame_ms_p95={p95:F2} sim_ms_step={_simMs:F2} sim_step_ms={_stepMs:F2} snapshot_ms={_snapMs:F2} tick={_sim.Tick}");
+        GetTree().Quit();
     }
 
     private void AddEnvironment()
@@ -243,15 +382,27 @@ public partial class Main : Node3D
     {
         if (_shotFrame >= 0 && OS.GetCmdlineUserArgs().Any(a => a == "--shots")) ShotStep();
         var sw = Stopwatch.StartNew();
+        var stepSw = new Stopwatch();
+        var snapSw = new Stopwatch();
         const double step = 1.0 / SimWorld.TicksPerSecond;
         _accumulator += delta;
         while (_accumulator >= step)
         {
+            stepSw.Start();
             _sim.Step(_outbox);
             _outbox.Clear();
+            stepSw.Stop();
+            snapSw.Start();
             _renderer.CaptureSnapshot(_sim.Tick);
+            snapSw.Stop();
             _accumulator -= step;
         }
+        _stepMs = _stepMs * 0.9 + stepSw.Elapsed.TotalMilliseconds * 0.1;
+        _snapMs = _snapMs * 0.9 + snapSw.Elapsed.TotalMilliseconds * 0.1;
+        stepSw.Reset();
+        snapSw.Reset();
+        _audio.OnSimEvents(_sim.Events);
+        AudioDiffs();
         _selection.Prune(id => _units.Find(new EntityId(id)) != null);
         _terrain.UpdateBridges(_bridges);
         _veins.Update(_econ.Veins);
@@ -259,6 +410,21 @@ public partial class Main : Node3D
         sw.Stop();
         _simMs = _simMs * 0.9 + sw.Elapsed.TotalMilliseconds * 0.1;
         DrawAlpha = _accumulator / step;
+        if (delta > 0) _fps = _fps * 0.9 + (1.0 / delta) * 0.1;
+
+        if (_overlay.StatsEnabled)
+        {
+            _debugWorld.Visible = true;
+            _debugWorld.DrawFrame(_units, _orders, _selection.Selected, _camera.GlobalPosition);
+            var counts = new int[3];
+            foreach (var u in _units.Units)
+                if (u.Hp.Raw > 0 && u.Faction >= 0 && u.Faction < counts.Length) counts[u.Faction]++;
+            _overlay.SetStats($"tick {_sim.Tick}  sim {_simMs:F2} ms/step  fps {_fps:F0}\n" +
+                $"units: coalition {counts[0]}  hegemony {counts[1]}  ascendant {counts[2]}");
+        }
+        else _debugWorld.Visible = false;
+
+        if (_fpsTestRemaining >= 0) FpsTestStep(delta);
 
         if (_overlay.Enabled)
         {

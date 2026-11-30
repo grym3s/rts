@@ -36,7 +36,7 @@ public partial class FogOfWarOverlay : Node3D
     public void Configure(RenderVisibility visibility)
     {
         _visibility = visibility;
-        _image = Image.Create(visibility.Width, visibility.Height, false, Image.Format.R8);
+        _image = Image.CreateEmpty(visibility.Width, visibility.Height, false, Image.Format.R8);
         _texture = ImageTexture.CreateFromImage(_image);
         var material = new ShaderMaterial { Shader = new Shader { Code = ShaderSource } };
         material.SetShaderParameter("fog_map", _texture);

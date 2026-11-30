@@ -8,3 +8,5 @@ Writes: typed UI intent events for faction choice, build/train/cancel/rally/abil
 Do NOT: reference `Main.cs`, `game/world/`, or mutate sim state. The integrating parent owns subscriptions and refresh timing.
 
 Scenes and scripts are text-first. Root scene: `hud.tscn`; theme: `dust_front.tres`. Call `HudViewModel.Publish(snapshot)` from the integration layer, subscribe to its intent events, then bind it to `HudRoot`.
+
+`HudBridge.cs` (GRY-906) is the game-side integration adapter: it builds `HudSnapshot`s from `SimWorld` state at 2 Hz and turns `HudRoot` intents into sim `Command`s. It lives here but is owned by the integration wiring in `Main.cs`; `MiniMapControl` downsamples terrain cells via `HudSnapshot.CellGrid` (2x2 grid on Tri-Point).
