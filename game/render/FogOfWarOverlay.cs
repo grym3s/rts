@@ -7,7 +7,7 @@ namespace Rts.Game;
 /// writes the three-level grid into a tiny texture once per completed tick. F6 toggles it.</summary>
 public partial class FogOfWarOverlay : Node3D
 {
-    private const string ShaderSource = """
+    internal const string ShaderSource = """
         shader_type spatial;
         render_mode unshaded, shadows_disabled, depth_draw_never, cull_disabled;
         uniform sampler2D fog_map : source_color;
@@ -15,7 +15,7 @@ public partial class FogOfWarOverlay : Node3D
         void vertex() { fog_uv = UV; }
         void fragment() {
             float lvl = texture(fog_map, fog_uv).r * 2.0;
-            float a = mix(mix(0.0, 0.38, step(0.5, lvl)), 0.78, step(1.5, lvl));
+            float a = mix(mix(0.78, 0.38, step(0.5, lvl)), 0.0, step(1.5, lvl));
             ALPHA = a;
             ALBEDO = vec3(0.02, 0.028, 0.036);
         }

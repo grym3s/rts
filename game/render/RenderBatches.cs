@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Godot;
 
 namespace Rts.Game;
@@ -47,8 +48,14 @@ internal sealed class Batch
     private readonly MultiMeshInstance3D _node;
     private readonly Mesh _mesh;
     private readonly Material _material;
+    private readonly List<Transform3D> _frameXforms = new();
     private int _capacity;
     private int _count;
+
+    public int Capacity => _capacity;
+    public int DrawnCount => _count;
+    public MultiMesh Resource => _node.Multimesh;
+    public Transform3D FrameTransformAt(int i) => _frameXforms[i];
 
     public Batch(Node3D parent, Mesh mesh, Material material, int capacity, bool shadows = true, string name = "Batch")
     {
@@ -79,19 +86,26 @@ internal sealed class Batch
         _node.Multimesh = mm;
     }
 
-    // End() shrinks InstanceCount to the frame's count; restore it here so Add can write up to
-    // capacity again without "instance index out of bounds" when a frame grows past the last one.
-    public void Begin() { _count = 0; _node.Multimesh.InstanceCount = _capacity; }
+    // End() limits drawing with VisibleInstanceCount instead of shrinking InstanceCount, which
+    // would reallocate the server buffer and erase transforms/colors (erasure is invisible in
+    // headless: the dummy RenderingServer does not store instance data, so getters read zeros).
+    public void Begin() { _count = 0; _frameXforms.Clear(); }
 
     public void Add(Transform3D xform, Color color)
     {
         if (_count == _capacity) Alloc(_capacity * 2);
         _node.Multimesh.SetInstanceTransform(_count, xform);
         _node.Multimesh.SetInstanceColor(_count, color);
+        _frameXforms.Add(xform);
         _count++;
     }
 
-    public void End() => _node.Multimesh.InstanceCount = _count;
+    public void End()
+    {
+        // VisibleInstanceCount 0 means "show all", so hide the node when a frame draws nothing.
+        _node.Visible = _count > 0;
+        _node.Multimesh.VisibleInstanceCount = _count;
+    }
 }
 
 /// <summary>Unshaded, vertex-color-as-albedo material so MultiMesh instance colors tint every copy.</summary>

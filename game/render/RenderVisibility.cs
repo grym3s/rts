@@ -49,8 +49,8 @@ public sealed class RenderVisibility
     /// marking, detection, a recent shot through their cloak, or plain vision of their cell.</summary>
     public bool IsUnitVisible(Unit u, int tick)
     {
-        if (u.Faction == LocalFaction) return true;
         if (u.Inside != EntityId.None) return false;
+        if (u.Faction == LocalFaction) return true;
         if (u.IsMarked(tick) && u.MarkedBy == LocalFaction) return true;
         uint detectorBit = 1u << Math.Clamp(LocalFaction, 0, 31);
         if ((u.DetectedMask & detectorBit) != 0) return true;

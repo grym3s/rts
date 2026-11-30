@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using Godot;
 using Rts.Sim.Core;
 using Rts.Sim.World;
@@ -25,7 +26,7 @@ public partial class RenderSelfTest : Node3D
         camera.LookAt(new Vector3(6, 0, 6), Vector3.Up);
 
         _units = new UnitStore();
-        _units.Spawn(new EntityId(1), new FixVec2(Fix64.FromInt(5), Fix64.FromInt(5)),
+        var shooter = _units.Spawn(new EntityId(1), new FixVec2(Fix64.FromInt(5), Fix64.FromInt(5)),
             Fix64.One, Fix64.FromDouble(0.4), new UnitProfile(0, Fix64.FromInt(100), Fix64.FromInt(6), Fix64.One, Fix64.FromInt(4), 10));
         var enemy = _units.Spawn(new EntityId(2), new FixVec2(Fix64.FromInt(8), Fix64.FromInt(5)),
             Fix64.One, Fix64.FromDouble(0.4), new UnitProfile(1, Fix64.FromInt(100), Fix64.Zero, Fix64.Zero, Fix64.Zero, 0));
@@ -39,6 +40,9 @@ public partial class RenderSelfTest : Node3D
         var building = _units.Spawn(new EntityId(5), new FixVec2(Fix64.FromInt(4), Fix64.FromInt(4)),
             Fix64.Zero, Fix64.FromDouble(1.5), new UnitProfile(0, Fix64.FromInt(500), Fix64.Zero, Fix64.Zero, Fix64.Zero, 0));
         building.Building = new Rts.Sim.Production.BuildingState { Id = "coalition-barracks", ConstructionRemaining = 20 };
+        var passenger = _units.Spawn(new EntityId(6), new FixVec2(Fix64.FromInt(5), Fix64.FromInt(6)),
+            Fix64.One, Fix64.FromDouble(0.4), new UnitProfile(0, Fix64.FromInt(100), Fix64.Zero, Fix64.Zero, Fix64.Zero, 0));
+        passenger.Inside = new EntityId(1);
 
         _renderer = new UnitRenderer
         {
@@ -54,6 +58,11 @@ public partial class RenderSelfTest : Node3D
         Check(_renderer.Visibility.CellVisible(5, 5), "friendly cell visible");
         Check(!_renderer.Visibility.CellVisible(40, 5), "far enemy cell not visible");
         Check(_renderer.Fog.FogEnabled, "fog starts enabled");
+        Check(!_renderer.Visibility.IsUnitVisible(passenger, 1), "loaded friendly passenger hidden");
+        // Review regression (GRY-910): alpha must be clear for visible (0.0), dim for explored
+        // (0.38), darkest for unseen (0.78). The first mapping pass had visible and unseen swapped.
+        Check(FogOfWarOverlay.ShaderSource.Contains("mix(mix(0.78, 0.38, step(0.5, lvl)), 0.0, step(1.5, lvl))"),
+            "fog alpha maps unseen=0.78, explored=0.38, visible=0.0");
 
         var fog = _renderer.GetNode<FogOfWarOverlay>("FogOfWar");
         _renderer._UnhandledKeyInput(new InputEventKey { Pressed = true, Keycode = Key.F6 });
@@ -84,14 +93,66 @@ public partial class RenderSelfTest : Node3D
         Check(_renderer.Visibility.IsUnitVisible(marked, 4), "marked enemy visible through fog");
         _renderer._Process(0.05);
 
+        // Low frame with real hulls: vehicle-radius units are batched, not animated.
+        _units.Spawn(new EntityId(700), new FixVec2(Fix64.FromInt(5), Fix64.FromInt(7)),
+            Fix64.One, Fix64.FromDouble(0.8), new UnitProfile(0, Fix64.FromInt(100), Fix64.Zero, Fix64.Zero, Fix64.Zero, 0));
+        _units.Spawn(new EntityId(701), new FixVec2(Fix64.FromInt(6), Fix64.FromInt(7)),
+            Fix64.One, Fix64.FromDouble(0.8), new UnitProfile(0, Fix64.FromInt(100), Fix64.Zero, Fix64.Zero, Fix64.Zero, 0));
+        _renderer.CaptureSnapshot(5);
+        _renderer._Process(0.05);
+        var hullBatch = _renderer.HullsForTest;
+        var lowCount = hullBatch.DrawnCount;
+        var lowXform = hullBatch.FrameTransformAt(0);
+        Check(lowCount == 2 && lowXform.Origin != Vector3.Zero && hullBatch.Resource.InstanceCount > lowCount,
+            $"low frame drew {lowCount} placed hulls with capacity {hullBatch.Resource.InstanceCount} kept");
+
+        // Review regression (GRY-910): a shot cue must play the fire clip on the animated view,
+        // including back-to-back shots. Scripted player makes this independent of the GLB import.
+        var animator = FindViewAnimator(1);
+        if (animator == null) Check(false, "animated view with AnimationPlayer exists for shooter");
+        else
+        {
+            Check(animator.GetAnimationList().Contains("fire"), "rifleman.glb fire clip available");
+            if (!animator.HasAnimationLibrary(""))
+                animator.AddAnimationLibrary("", new AnimationLibrary());
+            var lib = animator.GetAnimationLibrary("");
+            if (!lib.HasAnimation("fire"))
+                lib.AddAnimation("fire", new Animation { Length = 0.4 });
+            animator.Play("idle");
+            shooter.CooldownRemaining = 5;
+            _renderer.CaptureSnapshot(6);
+            _renderer._Process(0.05);
+            Check(animator.CurrentAnimation == "fire", "cooldown edge plays fire clip");
+            shooter.CooldownRemaining = 0;
+            _renderer.CaptureSnapshot(7);
+            _renderer._Process(0.05);
+            shooter.CooldownRemaining = 5;
+            _renderer.CaptureSnapshot(8);
+            _renderer._Process(0.05);
+            Check(animator.CurrentAnimation == "fire", "back-to-back shot re-plays fire clip");
+        }
+
         // 500-unit stress: batched hulls cover every visible non-animated unit in one draw.
         for (var i = 100; i < 600; i++)
             _units.Spawn(new EntityId(i), new FixVec2(Fix64.FromInt(2 + i % 40), Fix64.FromInt(2 + i % 20)),
                 Fix64.One, Fix64.FromDouble(1.2), new UnitProfile(0, Fix64.FromInt(100), Fix64.Zero, Fix64.Zero, Fix64.Zero, 0));
-        _renderer.CaptureSnapshot(5);
+        _renderer.CaptureSnapshot(9);
         _renderer._Process(0.05);
         var hulls = HullCount();
         Check(hulls > 400, $"500-unit batch drew {hulls} hulls");
+
+        // Review regression (GRY-910): shrinking InstanceCount reallocated the MultiMesh and
+        // erased transforms. Capacity must stay allocated above the drawn count and the resource
+        // must persist between equal-size frames. Headless getters read zeros (dummy
+        // RenderingServer), so transforms are asserted through the batch's frame mirror.
+        var capHigh = hullBatch.Resource.InstanceCount;
+        var mmHigh = hullBatch.Resource.GetInstanceId();
+        _renderer._Process(0.05);
+        Check(capHigh > hulls && hullBatch.Resource.InstanceCount == capHigh, $"capacity {capHigh} stays allocated above {hulls} drawn");
+        Check(hullBatch.Resource.GetInstanceId() == mmHigh, "same MultiMesh resource across frames (no realloc erasure)");
+        Check(hullBatch.FrameTransformAt(lowCount) != lowXform && hullBatch.FrameTransformAt(lowCount).Origin != Vector3.Zero,
+            "high frame carries distinct hull transforms beyond the low frame count");
+        Check(hullBatch.FrameTransformAt(hulls - 1).Origin != Vector3.Zero, "high-frame last hull transform is placed");
 
         if (_failures.Count == 0)
         {
@@ -111,5 +172,23 @@ public partial class RenderSelfTest : Node3D
     }
 
     private int HullCount() =>
-        _renderer.GetNode<MultiMeshInstance3D>("BatchHulls").Multimesh?.InstanceCount ?? -1;
+        _renderer.GetNode<MultiMeshInstance3D>("BatchHulls").Multimesh?.VisibleInstanceCount ?? -1;
+
+    private AnimationPlayer? FindViewAnimator(int unitId)
+    {
+        var view = _renderer.GetNode($"Unit_{unitId}");
+        if (view == null) return null;
+        if (view is AnimationPlayer direct) return direct;
+        foreach (var child in view.GetChildren())
+            if (FindInTree(child) is { } found) return found;
+        return null;
+    }
+
+    private static AnimationPlayer? FindInTree(Node node)
+    {
+        if (node is AnimationPlayer player) return player;
+        foreach (var child in node.GetChildren())
+            if (FindInTree(child) is { } found) return found;
+        return null;
+    }
 }

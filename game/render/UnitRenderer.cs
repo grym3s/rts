@@ -59,6 +59,7 @@ public partial class UnitRenderer : Node3D
     public FogOfWarOverlay Fog => _fogOverlay;
     /// <summary>Read-only view of the fog / visibility grid for HUDs and tests.</summary>
     public RenderVisibility Visibility => _fog;
+    internal Batch HullsForTest => _hulls;
 
     private readonly record struct Look(float Radius, int Faction, bool Building, bool Air);
 
@@ -174,6 +175,7 @@ public partial class UnitRenderer : Node3D
             var oldCd = _lastCooldown.GetValueOrDefault(id, 0);
             if (oldCd <= 0 && unit.CooldownRemaining > 0 && !_shotCued.Contains(id))
             {
+                _shotCued.Add(id); // cue the fire clip too; _lastCooldown is overwritten below
                 var from = pos + Vector3.Up * 1.0f;
                 _fx.MuzzleFlash(from, Vector3.Zero);
                 if (unit.TargetId != EntityId.None && _lastPos.TryGetValue(unit.TargetId.Value, out var target))
@@ -419,13 +421,12 @@ public partial class UnitRenderer : Node3D
     private void UpdateAnimation(AnimationPlayer? animator, Unit unit, bool moving)
     {
         if (animator == null) return;
-        var oldCooldown = _lastCooldown.GetValueOrDefault(unit.Id.Value, 0);
-        var fired = unit.TargetId != EntityId.None && oldCooldown <= 0 && unit.CooldownRemaining > 0 && HasClip(animator, "fire");
-        _lastCooldown[unit.Id.Value] = unit.CooldownRemaining;
+        // Read the shot cue captured this tick; the cooldown edge is already consumed in IngestDiffs.
+        var fired = _shotCued.Contains(unit.Id.Value) && HasClip(animator, "fire");
 
         if (fired)
         {
-            animator.Play("fire");
+            animator.Play("fire"); // restarts the clip, so back-to-back shots re-play it
             return;
         }
         if (animator.IsPlaying() && animator.CurrentAnimation == "fire") return;
