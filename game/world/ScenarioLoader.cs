@@ -15,22 +15,29 @@ public static class ScenarioLoader
     /// <summary>A loaded scenario plus its repo root (the parent of content/).</summary>
     public sealed record LoadedScenario(string Id, string Path, JsonElement Scenario, string RepoRoot);
 
-    /// <summary>The repo root: the parent of content/ (res:// is <repo>/game).</summary>
+    /// <summary>The repo root: the parent of content/ (res:// is &lt;repo&gt;/game). Exported
+    /// builds have no filesystem res://, so fall back to the current directory there.</summary>
     public static string RepoRoot()
     {
         var res = ProjectSettings.GlobalizePath("res://");
+        if (string.IsNullOrEmpty(res) || res.StartsWith("res://", StringComparison.Ordinal))
+            return Directory.GetCurrentDirectory();
         return Path.GetDirectoryName(res.TrimEnd('/'))!;
     }
 
-    /// <summary>Resolve a scenario id (or path) to an absolute path under content/scenarios/.</summary>
+    /// <summary>Resolve a scenario id (or path) to an absolute scenario JSON. In the editor the
+    /// scenarios sit next to the project (repo/content/scenarios); an exported build runs from a
+    /// temp res://, so a content/scenarios directory under the current directory is the fallback.</summary>
     public static string ResolveScenarioPath(string? scenarioId)
     {
-        var repoRoot = RepoRoot();
         var id = string.IsNullOrWhiteSpace(scenarioId) ? DefaultScenarioId : scenarioId.Trim();
         if (id.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) id = id[..^5];
-        var path = Path.Combine(repoRoot, "content", "scenarios", id + ".json");
-        if (!File.Exists(path)) throw new FileNotFoundException($"scenario '{id}' not found: {path}");
-        return path;
+        foreach (var root in new[] { RepoRoot(), Directory.GetCurrentDirectory() })
+        {
+            var path = Path.Combine(root, "content", "scenarios", id + ".json");
+            if (File.Exists(path)) return path;
+        }
+        throw new FileNotFoundException($"scenario '{id}' not found under {RepoRoot()} or the current directory");
     }
 
     /// <summary>Load a scenario JSON file into a typed record. Validates schemaVersion == 2.</summary>

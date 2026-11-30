@@ -47,5 +47,5 @@ jobs:
           use-dotnet: true
           include-templates: false
       - run: dotnet build game/Game.csproj
-      - run: godot --path game --headless --import --quit || true
-      - run: godot --path game --headless --quit
+      # make godot-test = headless import + boot + the SMOKE PASS gate (one source of truth).
+      - run: make godot-test

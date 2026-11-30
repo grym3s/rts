@@ -85,7 +85,7 @@ public partial class HudRoot : Control
         RebuildBuildings(data);
         RebuildProduction(data);
         RebuildAbilities(data);
-        _minimap.SetSnapshot(data.MapCells, data.MapUnits, data.MapSize, data.CameraBounds);
+        _minimap.SetSnapshot(data.MapCells, data.MapUnits, data.MapSize, data.CameraBounds, data.CellGrid);
         _faction.Visible = data.FactionPickerVisible;
         _result.Visible = data.ResultVisible;
         if (data.ResultVisible) SetModalTitle(_result, $"{data.ResultTitle}\n{data.MatchDuration}\n{data.LossSummary}");
@@ -189,16 +189,19 @@ public partial class MiniMapControl : Control
     private IReadOnlyList<HudMapUnit> _units = System.Array.Empty<HudMapUnit>();
     private IReadOnlyList<HudMapCell> _cells = System.Array.Empty<HudMapCell>();
     private Vector2I _mapSize = Vector2I.One;
+    private Vector2I _cellGrid = Vector2I.One;
     private Rect2 _camera;
     private bool _dragging;
     public System.Action<Vector2>? PanRequested { get; set; }
     public System.Action<Vector2>? OrderRequested { get; set; }
 
-    public void SetSnapshot(IReadOnlyList<HudMapCell> cells, IReadOnlyList<HudMapUnit> units, Vector2I mapSize, Rect2 cameraBounds)
+    public void SetSnapshot(IReadOnlyList<HudMapCell> cells, IReadOnlyList<HudMapUnit> units, Vector2I mapSize, Rect2 cameraBounds, Vector2I cellGrid = default)
     {
         _cells = cells;
         _units = units;
         _mapSize = new Vector2I(Mathf.Max(1, mapSize.X), Mathf.Max(1, mapSize.Y));
+        _cellGrid = cellGrid.X > 0 && cellGrid.Y > 0
+            ? new Vector2I(Mathf.Max(1, cellGrid.X), Mathf.Max(1, cellGrid.Y)) : _mapSize;
         _camera = cameraBounds;
         QueueRedraw();
     }
@@ -206,7 +209,7 @@ public partial class MiniMapControl : Control
     public override void _Draw()
     {
         DrawRect(new Rect2(Vector2.Zero, Size), new Color(0.035f, 0.055f, 0.055f, 0.98f));
-        var cellSize = Size / new Vector2(_mapSize.X, _mapSize.Y);
+        var cellSize = Size / new Vector2(_cellGrid.X, _cellGrid.Y);
         foreach (var cell in _cells)
         {
             var cellRect = new Rect2(new Vector2(cell.Cell.X, cell.Cell.Y) * cellSize, cellSize + Vector2.One);

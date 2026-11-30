@@ -29,3 +29,6 @@ dist/
 # working files and generated output
 GATES.md
 art/export/rifleman/
+
+# Local export output
+/build/
