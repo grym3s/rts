@@ -24,6 +24,23 @@ public static class AudioSynth
 {
     public const int SampleRate = 22050;
 
+    /// <summary>Intended cue duration per sound, in seconds. The self-test checks the
+    /// generated stream length against this table.</summary>
+    public static double ExpectedDurationSeconds(SfxId id) => id switch
+    {
+        SfxId.OrderAck => (double)(int)(0.045 * SampleRate) / SampleRate,
+        SfxId.AttackConfirm => (double)((int)(0.06 * SampleRate) + (int)(0.05 * SampleRate) + (int)(0.09 * SampleRate)) / SampleRate,
+        SfxId.RifleShot => (double)(int)(0.09 * SampleRate) / SampleRate,
+        SfxId.CannonFire => (double)(int)(0.30 * SampleRate) / SampleRate,
+        SfxId.Explosion => (double)(int)(1.3 * SampleRate) / SampleRate,
+        SfxId.BuildingPlaced => (double)((int)(0.16 * SampleRate) + (int)(0.05 * SampleRate)) / SampleRate,
+        SfxId.ConstructionComplete => (double)((int)(0.16 * SampleRate) + (int)(0.02 * SampleRate) + (int)(0.30 * SampleRate)) / SampleRate,
+        SfxId.UnitReady => (double)(int)(0.09 * SampleRate) / SampleRate,
+        SfxId.LowPowerAlarm => (double)((int)(0.13 * SampleRate) + (int)(0.12 * SampleRate) + (int)(0.13 * SampleRate)) / SampleRate,
+        SfxId.SuperweaponWarning => (double)(int)(1.6 * SampleRate) / SampleRate,
+        _ => throw new ArgumentOutOfRangeException(nameof(id)),
+    };
+
     public static AudioStreamWav Build(SfxId id)
     {
         var s = id switch

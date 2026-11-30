@@ -26,6 +26,12 @@ public partial class RtsAudioController : Node
     private int _uiAt;
     private bool _playbackEnabled = true;
 
+    public bool PlaybackEnabled => _playbackEnabled;
+
+    /// <summary>Test hook: force playback on even under a Dummy/NoSound driver so the
+    /// mixer path can be exercised headless.</summary>
+    public void ForcePlayback() => _playbackEnabled = true;
+
     public override void _Ready()
     {
         EnsureBuses();
@@ -47,6 +53,17 @@ public partial class RtsAudioController : Node
         AddBusIfMissing(BusSfx);
         AddBusIfMissing(BusUi);
         AddBusIfMissing(BusAmbience);
+        AddMasterLimiter();
+    }
+
+    // Hard limiter on Master: keeps the default/full-volume mix below full scale even
+    // with overlapping SFX and UI voices. The voice cap stays as the polyphony guard.
+    private static void AddMasterLimiter()
+    {
+        var master = AudioServer.GetBusIndex("Master");
+        for (var i = 0; i < AudioServer.GetBusEffectCount(master); i++)
+            if (AudioServer.GetBusEffect(master, i) is AudioEffectHardLimiter) return;
+        AudioServer.AddBusEffect(master, new AudioEffectHardLimiter { CeilingDb = -0.3f });
     }
 
     private static void AddBusIfMissing(string name)
