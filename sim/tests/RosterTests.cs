@@ -2,11 +2,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
-using Rts.Sim.Combat;
 using Rts.Sim.Core;
-using Rts.Sim.Economy;
 using Rts.Sim.Orders;
-using Rts.Sim.Production;
 using Rts.Sim.Units;
 using Rts.Sim.World;
 using Xunit;
@@ -143,33 +140,80 @@ public class RosterTests
             Assert.Contains(d, domains);
     }
 
-    /// <summary>Per-domain sim pass: a representative unit of each domain spawns, 100 ticks step
-    /// cleanly and it survives (idle roster units take no damage).</summary>
+    /// <summary>Roster roll-out: representative infantry, vehicle, naval and air units train from
+    /// their real production paths, move on suitable terrain and engage an enemy of the same
+    /// domain. Uses the real match wiring (Arena) on a land+water map.</summary>
     [Fact]
-    public void PerDomainSimPass_representativeUnitSurvives()
+    public void RosterRollout_representativeUnitsTrainMoveEngage()
     {
-        (MoveDomain Domain, string UnitId)[] reps =
+        var rows = Enumerable.Range(0, 20).Select(_ => new string('.', 15) + new string('~', 15)).ToArray();
+        var mapJson = JsonSerializer.Serialize(new { width = 30, height = 20, terrain = rows });
+        var a = new Arena(map: mapJson);
+
+        var barracks = a.Building("coalition-barracks", 0, 5, 10);
+        var bay = a.Building("coalition-vehicle-bay", 0, 8, 10);
+        var airbase = a.Building("coalition-airbase", 0, 11, 10);
+        var shipyard = a.Building("coalition-shipyard", 0, 17, 10);
+
+        a.Step(new TrainCommand(a.W.Tick, 0, barracks.Id, "rifleman"));
+        a.Step(new TrainCommand(a.W.Tick, 0, bay.Id, "ifv"));
+        a.Step(new TrainCommand(a.W.Tick, 0, airbase.Id, "falcon"));
+        a.Step(new TrainCommand(a.W.Tick, 0, shipyard.Id, "cutter"));
+
+        // wait for all four to spawn (buildTimeSeconds x 20 ticks each)
+        a.RunUntil(() => a.M.Units.Units.Count(u => u.Building == null && u.Faction == 0) >= 4, 1200);
+        var trained = a.M.Units.Units.Where(u => u.Building == null && u.Faction == 0).ToList();
+        Assert.Equal(4, trained.Count);
+        var rifleman = trained.Single(u => u.TypeId == "rifleman");
+        var ifv = trained.Single(u => u.TypeId == "ifv");
+        var falcon = trained.Single(u => u.TypeId == "falcon");
+        var cutter = trained.Single(u => u.TypeId == "cutter");
+
+        // move each to a target cell; assert it gets closer to the target
+        MoveAndAssert(rifleman, 2, 10);
+        MoveAndAssert(ifv, 3, 12);
+        MoveAndAssert(cutter, 25, 10);
+        MoveAndAssert(falcon, 25, 5);
+
+        // engage: an enemy of the matching domain, in range, takes damage
+        EngageAndAssert(rifleman, "rifleman");
+        EngageAndAssert(ifv, "rifleman");
+        EngageAndAssert(cutter, "cutter");
+        EngageAndAssert(falcon, "falcon");
+
+        void MoveAndAssert(Unit u, int tx, int ty)
         {
-            (MoveDomain.Land, "rifleman"),
-            (MoveDomain.Naval, "cutter"),
-            (MoveDomain.Hover, "ripple"),
-            (MoveDomain.Air, "falcon"),
-        };
-        var x = World();
-        var spawned = new List<Unit>();
-        var i = 0.0;
-        foreach (var (domain, id) in reps)
-        {
-            var p = UnitsCat.Get(id);
-            Assert.Equal(domain, p.Domain);
-            spawned.Add(x.Units.Spawn(x.Sim.Ids.Next(),
-                new FixVec2(Fix64.FromDouble(20 + i * 2), Fix64.FromDouble(24)), p.Speed, p.Radius,
-                p.Profile() with { Faction = 0 }));
-            i++;
+            var target = GameMap.CellCenter(tx, ty);
+            var start = (u.Position - target).Length;
+            a.Step(new MoveCommand(a.W.Tick, 0, new[] { u.Id }, target, false));
+            a.RunUntil(() => (u.Position - target).Length < start, 600);
+            Assert.True((u.Position - target).Length < start, $"{u.TypeId} did not move toward ({tx},{ty})");
         }
-        x.Run(100);
-        Assert.Equal(100, x.Sim.Tick);
-        foreach (var u in spawned) Assert.True(u.Hp.Raw > 0, $"{u.Id} died during the sim pass");
+
+        void EngageAndAssert(Unit u, string enemyId)
+        {
+            var p = a.M.UnitsCatalog.Get(enemyId);
+            var pos = u.Position + new FixVec2(Fix64.FromInt(3), Fix64.Zero);
+            var enemy = a.M.Units.Spawn(a.W.Ids.Next(), pos, p.Speed, p.Radius, p.Profile() with { Faction = 1 });
+            var hpBefore = enemy.Hp;
+            a.Step(new AttackCommand(a.W.Tick, 0, new[] { u.Id }, enemy.Id, false));
+            a.RunUntil(() => enemy.Hp < hpBefore || enemy.Hp.Raw <= 0, 200);
+            Assert.True(enemy.Hp < hpBefore || enemy.Hp.Raw <= 0, $"{u.TypeId} never engaged {enemyId}");
+        }
+    }
+
+    /// <summary>Roster roll-out: a carrier launches its aircraft into the air (the carrier pattern,
+    /// sim/combat Carriers). The gunship appears with the carrier as its owner.</summary>
+    [Fact]
+    public void RosterRollout_carrierLaunchesAircraft()
+    {
+        var a = new Arena();
+        var carrier = a.Unit("bastion-carrier", 1, 20, 20);
+        a.Run(200); // wing 3, rebuild 8s = 160t: first craft spawns within this window
+        var craft = a.M.Units.Units.FirstOrDefault(u => u.CarrierId == carrier.Id && u.Hp.Raw > 0);
+        Assert.NotNull(craft);
+        Assert.Equal("bastion-gunship", craft!.TypeId);
+        Assert.Equal(MoveDomain.Air, craft.Domain);
     }
 
     private static bool Exists(BuildingCatalog cat, string id)
@@ -180,30 +224,5 @@ public class RosterTests
     private static bool Exists(UnitCatalog cat, string id)
     {
         try { cat.Get(id); return true; } catch (KeyNotFoundException) { return false; }
-    }
-
-    private sealed class W
-    {
-        public SimWorld Sim = null!;
-        public UnitStore Units = null!;
-        public Dictionary<EntityId, MoveOrder> Orders = null!;
-        public EconomyStore Econ = null!;
-        public void Step(params Command[] cmds)
-        {
-            Sim.Step(cmds);
-        }
-        public void Run(int n) { for (var i = 0; i < n; i++) Step(); }
-    }
-
-    private static W World()
-    {
-        var x = new W { Sim = new SimWorld(1), Units = new UnitStore(), Orders = new(), Econ = new EconomyStore() };
-        var map = new GameMap(48, 48);
-        x.Sim.Systems.Add((_, due) => OrderSystem.ApplyCommands(x.Orders, due, x.Units.Find));
-        x.Sim.Systems.Add((sw, due) => ProductionSystem.Step(BuildingsCat, UnitsCat, x.Units, map, sw.Ids, due,
-            (f, a) => x.Econ.TrySpend(f, a), (f, a) => { x.Econ.Deposit(f, a); return true; }, null, sw.Tick, null, sw));
-        x.Sim.Systems.Add((sw, due) => CombatSystem.Step(x.Units, x.Orders, sw.Tick, sw));
-        x.Sim.Systems.Add((_, due) => x.Units.DespawnDead());
-        return x;
     }
 }
