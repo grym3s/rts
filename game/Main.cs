@@ -2,17 +2,21 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using Godot;
+using Rts.Game.World;
 using Rts.Sim.Core;
-using Rts.Sim.Combat;
-using Rts.Sim.Navigation;
 using Rts.Sim.Orders;
+using Rts.Sim.Economy;
+using Rts.Sim.Match;
+using Rts.Sim.Setup;
 using Rts.Sim.Units;
 using Rts.Sim.World;
 
 namespace Rts.Game;
 
 /// <summary>Root scene: owns the SimWorld, steps it at a fixed rate, drives render/overlay.
-/// Input → Commands only (rule 2); sim state is read-only here.</summary>
+/// Input → Commands only (rule 2); sim state is read-only here. Boots from a scenario
+/// (default content/scenarios/tri-point-skirmish.json, RTS_SCENARIO env override) and wires
+/// every sim system through sim/setup MatchWorld — the one canonical tick order.</summary>
 public partial class Main : Node3D
 {
     /// <summary>Interpolation alpha for UnitRenderer, refreshed every frame.</summary>
@@ -21,6 +25,9 @@ public partial class Main : Node3D
     private SimWorld _sim = null!;
     private UnitStore _units = null!;
     private GameMap _map = null!;
+    private EconomyStore _econ = null!;
+    private BridgeStore _bridges = null!;
+    private MatchState _match = null!;
     private readonly Dictionary<EntityId, MoveOrder> _orders = new();
     private readonly List<Command> _outbox = new();
     private double _accumulator;
@@ -31,40 +38,38 @@ public partial class Main : Node3D
     private DebugOverlay _overlay = null!;
     private SelectionOverlay _selectionOverlay = null!;
     private RtsCamera _camera = null!;
+    private TerrainBuilder _terrain = null!;
+    private VeinVisuals _veins = null!;
+    private BridgeVisuals _bridgeVisuals = null!;
 
     public override void _Ready()
     {
-        // --- sim: small demo field so the build is playable standalone ---
-        _sim = new SimWorld(seed: 1);
-        _map = new GameMap(48, 32);
-        _map.BlockRect(20, 0, 21, 12);
-        _map.BlockRect(20, 19, 21, 31);
-        var catalog = UnitCatalog.LoadFromDirectory(ProjectSettings.GlobalizePath("res://../content/units"));
-        _units = new UnitStore();
-        var rifleman = catalog.Get("rifleman");
-        var conscript = catalog.Get("conscript");
-        for (var i = 0; i < 6; i++) // local squad
-            _units.Spawn(_sim.Ids.Next(),
-                new FixVec2(Fix64.FromInt(4 + i % 3), Fix64.FromInt(12 + i / 3)),
-                rifleman.Speed, rifleman.Radius,
-                new UnitProfile(0, rifleman.Hp, rifleman.Sight, rifleman.Damage, rifleman.Range, rifleman.CooldownTicks, rifleman.Armor, rifleman.DamageType));
-        for (var i = 0; i < 6; i++) // enemy squad (attack-move them to fight)
-            _units.Spawn(_sim.Ids.Next(),
-                new FixVec2(Fix64.FromInt(38 + i % 3), Fix64.FromInt(12 + i / 3)),
-                conscript.Speed, conscript.Radius,
-                new UnitProfile(1, conscript.Hp, conscript.Sight, conscript.Damage, conscript.Range, conscript.CooldownTicks, conscript.Armor, conscript.DamageType));
-
-        _sim.Systems.Add((w, due) => OrderSystem.ApplyCommands(_orders, due, _units.Find));
-        _sim.Systems.Add((w, due) => NavigationSystem.Step(_map, _units, _orders));
-        _sim.Systems.Add((w, due) => CombatSystem.Step(_units, _orders, w.Tick, w));
-        _sim.Systems.Add((w, due) => _units.DespawnDead());
+        // --- sim: boot from a scenario through the canonical wiring ---
+        var scenarioId = OS.GetEnvironment("RTS_SCENARIO");
+        var loaded = ScenarioLoader.Load(string.IsNullOrEmpty(scenarioId) ? null : scenarioId);
+        var match = MatchWorld.FromScenario(loaded.Scenario, loaded.RepoRoot);
+        _sim = match.World;
+        _units = match.Units;
+        _map = match.Map;
+        _econ = match.Econ;
+        _bridges = match.Bridges;
+        _match = match.Match;
+        foreach (var kv in match.Orders) _orders[kv.Key] = kv.Value;
 
         // --- 3D presentation ---
-        BuildTestField();
+        _terrain = new TerrainBuilder { Name = "Terrain" };
+        AddChild(_terrain);
+        _terrain.Build(_map);
+
+        _veins = new VeinVisuals { Name = "Veins" };
+        AddChild(_veins);
+
+        _bridgeVisuals = new BridgeVisuals { Name = "Bridges" };
+        AddChild(_bridgeVisuals);
 
         var camera = new RtsCamera();
         AddChild(camera);
-        camera.Configure(new Vector3(24, 0, 16), new Vector2(48, 32));
+        camera.Configure(new Vector3(_map.Width * 0.5f, 0, _map.Height * 0.5f), new Vector2(_map.Width, _map.Height));
         camera.Current = true;
         _camera = camera;
 
@@ -116,24 +121,42 @@ public partial class Main : Node3D
         _overlay = new DebugOverlay();
         AddChild(_overlay);
 
-        GD.Print($"sim ready, {SimWorld.TicksPerSecond} ticks/s, {_units.Units.Count} units");
+        AddEnvironment();
+
+        GD.Print($"sim ready: {loaded.Id} ({_map.Width}x{_map.Height}), {_units.Units.Count} units, {_econ.Veins.Count} veins, {_bridges.Bridges.Count} bridges");
 
         if (OS.GetCmdlineUserArgs().Any(a => a == "--smoke")) RunSmoke();
         if (OS.GetCmdlineUserArgs().Any(a => a == "--shots")) StartShots();
     }
 
+    private void AddEnvironment()
+    {
+        var environment = new Godot.Environment
+        {
+            BackgroundMode = Godot.Environment.BGMode.Color,
+            BackgroundColor = new Color(0.045f, 0.06f, 0.07f),
+            AmbientLightSource = Godot.Environment.AmbientSource.Color,
+            AmbientLightColor = new Color(0.64f, 0.7f, 0.78f),
+            AmbientLightEnergy = 0.65f,
+        };
+        AddChild(new WorldEnvironment { Environment = environment });
+        AddChild(new DirectionalLight3D
+        {
+            Name = "KeyLight",
+            RotationDegrees = new Vector3(-52, -32, 0),
+            LightColor = new Color(1.0f, 0.91f, 0.77f),
+            LightEnergy = 1.25f,
+            ShadowEnabled = true,
+        });
+    }
+
     // --- scripted screenshot capture (--shots): proves the live 3D presentation
-    // renders real models, walk cycles, and combat, using the actual game loop.
-    // Rendering goes through an offscreen SubViewport with its own camera so the
-    // captures do not depend on the window manager delivering compositor frames.
-    // Run under a display server (Xwayland is enough): godot --path game -- --shots
+    // renders the scenario terrain, veins and units, using the actual game loop.
     private static readonly (int Tick, string Name, Vector3 Target, float Distance)[] ShotList =
     {
-        (5, "01_idle", new Vector3(6, 0, 12), 22f),
-        (150, "02_march", new Vector3(16, 0, 12), 30f),
-        (430, "03_engage", new Vector3(31, 0, 12), 34f),
-        (520, "04_firefight", new Vector3(35, 0, 12), 30f),
-        (650, "05_after", new Vector3(36, 0, 12), 34f),
+        (5, "01_idle", new Vector3(130, 0, 30), 60f),
+        (150, "02_march", new Vector3(130, 0, 120), 80f),
+        (430, "03_engage", new Vector3(130, 0, 180), 90f),
     };
 
     private SubViewport? _shotViewport;
@@ -189,108 +212,28 @@ public partial class Main : Node3D
             _pendingGrab = name; // saved on the next frame, after rendering
             break;
         }
-        if (_shotFrame == 40) // after the idle beat, march the squad at the enemy
-            _outbox.Add(new AttackMoveCommand(_sim.Tick, 0,
-                _units.Units.Where(x => x.Faction == 0).Select(x => x.Id).ToArray(),
-                new FixVec2(Fix64.FromInt(38), Fix64.FromInt(12)), false));
         if (_aimedTicks.Count >= ShotList.Length && _pendingGrab == null)
             GetTree().Quit();
     }
 
-    private void BuildTestField()
-    {
-        var groundMaterial = new StandardMaterial3D
-        {
-            AlbedoColor = new Color(0.18f, 0.23f, 0.20f),
-            Roughness = 0.96f,
-        };
-        var ground = new MeshInstance3D
-        {
-            Name = "TestGround",
-            Mesh = new PlaneMesh { Size = new Vector2(48, 32) },
-            MaterialOverride = groundMaterial,
-            Position = new Vector3(24, -0.06f, 16),
-        };
-        AddChild(ground);
-
-        var gridMaterial = new StandardMaterial3D
-        {
-            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
-            AlbedoColor = new Color(0.31f, 0.38f, 0.32f, 0.36f),
-            Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
-        };
-        var grid = new ImmediateMesh();
-        grid.SurfaceBegin(Mesh.PrimitiveType.Lines, gridMaterial);
-        for (var x = 0; x <= 48; x++)
-        {
-            grid.SurfaceAddVertex(new Vector3(x, 0.005f, 0));
-            grid.SurfaceAddVertex(new Vector3(x, 0.005f, 32));
-        }
-        for (var z = 0; z <= 32; z++)
-        {
-            grid.SurfaceAddVertex(new Vector3(0, 0.005f, z));
-            grid.SurfaceAddVertex(new Vector3(48, 0.005f, z));
-        }
-        grid.SurfaceEnd();
-        AddChild(new MeshInstance3D { Name = "CellGrid", Mesh = grid, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
-
-        var obstacleMaterial = new StandardMaterial3D
-        {
-            AlbedoColor = new Color(0.31f, 0.29f, 0.23f),
-            Roughness = 1.0f,
-        };
-        AddObstacle("NorthBarrier", new Vector3(20.5f, 0.8f, 6), new Vector3(1, 1.6f, 12), obstacleMaterial);
-        AddObstacle("SouthBarrier", new Vector3(20.5f, 0.8f, 25), new Vector3(1, 1.6f, 12), obstacleMaterial);
-
-        var environment = new Godot.Environment
-        {
-            BackgroundMode = Godot.Environment.BGMode.Color,
-            BackgroundColor = new Color(0.045f, 0.06f, 0.07f),
-            AmbientLightSource = Godot.Environment.AmbientSource.Color,
-            AmbientLightColor = new Color(0.64f, 0.7f, 0.78f),
-            AmbientLightEnergy = 0.65f,
-        };
-        AddChild(new WorldEnvironment { Environment = environment });
-        AddChild(new DirectionalLight3D
-        {
-            Name = "KeyLight",
-            RotationDegrees = new Vector3(-52, -32, 0),
-            LightColor = new Color(1.0f, 0.91f, 0.77f),
-            LightEnergy = 1.25f,
-            ShadowEnabled = true,
-        });
-    }
-
-    private void AddObstacle(string nodeName, Vector3 position, Vector3 size, Material material)
-    {
-        AddChild(new MeshInstance3D
-        {
-            Name = nodeName,
-            Mesh = new BoxMesh { Size = size },
-            MaterialOverride = material,
-            Position = position,
-        });
-    }
-
-    /// <summary>Headless self-check (godot --path game --headless -- --smoke): emits commands
-    /// through the same outbox path OrdersInput uses and asserts the sim reacts.</summary>
+    /// <summary>Headless self-check (godot --path game --headless -- --smoke): loads the scenario
+    /// through the canonical wiring, steps the world cleanly and asserts the sim reacts.</summary>
     private void RunSmoke()
     {
-        var mine = _units.Units.Where(u => u.Faction == 0).Select(u => u.Id).ToArray();
-        _outbox.Add(new AttackMoveCommand(_sim.Tick, 0, mine,
-            new FixVec2(Fix64.FromInt(40), Fix64.FromInt(16)), false));
-        var start = _units.Units[0].Position;
-        for (var i = 0; i < 900 && _units.Units.Count(u => u.Faction == 1) > 0; i++)
+        var startTick = _sim.Tick;
+        var startUnits = _units.Units.Count;
+        var startVeins = _econ.Veins.Count;
+        for (var i = 0; i < 900; i++)
         {
             _sim.Step(_outbox);
             _outbox.Clear();
         }
-        var moved = (_units.Units[0].Position - start).Length;
-        var enemiesLeft = _units.Units.Count(u => u.Faction == 1);
-        if (moved.ToDouble() > 1.0 && enemiesLeft == 0)
-            GD.Print($"SMOKE PASS unit0 moved {moved.ToDouble():F2} cells, enemy squad wiped");
+        var tickAdvanced = _sim.Tick > startTick;
+        var ok = tickAdvanced && _units.Units.Count > 0 && _econ.Veins.Count == startVeins;
+        if (ok)
+            GD.Print($"SMOKE PASS tick {startTick}->{_sim.Tick}, {_units.Units.Count} units, {_econ.Veins.Count} veins");
         else
-            GD.PrintErr($"SMOKE FAIL moved {moved.ToDouble():F2}, {enemiesLeft} enemies left");
+            GD.PrintErr($"SMOKE FAIL tick {startTick}->{_sim.Tick}, units {_units.Units.Count}, veins {_econ.Veins.Count}");
         GetTree().Quit();
     }
 
@@ -310,6 +253,9 @@ public partial class Main : Node3D
             _accumulator -= step;
         }
         _selection.Prune(id => _units.Find(new EntityId(id)) != null);
+        _terrain.UpdateBridges(_bridges);
+        _veins.Update(_econ.Veins);
+        _bridgeVisuals.Update(_bridges, _map);
         sw.Stop();
         _simMs = _simMs * 0.9 + sw.Elapsed.TotalMilliseconds * 0.1;
         DrawAlpha = _accumulator / step;

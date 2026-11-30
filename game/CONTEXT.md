@@ -5,6 +5,6 @@ Reads: `SimWorld` state and events (read-only), `content/`.
 Writes: `Command`s into the sim's inbox. Nothing else in `sim/`.
 Tests: `make godot-test` (headless import + run + `SMOKE PASS`); gdUnit4 scene tests to be added with the first area.
 Do NOT: mutate sim state; put game rules here; use sim `Fix64` for anything but conversion at the render boundary; add Godot types to `sim/`.
-Areas (create a folder + CONTEXT.md with the issue that adds them): `world/` (terrain, veins, destructible bridges), `camera/`, `selection/`, `orders/` (input→command), `render/`, `debug/`, `ui/` (HUD: faction pick, economy bar, build sidebar, production queue, ability bar, minimap, tooltips, match result screen).
+Areas: `world/` (scenario loader, terrain, veins, destructible bridges, world state accessors), `camera/`, `selection/`, `orders/` (input→command), `render/`, `debug/`, `ui/` (HUD: faction pick, economy bar, build sidebar, production queue, ability bar, minimap, tooltips, match result screen).
 Godot hygiene: one scene per area, small; `.tscn`/`.tres` text; do not edit another area's scene in the same PR unless the issue says so.
-Known limits (2026-11-30): skeleton only — empty world + camera; project files hand-written, first editor open may rewrite `project.godot`/`Game.sln` — commit that as its own change.
+Known limits (2026-11-30): world/ is live (scenario boot + terrain/veins/bridges); ui/ is not yet built; project files hand-written, first editor open may rewrite `project.godot`/`Game.sln` — commit that as its own change.
