@@ -21,8 +21,8 @@ public partial class RenderSelfTest : Node3D
     {
         AddChild(new DirectionalLight3D { RotationDegrees = new Vector3(-50, -30, 0) });
         var camera = new Camera3D { Current = true, Position = new Vector3(6, 12, 12) };
-        camera.LookAt(new Vector3(6, 0, 6), Vector3.Up);
         AddChild(camera);
+        camera.LookAt(new Vector3(6, 0, 6), Vector3.Up);
 
         _units = new UnitStore();
         _units.Spawn(new EntityId(1), new FixVec2(Fix64.FromInt(5), Fix64.FromInt(5)),

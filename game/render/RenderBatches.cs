@@ -79,7 +79,9 @@ internal sealed class Batch
         _node.Multimesh = mm;
     }
 
-    public void Begin() => _count = 0;
+    // End() shrinks InstanceCount to the frame's count; restore it here so Add can write up to
+    // capacity again without "instance index out of bounds" when a frame grows past the last one.
+    public void Begin() { _count = 0; _node.Multimesh.InstanceCount = _capacity; }
 
     public void Add(Transform3D xform, Color color)
     {
