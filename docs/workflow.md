@@ -2,9 +2,8 @@
 
 ## Tools (pinned)
 - .NET SDK: see `global.json` (10.0.x). `sim/` targets net8.0; tests and tools target net10.0.
-- Unreal Engine **5.8** (presentation, `unreal/`): build `RtsBridgeEditor`, run the `RtsBridge` automation tests headless (`unreal/CONTEXT.md`). It launches the self-contained host from `unreal/dist/<rid>/` (`make host-publish`).
+- Godot **4.7** .NET (presentation, `game/`): `make godot-test` (headless import + run + SMOKE PASS), `make run`. CI pins Godot 4.7.1 with `use-dotnet: true`; local install is 4.7.2 Mono — both are 4.7.x.
 - `make test` (sim), `make host-test` (bridge), `make check` (structure), `make scenario S=…`.
-- Legacy Godot shell (`game/`, retiring): Godot 4.7.1 .NET, `make godot-test`, `make run`.
 
 ## Branching and review
 - `main` is protected: PR required, CI green, 1 approval, squash merge, no direct pushes (humans included).
@@ -14,7 +13,7 @@
 ## CI (`.github/workflows/ci.yml`)
 1. `dotnet build` + `dotnet test` on `sim/` and `tools/` (every push).
 2. Structure checks: `_scripts/check.sh` (contracts present, no engine refs in sim, indexes fresh, formatting).
-3. Godot headless import + build (PRs; legacy until retirement). Unreal has no CI lane: it needs Epic engine binaries, so the editor build and automation tests run on our machines before merge.
+3. Godot headless import + build (PRs and main pushes): `dotnet build game/Game.csproj` + headless Godot run. Unreal has no CI lane: it is a frozen read-only reference, not the presentation path.
 
 ## Knowledge
 - Observation → PR description. Promotion → ADR or `docs/` line, by PR. Contradiction → new ADR with `supersedes`.

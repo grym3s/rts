@@ -98,7 +98,7 @@ public partial class Main : Node3D
             Name = "DragSelection",
             AnchorRight = 1,
             AnchorBottom = 1,
-            MouseFilter = Control.MouseFilterEnum.Ignore,
+            MouseFilter = Godot.Control.MouseFilterEnum.Ignore,
         };
         selectionLayer.AddChild(_selectionOverlay);
         _input.DragBoxChanged = (a, b) =>
