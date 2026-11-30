@@ -173,7 +173,10 @@ public partial class UnitRenderer : Node3D
             _lastHp[id] = unit.Hp;
 
             var oldCd = _lastCooldown.GetValueOrDefault(id, 0);
-            if (oldCd <= 0 && unit.CooldownRemaining > 0 && !_shotCued.Contains(id))
+            // A shot resets the cooldown upward. CombatSystem decrements and resets in the same
+            // tick, so a repeat shot reads as positive-to-positive (e.g. 1 → 10); any increase
+            // is a reset. The _shotCued guard keeps an explicit Shot event from cueing twice.
+            if (unit.CooldownRemaining > oldCd && !_shotCued.Contains(id))
             {
                 _shotCued.Add(id); // cue the fire clip too; _lastCooldown is overwritten below
                 var from = pos + Vector3.Up * 1.0f;
@@ -426,7 +429,11 @@ public partial class UnitRenderer : Node3D
 
         if (fired)
         {
-            animator.Play("fire"); // restarts the clip, so back-to-back shots re-play it
+            // Consume the cue so the restart happens once per shot, not once per render frame.
+            // Stop() first: Play() on the already-active clip does not rewind it.
+            _shotCued.Remove(unit.Id.Value);
+            animator.Stop();
+            animator.Play("fire");
             return;
         }
         if (animator.IsPlaying() && animator.CurrentAnimation == "fire") return;

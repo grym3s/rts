@@ -123,6 +123,10 @@ public partial class RenderSelfTest : Node3D
             _renderer.CaptureSnapshot(6);
             _renderer._Process(0.05);
             Check(animator.CurrentAnimation == "fire", "cooldown edge plays fire clip");
+            // Review regression (GRY-904 re-review): a repeat shot must rewind the clip.
+            // Play() on the active clip does not rewind, so assert position, not just name.
+            animator.Advance(0.2);
+            Check(animator.CurrentAnimationPosition > 0.1f, "fire clip advances after the first shot");
             shooter.CooldownRemaining = 0;
             _renderer.CaptureSnapshot(7);
             _renderer._Process(0.05);
@@ -130,13 +134,36 @@ public partial class RenderSelfTest : Node3D
             _renderer.CaptureSnapshot(8);
             _renderer._Process(0.05);
             Check(animator.CurrentAnimation == "fire", "back-to-back shot re-plays fire clip");
+            Check(animator.CurrentAnimationPosition < 0.05f, $"repeat shot rewinds fire clip (position {animator.CurrentAnimationPosition})");
+            // Review regression (GRY-904 re-review): CombatSystem decrements and resets the
+            // cooldown in one tick, so a real repeat shot reads as positive-to-positive
+            // (1 → 10) with no Shot event. The fallback must still cue fire.
+            animator.Advance(0.15); // let the replayed clip play partway
+            shooter.CooldownRemaining = 1;
+            _renderer.CaptureSnapshot(9);
+            _renderer._Process(0.05);
+            Check(animator.CurrentAnimationPosition > 0.1f, "cooldown decay alone does not re-cue fire");
+            shooter.CooldownRemaining = 10;
+            _renderer.CaptureSnapshot(10);
+            _renderer._Process(0.05);
+            Check(animator.CurrentAnimation == "fire" && animator.CurrentAnimationPosition < 0.05f,
+                "positive-to-positive cooldown reset cues a rewound fire clip");
+            // A Shot event and the diff must not double-cue: the event cue restarts once.
+            _events.Add(new SimEvent(11, SimEventKind.Shot, new EntityId(1), new EntityId(4), Fix64.One, 0));
+            shooter.CooldownRemaining = 0;
+            _renderer.CaptureSnapshot(11);
+            _renderer._Process(0.05);
+            Check(animator.CurrentAnimation == "fire" && animator.CurrentAnimationPosition < 0.05f,
+                "Shot event cues one rewound fire restart without a double cue");
+            _events.Clear();
+            shooter.CooldownRemaining = 0;
         }
 
         // 500-unit stress: batched hulls cover every visible non-animated unit in one draw.
         for (var i = 100; i < 600; i++)
             _units.Spawn(new EntityId(i), new FixVec2(Fix64.FromInt(2 + i % 40), Fix64.FromInt(2 + i % 20)),
                 Fix64.One, Fix64.FromDouble(1.2), new UnitProfile(0, Fix64.FromInt(100), Fix64.Zero, Fix64.Zero, Fix64.Zero, 0));
-        _renderer.CaptureSnapshot(9);
+        _renderer.CaptureSnapshot(12);
         _renderer._Process(0.05);
         var hulls = HullCount();
         Check(hulls > 400, $"500-unit batch drew {hulls} hulls");
