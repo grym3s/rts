@@ -36,4 +36,4 @@ Events (`core/SimWorld.Emit`) are buffered per tick and cleared at the next step
 | `superweapons/` | live — charge, fire on command, telegraphed strike (see `superweapons/CONTEXT.md`) |
 | `ai/` | live — computer opponents (see `ai/CONTEXT.md`) |
 
-Tests: `make test`. Change impact: `map/effects/CONTEXT.md`.
+Tests: `make test` (xUnit, including a process-level benchmark CLI regression; the test project builds `tools/bench` without adding a dependency to the sim library). Change impact: `map/effects/CONTEXT.md`.
