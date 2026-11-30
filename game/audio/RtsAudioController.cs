@@ -32,6 +32,14 @@ public partial class RtsAudioController : Node
     /// mixer path can be exercised headless.</summary>
     public void ForcePlayback() => _playbackEnabled = true;
 
+    /// <summary>Stop every pooled voice. Used by the self-test before exit so no
+    /// playback objects outlive the run.</summary>
+    public void StopAll()
+    {
+        foreach (var p in _sfx) p.Stop();
+        foreach (var p in _ui) p.Stop();
+    }
+
     public override void _Ready()
     {
         EnsureBuses();
