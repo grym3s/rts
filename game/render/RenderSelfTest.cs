@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Godot;
@@ -159,6 +160,102 @@ public partial class RenderSelfTest : Node3D
             shooter.CooldownRemaining = 0;
         }
 
+        // GRY-925: ModelRegistry — exact id, archetype fallback, negative cache, proxy null.
+        Check(ModelRegistry.SceneFor("rifleman") != null, "ModelRegistry loads res://assets/rifleman/rifleman.glb");
+        Check(ModelRegistry.Resolve("unknown-infantry-type") != null, "unknown infantry id falls back to rifleman archetype");
+        var tankScene = ModelRegistry.Resolve("some-tank-type");
+        Check(tankScene == null || tankScene == ModelRegistry.SceneFor("lancer-mbt") || tankScene == ModelRegistry.SceneFor("bulwark"),
+            "tank id falls back to lancer-mbt / bulwark archetype or proxy");
+        Check(ModelRegistry.Resolve("no-such-unit-xyz") == null, "unknown id with no archetype resolves to batched proxy");
+        Check(ModelRegistry.Resolve(null) == null, "null id resolves to batched proxy");
+
+        // Review regression (GRY-931): archetype precedence. A short key must never shadow a
+        // longer key that contains it ("ship" matched before "gunship"), and the bare "air"
+        // substring must not exist as a key ("air" matched "field-repair").
+        var fbKeys = ModelRegistry.Fallbacks.Select(f => f.Key).ToList();
+        var shadowed = "";
+        for (var i = 0; i < fbKeys.Count && shadowed.Length == 0; i++)
+            for (var j = i + 1; j < fbKeys.Count; j++)
+                if (fbKeys[j].Length > fbKeys[i].Length && fbKeys[j].Contains(fbKeys[i], StringComparison.Ordinal))
+                { shadowed = fbKeys[i]; break; }
+        Check(shadowed.Length == 0, $"no fallback key is shadowed by a shorter earlier key (offender: {shadowed})");
+        Check(!fbKeys.Contains("air"), "no bare 'air' fallback key (field-repair must not match an air archetype)");
+
+        // GRY-925: faction tinting on neutral assets — the rifleman GLB authors named coalition_* slots.
+        var tintModel = ModelRegistry.SceneFor("rifleman")!.Instantiate<Node3D>();
+        Check(ModelRegistry.ApplyFactionTint(tintModel, RenderPalette.Faction(1)),
+            "rifleman GLB exposes named faction tint slots (team_accent / coalition_*)");
+        var tintApplied = false;
+        foreach (var node in EnumerateTree(tintModel))
+            if (node is MeshInstance3D mesh)
+            {
+                if (mesh.MaterialOverride is StandardMaterial3D over && over.AlbedoColor == RenderPalette.Faction(1))
+                    tintApplied = true;
+                if (mesh.Mesh == null) continue;
+                for (var i = 0; i < mesh.Mesh.GetSurfaceCount(); i++)
+                    if (mesh.GetSurfaceOverrideMaterial(i) is StandardMaterial3D standard &&
+                        standard.AlbedoColor == RenderPalette.Faction(1)) tintApplied = true;
+            }
+        Check(tintApplied, "faction tint lands on a per-surface material override");
+        tintModel.Free();
+
+        // GRY-925: turret / barrel / rotor hooks on a GLB view. The rifleman has no turret parts,
+        // so attach stand-ins named like the tank GLBs and drive one frame.
+        var shooterView = _renderer.ViewForTest(1);
+        if (shooterView == null) Check(false, "animated view exists for shooter");
+        else
+        {
+            var turret = new Node3D { Name = "Turret" };
+            var barrel = new Node3D { Name = "Barrel", Position = new Vector3(0, 1.2f, 0.5f) };
+            var rotor = new Node3D { Name = "Rotor" };
+            turret.AddChild(barrel);
+            shooterView.Model.AddChild(turret);
+            shooterView.Model.AddChild(rotor);
+            shooterView.Turret = turret;
+            shooterView.Barrel = barrel;
+            shooterView.BarrelRest = barrel.Position;
+            shooterView.Rotor = rotor;
+
+            shooter.TargetId = new EntityId(4); // marked enemy far east at (40,5)
+            shooter.CooldownRemaining = 5;      // rising edge cues a shot: recoil kick this frame
+            _renderer.CaptureSnapshot(13);
+            _renderer._Process(0.05); // shot-cue frame: full recoil kick before decay
+            // Review regression (GRY-931): direction, not magnitude. The nested barrel's recoil
+            // must move back along its bore (opposite the turret's -Z forward), not sideways:
+            // the old code applied a hull-space offset in the turret's parent-local frame.
+            var barrelRestGlobal = turret.GlobalTransform * new Vector3(0, 1.2f, 0.5f);
+            var recoilDisp = barrel.GlobalPosition - barrelRestGlobal;
+            var turretFwd = -turret.GlobalTransform.Basis.Z;
+            Check(recoilDisp.Dot(turretFwd) < -0.05f,
+                $"recoil pushes the nested barrel back along its bore, not sideways (displacement {recoilDisp})");
+            Check(barrel.Position.DistanceTo(new Vector3(0, 1.2f, 0.5f)) > 0.05f,
+                $"shot cues a barrel recoil kick off rest (offset {barrel.Position - new Vector3(0, 1.2f, 0.5f)})");
+            _renderer._Process(0.05);
+            _renderer._Process(0.05);
+            _renderer._Process(0.05); // aim converges
+            Check(Mathf.Abs(turret.Rotation.Y) > 0.5f, $"turret rotates toward attack target (yaw {turret.Rotation.Y:F2})");
+            // The documented model forward axis is -Z (docs/asset-pipeline.md): the turret's
+            // global -Z must point at the east target, not west.
+            turretFwd = -turret.GlobalTransform.Basis.Z;
+            Check(turretFwd.Dot(new Vector3(1, 0, 0)) > 0.9f,
+                $"turret -Z aims east at the target (forward {turretFwd})");
+            Check(rotor.Rotation.Y > 0f, $"rotor spins every frame (yaw {rotor.Rotation.Y:F2})");
+            shooter.TargetId = EntityId.None;
+        }
+
+        // GRY-931: a building whose id resolves to a GLB must render the model; an unresolved
+        // building keeps the batched box proxy. "rifleman" is the only GLB installed here.
+        var glbBuilding = _units.Spawn(new EntityId(8), new FixVec2(Fix64.FromInt(6), Fix64.FromInt(6)),
+            Fix64.Zero, Fix64.FromDouble(1.5), new UnitProfile(0, Fix64.FromInt(500), Fix64.Zero, Fix64.Zero, Fix64.Zero, 0));
+        glbBuilding.Building = new Rts.Sim.Production.BuildingState { Id = "rifleman", ConstructionRemaining = 0 };
+        _renderer.CaptureSnapshot(14);
+        _renderer._Process(0.05);
+        var buildingView = _renderer.ViewForTest(8);
+        Check(buildingView != null, "building with a resolved GLB gets a model view");
+        Check(buildingView?.Model is not MeshInstance3D, "resolved building view draws the GLB, not the capsule proxy");
+        Check(_renderer.ViewForTest(5) == null && _renderer.BuildingsForTest.DrawnCount >= 1,
+            "unresolved building (coalition-barracks, no GLB) keeps the batched box proxy");
+
         // 500-unit stress: batched hulls cover every visible non-animated unit in one draw.
         for (var i = 100; i < 600; i++)
             _units.Spawn(new EntityId(i), new FixVec2(Fix64.FromInt(2 + i % 40), Fix64.FromInt(2 + i % 20)),
@@ -196,6 +293,15 @@ public partial class RenderSelfTest : Node3D
     private void Check(bool ok, string what)
     {
         if (!ok) _failures.Add(what);
+    }
+
+    private static IEnumerable<Node> EnumerateTree(Node node)
+    {
+        foreach (var child in node.GetChildren())
+        {
+            yield return child;
+            foreach (var deep in EnumerateTree(child)) yield return deep;
+        }
     }
 
     private int HullCount() =>
