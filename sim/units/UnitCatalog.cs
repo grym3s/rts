@@ -7,6 +7,20 @@ namespace Rts.Sim.Units;
 /// <summary>Loads content/units/*.json (schema v2) into spawn parameters. Authoring doubles become Fix64 here only (ADR 0003).</summary>
 public sealed class UnitCatalog
 {
+    /// <summary>Deterministic turn rate in radians per tick, derived from armor class: infantry
+    /// snap, heavy tanks and ships turn with weight. Content files may override via `turnRate`
+    /// (radians per tick); absent = the armor-class default.</summary>
+    public static Fix64 DefaultTurnRate(ArmorClass armor) => armor switch
+    {
+        ArmorClass.Infantry => Fix64.Ratio(6, 10),
+        ArmorClass.Light => Fix64.Ratio(4, 10),
+        ArmorClass.Heavy => Fix64.Ratio(18, 100),
+        ArmorClass.Air => Fix64.Ratio(5, 10),
+        ArmorClass.LightNaval or ArmorClass.HeavyNaval => Fix64.Ratio(25, 100),
+        ArmorClass.Submerged => Fix64.Ratio(12, 100),
+        _ => Fix64.Ratio(3, 10),
+    };
+
     public record SpawnParams(string Id, Fix64 Speed, Fix64 Radius, Fix64 Hp, Fix64 Sight,
         int Faction, Fix64 Damage, Fix64 Range, int CooldownTicks,
         ArmorClass Armor, DamageType DamageType, bool Harvest,
@@ -15,13 +29,17 @@ public sealed class UnitCatalog
         Rts.Sim.World.TargetMask Targets = Rts.Sim.World.TargetMask.None, bool Engineer = false,
         bool MarksOnHit = false, Fix64 MarkRadius = default, bool Conscriptable = false, bool Detonates = false,
         bool Phases = false, bool CannotCapture = false, string Description = "",
-        bool MindControl = false, bool RepairsStructures = false, Rts.Sim.World.Abilities? Ability = null)
+        bool MindControl = false, bool RepairsStructures = false, Rts.Sim.World.Abilities? Ability = null,
+        Fix64? TurnRate = null)
     {
+        /// <summary>Deterministic turn rate in radians per tick.</summary>
+        public Fix64 TurnRateValue => TurnRate ?? DefaultTurnRate(Armor);
+
         /// <summary>The spawn-time stat block (every spawner builds the same one).</summary>
         public Rts.Sim.World.UnitProfile Profile() => new(Faction, Hp, Sight, Damage, Range, CooldownTicks,
             Armor, DamageType, Harvest, DeploysTo, Domain, Targets, Engineer,
             Id, MarksOnHit, MarkRadius, Conscriptable, Detonates, Phases, CannotCapture,
-            MindControl, RepairsStructures, Ability);
+            MindControl, RepairsStructures, Ability, TurnRateValue);
     }
 
     /// <summary>True when unitId names a unit this building (catalog id) fields:
@@ -98,7 +116,9 @@ public sealed class UnitCatalog
                 Text(root, "description"),
                 Verb(root, "mindControl"),
                 Verb(root, "repairsStructures"),
-                ParseAbilities(root));
+                ParseAbilities(root),
+                root.TryGetProperty("turnRate", out var tr) && tr.ValueKind == JsonValueKind.Number
+                    ? Fix64.FromDouble(tr.GetDouble()) : null);
         }
         return cat;
     }

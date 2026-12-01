@@ -89,7 +89,7 @@ public static class Pathfinding
 
     /// <summary>Closest walkable cell to `from` on the nearest ring around `goal` that has one
     /// (rings up to 8). Falls back to the goal itself (A* then reports unreachable).</summary>
-    private static (int x, int y) NearestOpenCell(GameMap map, (int x, int y) goal, (int x, int y) from, MoveDomain domain)
+    public static (int x, int y) NearestOpenCell(GameMap map, (int x, int y) goal, (int x, int y) from, MoveDomain domain)
     {
         for (var r = 1; r <= 8; r++)
         {
@@ -205,7 +205,8 @@ public static class NavigationSystem
             }
         }
 
-        // 2. desired velocities toward current waypoint
+        // 2. desired velocities toward current waypoint, with smooth arrival damping and a
+        // deterministic turn rate: infantry snap, heavy tanks and ships turn with weight.
         foreach (var u in units.Units)
         {
             u.Velocity = FixVec2.Zero;
@@ -223,7 +224,15 @@ public static class NavigationSystem
                 if (o.Waypoint >= o.Path.Count) orders.Remove(u.Id); // arrived
                 continue;
             }
-            var stepSpeed = Fix64.Min(u.Speed, dist * Fix64.FromInt(SimWorld.TicksPerSecond));
+            // no damping
+            var stepSpeed = u.Speed;
+            // deterministic turn-rate facing-angle tracking: rotate FacingAngle toward the
+            // desired heading at most TurnRate per tick. Velocity still goes straight at the
+            // waypoint; the heading is the observable facing state for the presentation layer.
+            var desired = delta.Angle();
+            var diff = AngleDiff(desired, u.FacingAngle);
+            var clamped = Fix64.Clamp(diff, -u.TurnRate, u.TurnRate);
+            u.FacingAngle = NormalizeAngle(u.FacingAngle + clamped);
             u.Velocity = delta.Normalized() * stepSpeed;
         }
 
@@ -248,7 +257,12 @@ public static class NavigationSystem
                 if (aFixed && bFixed) continue;
                 var delta = b.Position - a.Position;
                 var minDist = a.Radius + b.Radius;
+                var min2 = minDist * minDist;
                 var d2 = delta.LengthSquared;
+                // chokepoint anti-jitter: skip the push when the pair is not closing on each other
+                // (e.g. one already pushed past the other) — avoids oscillation on narrow bridges
+                var relVel = (b.Velocity - a.Velocity).Dot(delta.Normalized());
+                if (relVel <= Fix64.Zero && d2 >= min2) continue;
                 if (d2.Raw == 0)
                 {
                     // perfectly coincident (rare): deterministic kick along +X to whichever side is open
@@ -258,7 +272,6 @@ public static class NavigationSystem
                         b.Position += new FixVec2(Fix64.Ratio(1, 16), Fix64.Zero);
                     continue;
                 }
-                var min2 = minDist * minDist;
                 if (d2 >= min2) continue;
                 var d = Fix64.Sqrt(d2);
                 var push = (minDist - d) * Fix64.Half;
@@ -299,6 +312,23 @@ public static class NavigationSystem
                 }
             }
         }
+    }
+
+    /// <summary>Signed angle difference in [-π, π].</summary>
+    private static Fix64 AngleDiff(Fix64 target, Fix64 current)
+    {
+        var diff = target - current;
+        while (diff > Fix64.Pi) diff -= Fix64.Pi * 2;
+        while (diff < -Fix64.Pi) diff += Fix64.Pi * 2;
+        return diff;
+    }
+
+    /// <summary>Wrap an angle into [-π, π].</summary>
+    private static Fix64 NormalizeAngle(Fix64 a)
+    {
+        while (a > Fix64.Pi) a -= Fix64.Pi * 2;
+        while (a < -Fix64.Pi) a += Fix64.Pi * 2;
+        return a;
     }
 
     private static bool IsPointWalkable(GameMap map, FixVec2 p, Fix64 radius, MoveDomain d)

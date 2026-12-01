@@ -74,13 +74,30 @@ public sealed record UnitProfile(int Faction, Fix64 Hp, Fix64 Sight,
     MoveDomain Domain = MoveDomain.Land, TargetMask Targets = TargetMask.All, bool Engineer = false,
     string? TypeId = null, bool MarksOnHit = false, Fix64 MarkRadius = default,
     bool Conscriptable = false, bool Detonates = false, bool Phases = false, bool CannotCapture = false,
-    bool MindControl = false, bool RepairsStructures = false, Abilities? Ability = null);
+    bool MindControl = false, bool RepairsStructures = false, Abilities? Ability = null,
+    Fix64? TurnRate = null);
 
 /// <summary>T28: faction index of unowned map structures (the oil derrick). Nobody's enemy:
 /// never targeted, never counted by the match, captured by an engineer touch.</summary>
 public static class Factions
 {
     public const int Neutral = -1;
+}
+
+/// <summary>Deterministic turn rate in radians per tick, derived from armor class: infantry
+/// snap, heavy tanks and ships turn with weight.</summary>
+public static class TurnRates
+{
+    public static Fix64 Default(ArmorClass armor) => armor switch
+    {
+        ArmorClass.Infantry => Fix64.Ratio(6, 10),
+        ArmorClass.Light => Fix64.Ratio(4, 10),
+        ArmorClass.Heavy => Fix64.Ratio(18, 100),
+        ArmorClass.Air => Fix64.Ratio(5, 10),
+        ArmorClass.LightNaval or ArmorClass.HeavyNaval => Fix64.Ratio(25, 100),
+        ArmorClass.Submerged => Fix64.Ratio(12, 100),
+        _ => Fix64.Ratio(3, 10),
+    };
 }
 
 /// <summary>Mutable unit state owned by the world.</summary>
@@ -130,6 +147,10 @@ public sealed class Unit
     public bool RepairsStructures { get; }
     /// <summary>Everything else it can do (content `verbs`; sim/world Abilities).</summary>
     public Abilities Ability { get; }
+    /// <summary>Deterministic turn rate in radians per tick (armor-class default; content may override).</summary>
+    public Fix64 TurnRate { get; }
+    /// <summary>Current facing heading in radians [-π, π]. Derived state, never hashed.</summary>
+    public Fix64 FacingAngle { get; set; }
 
     // ---- ability state (each system named on Abilities owns its field) ----
     /// <summary>sim/transport: the transport, bunker or tunnel it rides in (None = on the map).
@@ -240,5 +261,7 @@ public sealed class Unit
         MindControl = profile?.MindControl ?? false;
         RepairsStructures = profile?.RepairsStructures ?? false;
         Ability = profile?.Ability ?? Abilities.None;
+        TurnRate = profile?.TurnRate ?? TurnRates.Default(Armor);
+        FacingAngle = Fix64.Zero;
     }
 }
