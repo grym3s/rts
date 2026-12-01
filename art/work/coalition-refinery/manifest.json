@@ -1,0 +1,18 @@
+{
+  "asset": "coalition-refinery",
+  "displayName": "CoalitionRefinery",
+  "faction": "Coalition",
+  "role": "3x3 refinery with twin silos and unloading dock",
+  "scale": "3x3 cell footprint (3.0m x 3.0m occupied cells; dock and silos inside), ~3.4m high (docs/readability.md).",
+  "blender": "5.0.1",
+  "builder": "build_coalition-refinery.py",
+  "clips": [
+    "idle",
+    "move",
+    "fire"
+  ],
+  "teamAccentSlot": "team_accent",
+  "validation": "art/validate_glb.py",
+  "export": "art/export/coalition-refinery/coalition-refinery.glb",
+  "install": "game/assets/coalition-refinery/coalition-refinery.glb"
+}
