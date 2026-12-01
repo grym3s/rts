@@ -15,6 +15,9 @@ public readonly struct Fix64 : IEquatable<Fix64>, IComparable<Fix64>
     public static readonly Fix64 Zero = new(0);
     public static readonly Fix64 One = new(OneRaw);
     public static readonly Fix64 Half = new(OneRaw >> 1);
+    public static readonly Fix64 Quarter = new(OneRaw >> 2);
+    /// <summary>π in fixed point (Q32.32).</summary>
+    public static readonly Fix64 Pi = new(PiRaw);
     public static readonly Fix64 MaxValue = new(long.MaxValue);
     public static readonly Fix64 MinValue = new(long.MinValue);
 
