@@ -150,7 +150,8 @@ public class NavigationTests
     public void Fast_unit_near_target_slows_and_never_overshoots()
     {
         // Falcon-speed unit (8) from X=1.9 to X=2.2: the distance-aware arrival cap must
-        // land it on 2.2, never carry it past 2.3 and accept the overshoot as arrival.
+        // land it on 2.2. The rejected revision f62e53d clears the order at X≈2.30; both
+        // bounds below reject that overshoot (GRY-940 tightened them from 2.30 / 0.25).
         var (world, units, orders, _) = Build(EmptyMap());
         var start = new FixVec2(Fix64.Ratio(19, 10), C(1));
         var target = new FixVec2(Fix64.Ratio(22, 10), C(1));
@@ -163,8 +164,8 @@ public class NavigationTests
             maxX = Fix64.Max(maxX, u.Position.X);
         }
         Assert.False(orders.ContainsKey(u.Id)); // order cleared by arrival
-        Assert.True(maxX <= Fix64.Ratio(23, 10), $"overshot to X={maxX}");
-        Assert.True(Fix64.Abs(u.Position.X - target.X) <= Fix64.Ratio(1, 4), $"final X={u.Position.X}");
+        Assert.True(maxX <= target.X + Fix64.Ratio(1, 50), $"overshot to X={maxX}");
+        Assert.True(Fix64.Abs(u.Position.X - target.X) <= Fix64.Ratio(1, 100), $"final X={u.Position.X}");
     }
 
     private void ShorelineSquadGetsDistinctSlots(bool attackMove)
