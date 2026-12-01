@@ -1,0 +1,74 @@
+{
+  "schemaVersion": 1,
+  "id": "bastion-gunship",
+  "displayName": "Hegemony Bastion Gunship",
+  "faction": "hegemony (provisional)",
+  "role": "air",
+  "status": "animated-prototype",
+  "provenance": {
+    "sourceReferences": [],
+    "generatedBy": "Procedural Blender 5.0.1 authoring via blender --background (build_bastion-gunship.py).",
+    "notes": "Heavy twin-rotor VTOL gunship with rotor and weapon-pod bones; 5-bone rig. Fully procedural original geometry; no image-to-3D generation. Neutral 'team_accent' material slot reserved for runtime faction tinting."
+  },
+  "sourceFiles": {
+    "blender": "art/work/bastion-gunship/bastion-gunship.blend",
+    "intermediates": [
+      "art/work/bastion-gunship/build_bastion-gunship.py"
+    ]
+  },
+  "exports": {
+    "gltfBinary": "art/export/bastion-gunship/bastion-gunship.glb",
+    "gameCopy": "game/assets/bastion-gunship/bastion-gunship.glb"
+  },
+  "rig": {
+    "bones": 5,
+    "names": [
+      "rotor_l",
+      "rotor_r",
+      "weapon_pod",
+      "hull",
+      "root"
+    ],
+    "convention": "Blender Z-up, origin at waterline/ground, facing -Y; glTF export +Y up: Godot sees forward -Z, base y=0."
+  },
+  "animations": [
+    {
+      "name": "idle",
+      "fps": 24,
+      "loop": true
+    },
+    {
+      "name": "move",
+      "fps": 24,
+      "loop": true
+    },
+    {
+      "name": "fire",
+      "fps": 24,
+      "loop": true
+    }
+  ],
+  "mesh": {
+    "name": "BastionGunship",
+    "vertices": 1488,
+    "materials": [
+      "hegemony_airframe",
+      "cockpit_glass",
+      "team_accent",
+      "gunship_plate",
+      "equipment_dark",
+      "rotor_blade"
+    ],
+    "skinning": "single skinned mesh, whole-part vertex groups"
+  },
+  "review": {
+    "blenderOpened": true,
+    "godotImported": true,
+    "cameraScaleReviewed": false,
+    "notes": [
+      "validate_glb.py pass on art/export/bastion-gunship/bastion-gunship.glb (GRY-927, 2026-12-01).",
+      "Godot headless import pass (godot --headless --import).",
+      "Visual review at RTS camera scale pending."
+    ]
+  }
+}

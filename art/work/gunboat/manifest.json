@@ -1,0 +1,75 @@
+{
+  "schemaVersion": 1,
+  "id": "gunboat",
+  "displayName": "Hegemony Gunboat",
+  "faction": "hegemony (provisional)",
+  "role": "naval",
+  "status": "animated-prototype",
+  "provenance": {
+    "sourceReferences": [],
+    "generatedBy": "Procedural Blender 5.0.1 authoring via blender --background (build_gunboat.py).",
+    "notes": "Patrol hull with bridge and bow turret/barrel bones; 5-bone rig. Fully procedural original geometry; no image-to-3D generation. Neutral 'team_accent' material slot reserved for runtime faction tinting."
+  },
+  "sourceFiles": {
+    "blender": "art/work/gunboat/gunboat.blend",
+    "intermediates": [
+      "art/work/gunboat/build_gunboat.py"
+    ]
+  },
+  "exports": {
+    "gltfBinary": "art/export/gunboat/gunboat.glb",
+    "gameCopy": "game/assets/gunboat/gunboat.glb"
+  },
+  "rig": {
+    "bones": 5,
+    "names": [
+      "bridge",
+      "barrel",
+      "turret",
+      "hull",
+      "root"
+    ],
+    "convention": "Blender Z-up, origin at waterline/ground, facing -Y; glTF export +Y up: Godot sees forward -Z, base y=0."
+  },
+  "animations": [
+    {
+      "name": "idle",
+      "fps": 24,
+      "loop": true
+    },
+    {
+      "name": "move",
+      "fps": 24,
+      "loop": true
+    },
+    {
+      "name": "fire",
+      "fps": 24,
+      "loop": true
+    }
+  ],
+  "mesh": {
+    "name": "Gunboat",
+    "vertices": 1620,
+    "materials": [
+      "hegemony_hull",
+      "hull_underwater",
+      "deck_steel",
+      "team_accent",
+      "equipment_dark",
+      "bridge_glass",
+      "turret_steel"
+    ],
+    "skinning": "single skinned mesh, whole-part vertex groups"
+  },
+  "review": {
+    "blenderOpened": true,
+    "godotImported": true,
+    "cameraScaleReviewed": false,
+    "notes": [
+      "validate_glb.py pass on art/export/gunboat/gunboat.glb (GRY-927, 2026-12-01).",
+      "Godot headless import pass (godot --headless --import).",
+      "Visual review at RTS camera scale pending."
+    ]
+  }
+}
