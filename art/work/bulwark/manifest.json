@@ -3,7 +3,7 @@
   "displayName": "Bulwark",
   "faction": "Hegemony",
   "role": "heavy boxy dual-barrel tank",
-  "scale": "Heavy tank ~4.2m long overall (rest-mesh bounds incl. barrels), ~2.3m wide, ~2.0m high (docs/readability.md).",
+  "scale": "Heavy tank ~4.05m long overall (rest-mesh bounds incl. barrels), ~2.94m wide, ~1.9m high (docs/readability.md).",
   "blender": "5.0.1",
   "builder": "build_bulwark.py",
   "clips": [

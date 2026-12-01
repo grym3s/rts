@@ -3,7 +3,7 @@
   "displayName": "Collector",
   "faction": "Industrial",
   "role": "trial ore harvester",
-  "scale": "Light vehicle ~2.6m long overall (rest-mesh bounds incl. scoop), ~2.4m wide with hopper overhang, ~1.4m high (docs/readability.md).",
+  "scale": "Light vehicle ~2.6m long overall (rest-mesh bounds incl. scoop), ~2.17m wide with hopper overhang, ~1.4m high (docs/readability.md).",
   "blender": "5.0.1",
   "builder": "build_collector.py",
   "clips": [

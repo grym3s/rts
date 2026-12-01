@@ -9,7 +9,10 @@ Authoring is fully procedural (no external references). Original design.
 
 Coordinate contract:
   - Blender Z-up, origin at ground level (z=0 at tracks/footprint). Parts are
-    authored facing -Y, then the rest pose is flipped 180 deg about Z to face +Y.
+    authored facing -Y, then the rest pose is mirrored across the XZ plane
+    (Y -> -Y) to face +Y. This is a mirror, not a 180 deg rotation. Exported
+    pose quaternions are parent-relative, so fire-pitch signs invert under the
+    mirror to preserve the authored world motion (see pose_fire).
   - glTF export +Y up maps Blender +Y to glTF -Z: Godot forward = -Z, ground at y=0.
     Verified by a muzzle landmark probe on the exported GLB and a Godot import probe.
   - Single skinned mesh 'Bulwark'; one vertex group per bone, whole-part weights.
@@ -256,9 +259,14 @@ def pose_move(p, t):
 def pose_fire(p, t):
     kick = t / 0.10 if t < 0.10 else max(0.0, 1.0 - (t - 0.10) / 0.45)
     p["barrel"].location = (0, -0.14 * kick, 0)
+    # Authored world intent (measured at 25b5e36, unmirrored rig): muzzle kicks
+    # UP +0.106 m, barrels recoil rearward, hull pitches back. Under the Y-mirror
+    # rest flip, the exported pose quaternions are parent-relative, so BOTH the
+    # turret and hull pitch signs invert to preserve that world motion. The
+    # rearward recoil (barrel/hull local -Y) is mirror-invariant and unchanged.
     p["turret"].rotation_euler = (R(2.0 * kick), R(-1.0 * kick), 0)
     p["hull"].location = (0, -0.03 * kick, 0)
-    p["hull"].rotation_euler = (R(-2.0 * kick), R(1.0 * kick), 0)
+    p["hull"].rotation_euler = (R(2.0 * kick), R(1.0 * kick), 0)
 
 actions = {
     "idle": bake("idle", 48, pose_idle),

@@ -9,7 +9,8 @@ Authoring is fully procedural (no external references). Original design.
 
 Coordinate contract:
   - Blender Z-up, origin at ground level (z=0 at tracks/footprint). Parts are
-    authored facing -Y, then the rest pose is flipped 180 deg about Z to face +Y.
+    authored facing -Y, then the rest pose is mirrored across the XZ plane
+    (Y -> -Y) to face +Y. This is a mirror, not a 180 deg rotation.
   - glTF export +Y up maps Blender +Y to glTF -Z: Godot forward = -Z, ground at y=0.
     Verified by a muzzle landmark probe on the exported GLB and a Godot import probe.
   - Single skinned mesh 'MobileCommand'; one vertex group per bone, whole-part weights.
@@ -109,7 +110,11 @@ PARTS = [
     ("deck", mat_plate, "box", (1.6, 1.4, 0.30), (0, 1.10, 1.85), None),
     ("deck", mat_dark, "box", (1.64, 0.14, 0.34), (0, 0.42, 1.85), None),
     # crane (boom + hook module, rides crane bone; folds over deck on fire)
-    ("crane", mat_gun, "cyl", (0.08, 1.9, 8, 0, 55, 0), (0, -1.05, 2.55), None),
+    # Boom aligns along the crane bone: pivot head (0,-0.45,2.05), direction
+    # (0,-0.807,0.597). Rotating the cylinder 54 deg about Blender X keeps it in
+    # the Y/Z plane (rotating about Y would tilt it along exported X). End point
+    # (0,-1.98,3.18) lands inside the hook block box at (0,-1.75,3.25).
+    ("crane", mat_gun, "cyl", (0.08, 1.9, 8, 54, 0, 0), (0, -1.22, 2.62), None),
     ("crane", mat_plate, "box", (0.45, 0.6, 0.45), (0, -1.75, 3.25), None),
     ("crane", mat_dark, "cyl", (0.035, 0.55, 8, 0, 0, 0), (0, -1.75, 2.95), None),
     # team_accent slot (neutral, runtime-tinted): hull band + superstructure stripe
