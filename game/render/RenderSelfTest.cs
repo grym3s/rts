@@ -40,7 +40,7 @@ public partial class RenderSelfTest : Node3D
         marked.MarkedBy = 0;
         var building = _units.Spawn(new EntityId(5), new FixVec2(Fix64.FromInt(4), Fix64.FromInt(4)),
             Fix64.Zero, Fix64.FromDouble(1.5), new UnitProfile(0, Fix64.FromInt(500), Fix64.Zero, Fix64.Zero, Fix64.Zero, 0));
-        building.Building = new Rts.Sim.Production.BuildingState { Id = "coalition-barracks", ConstructionRemaining = 20 };
+        building.Building = new Rts.Sim.Production.BuildingState { Id = "unknown-fixture-building", ConstructionRemaining = 20 };
         var passenger = _units.Spawn(new EntityId(6), new FixVec2(Fix64.FromInt(5), Fix64.FromInt(6)),
             Fix64.One, Fix64.FromDouble(0.4), new UnitProfile(0, Fix64.FromInt(100), Fix64.Zero, Fix64.Zero, Fix64.Zero, 0));
         passenger.Inside = new EntityId(1);
@@ -244,7 +244,8 @@ public partial class RenderSelfTest : Node3D
         }
 
         // GRY-931: a building whose id resolves to a GLB must render the model; an unresolved
-        // building keeps the batched box proxy. "rifleman" is the only GLB installed here.
+        // building keeps the batched box proxy. "rifleman" is a GLB used as the resolved fixture;
+        // "unknown-fixture-building" matches no catalog id or fallback key.
         var glbBuilding = _units.Spawn(new EntityId(8), new FixVec2(Fix64.FromInt(6), Fix64.FromInt(6)),
             Fix64.Zero, Fix64.FromDouble(1.5), new UnitProfile(0, Fix64.FromInt(500), Fix64.Zero, Fix64.Zero, Fix64.Zero, 0));
         glbBuilding.Building = new Rts.Sim.Production.BuildingState { Id = "rifleman", ConstructionRemaining = 0 };
@@ -254,7 +255,17 @@ public partial class RenderSelfTest : Node3D
         Check(buildingView != null, "building with a resolved GLB gets a model view");
         Check(buildingView?.Model is not MeshInstance3D, "resolved building view draws the GLB, not the capsule proxy");
         Check(_renderer.ViewForTest(5) == null && _renderer.BuildingsForTest.DrawnCount >= 1,
-            "unresolved building (coalition-barracks, no GLB) keeps the batched box proxy");
+            "unresolved building (unknown-fixture-building, no GLB) keeps the batched box proxy");
+        // GRY-935: Waves C1+C2 installed the faction GLBs, so these catalog ids must now resolve
+        // (exact id or archetype fallback) instead of falling through to the batched proxy.
+        Check(ModelRegistry.Resolve("coalition-barracks") != null,
+            "coalition-barracks resolves to an installed GLB via the barracks fallback");
+        Check(ModelRegistry.Resolve("syndicate-refinery") != null,
+            "syndicate-refinery resolves to an installed GLB via the refinery fallback");
+        Check(ModelRegistry.Resolve("neutral-oil-derrick") != null,
+            "neutral-oil-derrick resolves to an installed GLB via the derrick/oil fallback");
+        Check(ModelRegistry.Resolve("syndicate-miner") != null && ModelRegistry.Resolve("ascendant-cultivator") != null,
+            "syndicate-miner and ascendant-cultivator resolve to the collector harvester GLB");
 
         // 500-unit stress: batched hulls cover every visible non-animated unit in one draw.
         for (var i = 100; i < 600; i++)
