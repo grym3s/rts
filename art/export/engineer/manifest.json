@@ -1,0 +1,86 @@
+{
+  "schemaVersion": 1,
+  "id": "engineer",
+  "displayName": "Coalition Engineer",
+  "faction": "coalition (provisional)",
+  "role": "infantry",
+  "status": "animated-prototype",
+  "provenance": {
+    "sourceReferences": [],
+    "generatedBy": "Procedural Blender 5.0.1 authoring via blender --background (build_engineer.py).",
+    "notes": "Utility infantry with backpack, visor and repair/capture tool; 16-joint humanoid rig. Fully procedural original geometry; no image-to-3D generation. Neutral 'team_accent' material slot reserved for runtime faction tinting."
+  },
+  "sourceFiles": {
+    "blender": "art/work/engineer/engineer.blend",
+    "intermediates": [
+      "art/work/engineer/build_engineer.py"
+    ]
+  },
+  "exports": {
+    "gltfBinary": "art/export/engineer/engineer.glb",
+    "gameCopy": "game/assets/engineer/engineer.glb"
+  },
+  "rig": {
+    "bones": 16,
+    "names": [
+      "neck",
+      "head",
+      "fore_l",
+      "arm_l",
+      "tool",
+      "fore_r",
+      "arm_r",
+      "chest",
+      "foot_l",
+      "shin_l",
+      "thigh_l",
+      "foot_r",
+      "shin_r",
+      "thigh_r",
+      "hips",
+      "root"
+    ],
+    "convention": "Blender Z-up, origin at feet/waterline, facing -Y; glTF export +Y up: Godot sees forward -Z, base y=0."
+  },
+  "animations": [
+    {
+      "name": "idle",
+      "fps": 24,
+      "loop": true
+    },
+    {
+      "name": "move",
+      "fps": 24,
+      "loop": true
+    },
+    {
+      "name": "fire",
+      "fps": 24,
+      "loop": true
+    }
+  ],
+  "mesh": {
+    "name": "Engineer",
+    "vertices": 1746,
+    "materials": [
+      "coalition_coveralls",
+      "equipment_dark",
+      "utility_vest",
+      "team_accent",
+      "backpack_tank",
+      "tool_steel",
+      "visor_glass"
+    ],
+    "skinning": "single skinned mesh, whole-part vertex groups"
+  },
+  "review": {
+    "blenderOpened": true,
+    "godotImported": true,
+    "cameraScaleReviewed": false,
+    "notes": [
+      "validate_glb.py pass on art/export/engineer/engineer.glb (GRY-927, 2026-12-01).",
+      "Godot headless import pass (godot --headless --import).",
+      "Visual review at RTS camera scale pending."
+    ]
+  }
+}

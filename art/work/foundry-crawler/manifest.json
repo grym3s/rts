@@ -1,0 +1,76 @@
+{
+  "schemaVersion": 1,
+  "id": "foundry-crawler",
+  "displayName": "Hegemony Foundry Crawler",
+  "faction": "hegemony (provisional)",
+  "role": "mcv",
+  "status": "animated-prototype",
+  "provenance": {
+    "sourceReferences": [],
+    "generatedBy": "Procedural Blender 5.0.1 authoring via blender --background (build_foundry-crawler.py).",
+    "notes": "Heavy tracked industrial MCV crawler with smokestacks and crane arm; 6-bone rig. Fully procedural original geometry; no image-to-3D generation. Neutral 'team_accent' material slot reserved for runtime faction tinting."
+  },
+  "sourceFiles": {
+    "blender": "art/work/foundry-crawler/foundry-crawler.blend",
+    "intermediates": [
+      "art/work/foundry-crawler/build_foundry-crawler.py"
+    ]
+  },
+  "exports": {
+    "gltfBinary": "art/export/foundry-crawler/foundry-crawler.glb",
+    "gameCopy": "game/assets/foundry-crawler/foundry-crawler.glb"
+  },
+  "rig": {
+    "bones": 6,
+    "names": [
+      "blade",
+      "crane",
+      "smoke_l",
+      "smoke_r",
+      "hull",
+      "root"
+    ],
+    "convention": "Blender Z-up, origin at waterline/ground, facing -Y; glTF export +Y up: Godot sees forward -Z, base y=0."
+  },
+  "animations": [
+    {
+      "name": "idle",
+      "fps": 24,
+      "loop": true
+    },
+    {
+      "name": "move",
+      "fps": 24,
+      "loop": true
+    },
+    {
+      "name": "fire",
+      "fps": 24,
+      "loop": true
+    }
+  ],
+  "mesh": {
+    "name": "FoundryCrawler",
+    "vertices": 1644,
+    "materials": [
+      "tracks_rubber",
+      "equipment_dark",
+      "hegemony_industrial",
+      "team_accent",
+      "crawler_plate",
+      "forge_glow",
+      "stack_rust"
+    ],
+    "skinning": "single skinned mesh, whole-part vertex groups"
+  },
+  "review": {
+    "blenderOpened": true,
+    "godotImported": true,
+    "cameraScaleReviewed": false,
+    "notes": [
+      "validate_glb.py pass on art/export/foundry-crawler/foundry-crawler.glb (GRY-927, 2026-12-01).",
+      "Godot headless import pass (godot --headless --import).",
+      "Visual review at RTS camera scale pending."
+    ]
+  }
+}

@@ -1,0 +1,72 @@
+{
+  "schemaVersion": 1,
+  "id": "seed-core",
+  "displayName": "Ascendant Seed Core",
+  "faction": "ascendant (provisional)",
+  "role": "mcv",
+  "status": "animated-prototype",
+  "provenance": {
+    "sourceReferences": [],
+    "generatedBy": "Procedural Blender 5.0.1 authoring via blender --background (build_seed-core.py).",
+    "notes": "Floating geometric crystal MCV with orbiting emitter rings; 4-bone rig. Fully procedural original geometry; no image-to-3D generation. Neutral 'team_accent' material slot reserved for runtime faction tinting."
+  },
+  "sourceFiles": {
+    "blender": "art/work/seed-core/seed-core.blend",
+    "intermediates": [
+      "art/work/seed-core/build_seed-core.py"
+    ]
+  },
+  "exports": {
+    "gltfBinary": "art/export/seed-core/seed-core.glb",
+    "gameCopy": "game/assets/seed-core/seed-core.glb"
+  },
+  "rig": {
+    "bones": 4,
+    "names": [
+      "ring_a",
+      "ring_b",
+      "core",
+      "root"
+    ],
+    "convention": "Blender Z-up, origin at waterline/ground, facing -Y; glTF export +Y up: Godot sees forward -Z, base y=0."
+  },
+  "animations": [
+    {
+      "name": "idle",
+      "fps": 24,
+      "loop": true
+    },
+    {
+      "name": "move",
+      "fps": 24,
+      "loop": true
+    },
+    {
+      "name": "fire",
+      "fps": 24,
+      "loop": true
+    }
+  ],
+  "mesh": {
+    "name": "SeedCore",
+    "vertices": 1964,
+    "materials": [
+      "seed_crystal",
+      "ascendant_shell",
+      "team_accent",
+      "emitter_glow",
+      "emitter_ring"
+    ],
+    "skinning": "single skinned mesh, whole-part vertex groups"
+  },
+  "review": {
+    "blenderOpened": true,
+    "godotImported": true,
+    "cameraScaleReviewed": false,
+    "notes": [
+      "validate_glb.py pass on art/export/seed-core/seed-core.glb (GRY-927, 2026-12-01).",
+      "Godot headless import pass (godot --headless --import).",
+      "Visual review at RTS camera scale pending."
+    ]
+  }
+}
