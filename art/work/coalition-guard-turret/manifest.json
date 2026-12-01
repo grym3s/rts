@@ -1,0 +1,18 @@
+{
+  "asset": "coalition-guard-turret",
+  "displayName": "CoalitionGuardTurret",
+  "faction": "Coalition",
+  "role": "armored 1x1 defense turret",
+  "scale": "1x1 cell footprint (1.0m x 1.0m), ~1.7m high (docs/readability.md).",
+  "blender": "5.0.1",
+  "builder": "build_coalition-guard-turret.py",
+  "clips": [
+    "idle",
+    "move",
+    "fire"
+  ],
+  "teamAccentSlot": "team_accent",
+  "validation": "art/validate_glb.py",
+  "export": "art/export/coalition-guard-turret/coalition-guard-turret.glb",
+  "install": "game/assets/coalition-guard-turret/coalition-guard-turret.glb"
+}

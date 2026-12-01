@@ -91,4 +91,24 @@ No unit ships without passing all five:
 
 ## Status
 
-Unresolved and needing a decision before art begins: the exact luminance delta, the team-colour screen-area fraction, the scale exaggeration factor, and each faction's countable tier feature. These are numbers, and they should be set by looking at a test scene rather than argued about — see the MultiMesh prototype note in `design-direction.md`.
+Locked for Wave C1 art production (Blender 5.0.1 asset pack). These are the working numbers every asset script cites. Re-open only with a measured greyscale-collapse test result, not an argument.
+
+**Luminance (linear sRGB values).**
+- Terrain ceiling: 0.18–0.32 — the dark soot band. Ground, rubble and debris stay inside it.
+- Unit floor: >=0.42 for body colours, >=0.65 for accents. Every unit clears the terrain ceiling by the greyscale-collapse test (§1) at default zoom.
+
+**Scale exaggeration factor (§8).**
+- Infantry: ~1.8m tall.
+- Light vehicle: ~2.6m long.
+- MBT: ~3.4m long.
+- Heavy tank / mobile command vehicle: ~4.2m long.
+- Buildings align to cell footprints (1x1, 3x3) rather than to realistic metres.
+
+**Team colour (§4).**
+- Every asset carries a neutral `team_accent` PBR material slot, authored grey (no baked faction hue) and tinted per faction at runtime.
+- The slot sits in the same anatomical location across the roster: a front-facing plate plus a side stripe on vehicles, trim on structures.
+
+**Faction countable tier cues (§3).**
+- Coalition: angular stealth plates + sensor/barrel count — more sensors and barrels means higher tier.
+- Hegemony: heavy riveted tracked hulls + exhaust stacks/barrels count — stacks and barrels scale with tier.
+- Ascendant: sleek floating geometric shells + glowing emitter rings — ring count scales with tier.

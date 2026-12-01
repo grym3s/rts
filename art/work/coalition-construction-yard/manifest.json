@@ -1,0 +1,18 @@
+{
+  "asset": "coalition-construction-yard",
+  "displayName": "CoalitionConstructionYard",
+  "faction": "Coalition",
+  "role": "3x3 industrial yard with crane arm",
+  "scale": "3x3 cell footprint (3.0m x 3.0m), ~3.6m high crane (docs/readability.md).",
+  "blender": "5.0.1",
+  "builder": "build_coalition-construction-yard.py",
+  "clips": [
+    "idle",
+    "move",
+    "fire"
+  ],
+  "teamAccentSlot": "team_accent",
+  "validation": "art/validate_glb.py",
+  "export": "art/export/coalition-construction-yard/coalition-construction-yard.glb",
+  "install": "game/assets/coalition-construction-yard/coalition-construction-yard.glb"
+}

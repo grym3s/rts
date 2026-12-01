@@ -1,0 +1,18 @@
+{
+  "asset": "mobile-command",
+  "displayName": "MobileCommand",
+  "faction": "Coalition",
+  "role": "heavy wheeled MCV rig",
+  "scale": "heavy MCV scale ~4.2m long x 2.4m wide x 3.0m high (docs/readability.md).",
+  "blender": "5.0.1",
+  "builder": "build_mobile-command.py",
+  "clips": [
+    "idle",
+    "move",
+    "fire"
+  ],
+  "teamAccentSlot": "team_accent",
+  "validation": "art/validate_glb.py",
+  "export": "art/export/mobile-command/mobile-command.glb",
+  "install": "game/assets/mobile-command/mobile-command.glb"
+}

@@ -1,0 +1,18 @@
+{
+  "asset": "lancer-mbt",
+  "displayName": "LancerMBT",
+  "faction": "Coalition",
+  "role": "angular main battle tank",
+  "scale": "MBT scale ~3.4m long x 1.9m wide x 1.7m high (docs/readability.md).",
+  "blender": "5.0.1",
+  "builder": "build_lancer-mbt.py",
+  "clips": [
+    "idle",
+    "move",
+    "fire"
+  ],
+  "teamAccentSlot": "team_accent",
+  "validation": "art/validate_glb.py",
+  "export": "art/export/lancer-mbt/lancer-mbt.glb",
+  "install": "game/assets/lancer-mbt/lancer-mbt.glb"
+}
