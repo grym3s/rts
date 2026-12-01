@@ -3,7 +3,7 @@
   "displayName": "LancerMBT",
   "faction": "Coalition",
   "role": "angular main battle tank",
-  "scale": "MBT scale ~3.4m long x 1.9m wide x 1.7m high (docs/readability.md).",
+  "scale": "MBT ~3.4m long overall (rest-mesh bounds incl. barrel), ~2.4m wide, ~1.5m high (docs/readability.md).",
   "blender": "5.0.1",
   "builder": "build_lancer-mbt.py",
   "clips": [

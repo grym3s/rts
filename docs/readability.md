@@ -103,6 +103,10 @@ Locked for Wave C1 art production (Blender 5.0.1 asset pack). These are the work
 - MBT: ~3.4m long.
 - Heavy tank / mobile command vehicle: ~4.2m long.
 - Buildings align to cell footprints (1x1, 3x3) rather than to realistic metres.
+- Measurement boundary: vehicle length figures are full rest-mesh bounds, including
+  fixed barrels and scoops. Building footprint figures are occupied cells
+  (1x1 = 1.0m x 1.0m, 3x3 = 3.0m x 3.0m on the 1m grid). Barrels and masts may
+  overhang past a footprint; overhang does not occupy an extra cell.
 
 **Team colour (§4).**
 - Every asset carries a neutral `team_accent` PBR material slot, authored grey (no baked faction hue) and tinted per faction at runtime.

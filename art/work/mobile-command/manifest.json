@@ -3,7 +3,7 @@
   "displayName": "MobileCommand",
   "faction": "Coalition",
   "role": "heavy wheeled MCV rig",
-  "scale": "heavy MCV scale ~4.2m long x 2.4m wide x 3.0m high (docs/readability.md).",
+  "scale": "Heavy MCV ~4.2m long x 2.4m wide x 3.5m high (crane up); wheels on X axles, ground contact at y=0 (docs/readability.md).",
   "blender": "5.0.1",
   "builder": "build_mobile-command.py",
   "clips": [

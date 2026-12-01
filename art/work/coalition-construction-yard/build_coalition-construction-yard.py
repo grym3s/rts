@@ -8,8 +8,10 @@ Outputs (next to this file): coalition-construction-yard.blend, coalition-constr
 Authoring is fully procedural (no external references). Original design.
 
 Coordinate contract:
-  - Blender Z-up, origin at ground level (z=0 at tracks/footprint), unit faces -Y.
-  - glTF export +Y up: Godot sees forward = -Z (unit's -Y Blender), ground at y=0.
+  - Blender Z-up, origin at ground level (z=0 at tracks/footprint). Parts are
+    authored facing -Y, then the rest pose is flipped 180 deg about Z to face +Y.
+  - glTF export +Y up maps Blender +Y to glTF -Z: Godot forward = -Z, ground at y=0.
+    Verified by a muzzle landmark probe on the exported GLB and a Godot import probe.
   - Single skinned mesh 'CoalitionConstructionYard'; one vertex group per bone, whole-part weights.
   - Bones: root, crane — crane arm swings and lowers a hook.
   - team_accent material slot is neutral PBR; the runtime tints it per faction.
@@ -53,18 +55,25 @@ def pbr(name, color, metallic=0.0, rough=0.75, emit=None, emit_strength=0.0):
     return mat
 
 
-mat_hull = pbr("coalition_hull", (0.30, 0.40, 0.39), metallic=0.35, rough=0.55)
+mat_hull = pbr("coalition_hull", (0.36, 0.48, 0.46), metallic=0.35, rough=0.55)
 mat_plate = pbr("coalition_plate", (0.38, 0.50, 0.48), metallic=0.45, rough=0.45)
 mat_dark = pbr("coalition_dark", (0.035, 0.04, 0.045), metallic=0.2, rough=0.6)
 mat_glow = pbr("coalition_glow", (0.05, 0.08, 0.07), metallic=0.1, rough=0.15, emit=(0.35, 1.0, 0.75), emit_strength=2.5)
 mat_gun = pbr("coalition_gun", (0.10, 0.12, 0.12), metallic=0.5, rough=0.4)
-mat_accent = pbr("team_accent", (0.55, 0.55, 0.58), metallic=0.15, rough=0.5)
+mat_accent = pbr("team_accent", (0.70, 0.70, 0.72), metallic=0.15, rough=0.5)
 
 # name, head, tail, parent, roll_deg
 BONES = [
     ("root", (0, 0, 0), (0, -0.25, 0), None, 0),
     ("crane", (0.85, 0.55, 3.4), (0.85, 0.05, 4.1), "root", 0),
 ]
+
+
+# Convention: +Y forward in Blender (glTF export maps +Y to glTF -Z = Godot
+# forward). Authoring tuples above are -Y facing; flip them to +Y here.
+def _fy(c):
+    return (c[0], -c[1], c[2])
+BONES = [(n, _fy(h), _fy(t), p, r) for n, h, t, p, r in BONES]
 
 arm_data = bpy.data.armatures.new("coalition-construction-yard_arm")
 rig = bpy.data.objects.new("Armature", arm_data)
@@ -85,7 +94,7 @@ PARTS = [
     # 3x3 foundation slab
     ("root", mat_dark, "box", (3.0, 3.0, 0.25), (0, 0, 0.12), None),
     # industrial blocks (asymmetric plant layout)
-    ("root", mat_hull, "box", (1.1, 1.6, 1.6), (-0.85, -0.75, 1.05), "bevel03"),
+    ("root", mat_hull, "box", (1.1, 1.5, 1.6), (-0.85, -0.72, 1.05), "bevel03"),
     ("root", mat_plate, "box", (0.9, 1.2, 2.2), (-1.05, 0.85, 1.10), None),
     ("root", mat_hull, "box", (1.0, 0.9, 1.1), (0.55, -0.95, 0.80), None),
     # crane tower (front-right corner, angular)
@@ -99,9 +108,18 @@ PARTS = [
     ("root", mat_glow, "box", (0.12, 0.12, 0.12), (-0.85, -0.75, 1.95), None),
     ("root", mat_glow, "box", (0.12, 0.12, 0.12), (-1.05, 0.85, 2.35), None),
     # team_accent slot (neutral, runtime-tinted): facade bands
-    ("root", mat_accent, "box", (1.12, 0.14, 1.4), (-0.85, -1.56, 1.0), None),
-    ("root", mat_accent, "box", (0.92, 0.14, 2.0), (-1.56, 0.85, 1.1), None),
+    ("root", mat_accent, "box", (1.1, 0.08, 1.4), (-0.85, -1.45, 1.0), None),
+    ("root", mat_accent, "box", (0.08, 1.3, 2.0), (-1.45, 0.80, 1.1), None),
 ]
+
+
+def _fargs(pr, a):
+    if pr == "cyl" and len(a) > 3:
+        return (a[0], a[1], a[2], -a[3], -a[4], a[5])
+    if pr == "cone":
+        return (a[0], a[1], a[2], a[3], -a[4], -a[5], a[6])
+    return a
+PARTS = [(b, m, pr, _fargs(pr, a), _fy(ctr), tg) for b, m, pr, a, ctr, tg in PARTS]
 
 created = []
 for bone_name, material, primitive, args, centre, tag in PARTS:
@@ -119,13 +137,13 @@ for bone_name, material, primitive, args, centre, tag in PARTS:
     elif primitive == "cyl":
         bpy.ops.mesh.primitive_cylinder_add(radius=args[0], depth=args[1], vertices=args[2], location=(0, 0, 0))
         o = bpy.context.active_object
-        if args[3]:
+        if any(args[3:6]):
             o.rotation_euler = (math.radians(args[3]), math.radians(args[4]), math.radians(args[5]))
             bpy.ops.object.transform_apply(rotation=True)
     elif primitive == "cone":
         bpy.ops.mesh.primitive_cone_add(radius1=args[0], radius2=args[1], depth=args[2], vertices=args[3], location=(0, 0, 0))
         o = bpy.context.active_object
-        if args[4]:
+        if any(args[4:7]):
             o.rotation_euler = (math.radians(args[4]), math.radians(args[5]), math.radians(args[6]))
             bpy.ops.object.transform_apply(rotation=True)
     elif primitive == "ico":
@@ -159,6 +177,7 @@ bpy.ops.object.parent_set(type='ARMATURE_NAME')  # keep our exact per-part group
 weighted = sum(1 for v in mesh_obj.data.vertices if v.groups)
 print(f"SKIN groups={len(mesh_obj.vertex_groups)} weighted={weighted} meshverts={len(mesh_obj.data.vertices)}")
 assert weighted == len(mesh_obj.data.vertices), "skinning lost vertices on bind"
+
 
 # actions
 scene = bpy.context.scene
@@ -201,7 +220,7 @@ def pose_move(p, t):
 def pose_fire(p, t):
     # fire == crane cycle: arm swings down, hook lowers and returns
     kick = t / 0.15 if t < 0.15 else max(0.0, 1.0 - (t - 0.15) / 0.55)
-    p["crane"].rotation_euler = (R(24 * kick), R(-8 * kick), 0)
+    p["crane"].rotation_euler = (R(-24 * kick), R(8 * kick), 0)
     p["root"].location = (0, 0, -0.015 * kick)
 
 actions = {

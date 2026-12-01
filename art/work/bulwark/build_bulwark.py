@@ -8,12 +8,15 @@ Outputs (next to this file): bulwark.blend, bulwark.glb
 Authoring is fully procedural (no external references). Original design.
 
 Coordinate contract:
-  - Blender Z-up, origin at ground level (z=0 at tracks/footprint), unit faces -Y.
-  - glTF export +Y up: Godot sees forward = -Z (unit's -Y Blender), ground at y=0.
+  - Blender Z-up, origin at ground level (z=0 at tracks/footprint). Parts are
+    authored facing -Y, then the rest pose is flipped 180 deg about Z to face +Y.
+  - glTF export +Y up maps Blender +Y to glTF -Z: Godot forward = -Z, ground at y=0.
+    Verified by a muzzle landmark probe on the exported GLB and a Godot import probe.
   - Single skinned mesh 'Bulwark'; one vertex group per bone, whole-part weights.
   - Bones: hull (root), turret, barrel — dual barrels ride the barrel bone.
   - team_accent material slot is neutral PBR; the runtime tints it per faction.
-  - Scale: heavy tank scale ~4.2m long x 2.2m wide x 2.2m high (docs/readability.md).
+  - Scale: heavy tank ~4.2m long overall incl. barrels, ~2.3m wide, ~2.0m high
+    (rest-mesh bounds; docs/readability.md).
   - Luminance: body colours stay in the >=0.42 body floor band; accents in the
     >=0.65 accent band (docs/readability.md).
   - Actions: idle / move / fire (looping clips at 24 fps).
@@ -53,18 +56,25 @@ def pbr(name, color, metallic=0.0, rough=0.75, emit=None, emit_strength=0.0):
     return mat
 
 
-mat_hull = pbr("hegemony_hull", (0.42, 0.32, 0.20), metallic=0.45, rough=0.6)
+mat_hull = pbr("hegemony_hull", (0.54, 0.42, 0.27), metallic=0.45, rough=0.6)
 mat_plate = pbr("hegemony_plate", (0.55, 0.42, 0.28), metallic=0.5, rough=0.5)
 mat_dark = pbr("hegemony_dark", (0.04, 0.038, 0.035), metallic=0.2, rough=0.6)
 mat_fire = pbr("hegemony_exhaust", (0.08, 0.05, 0.04), metallic=0.3, rough=0.4, emit=(1.0, 0.45, 0.15), emit_strength=2.0)
-mat_accent = pbr("team_accent", (0.55, 0.55, 0.58), metallic=0.15, rough=0.5)
+mat_accent = pbr("team_accent", (0.70, 0.70, 0.72), metallic=0.15, rough=0.5)
 
 # name, head, tail, parent, roll_deg
 BONES = [
     ("hull", (0, 0, 0.35), (0, -1.3, 0.35), None, 0),
     ("turret", (0, -0.30, 1.25), (0, -0.30, 1.75), "hull", 0),
-    ("barrel", (0, -1.05, 1.50), (0, -2.9, 1.50), "turret", 0),
+    ("barrel", (0, -0.95, 1.50), (0, -2.45, 1.50), "turret", 0),
 ]
+
+
+# Convention: +Y forward in Blender (glTF export maps +Y to glTF -Z = Godot
+# forward). Authoring tuples above are -Y facing; flip them to +Y here.
+def _fy(c):
+    return (c[0], -c[1], c[2])
+BONES = [(n, _fy(h), _fy(t), p, r) for n, h, t, p, r in BONES]
 
 arm_data = bpy.data.armatures.new("bulwark_arm")
 rig = bpy.data.objects.new("Armature", arm_data)
@@ -83,37 +93,67 @@ bpy.ops.object.mode_set(mode='OBJECT')
 # primitive: 'box'(dx,dy,dz) | 'cyl'(r, depth, verts, rx, ry, rz) | 'cone'(r1, r2, depth, verts, rx, ry, rz) | 'ico'(r)
 PARTS = [
     # heavy riveted tracked hull (hegemony cue: 2 track runs, seam plates)
-    ("hull", mat_dark, "box", (0.75, 4.0, 0.85), (1.15, 0, 0.45), None),
-    ("hull", mat_dark, "box", (0.75, 4.0, 0.85), (-1.15, 0, 0.45), None),
-    ("hull", mat_hull, "box", (2.1, 4.2, 0.75), (0, 0, 0.62), "bevel04"),
+    ("hull", mat_dark, "box", (0.75, 3.6, 0.85), (1.15, 0, 0.45), None),
+    ("hull", mat_dark, "box", (0.75, 3.6, 0.85), (-1.15, 0, 0.45), None),
+    ("hull", mat_hull, "box", (2.1, 3.6, 0.75), (0, 0, 0.62), "bevel04"),
     # rivet seam plates (countable: 4 seam bands)
-    ("hull", mat_plate, "box", (2.12, 0.12, 0.70), (0, -1.05, 0.62), None),
+    ("hull", mat_plate, "box", (2.12, 0.12, 0.70), (0, -0.90, 0.62), None),
     ("hull", mat_plate, "box", (2.12, 0.12, 0.70), (0, 0, 0.62), None),
-    ("hull", mat_plate, "box", (2.12, 0.12, 0.70), (0, 1.05, 0.62), None),
-    ("hull", mat_plate, "box", (0.12, 3.9, 0.70), (1.06, 0, 0.62), None),
+    ("hull", mat_plate, "box", (2.12, 0.12, 0.70), (0, 0.90, 0.62), None),
+    ("hull", mat_plate, "box", (0.12, 3.5, 0.70), (1.06, 0, 0.62), None),
     # boxy superstructure + rear armour block
-    ("hull", mat_hull, "box", (1.9, 1.4, 0.65), (0, 1.15, 1.15), None),
+    ("hull", mat_hull, "box", (1.9, 1.4, 0.65), (0, 0.95, 1.15), None),
     # exhaust stacks (hegemony countable cue: 4 stacks with hot tips)
-    ("hull", mat_dark, "cyl", (0.11, 0.55, 10, 0, 0, 0), (0.62, 1.95, 1.45), None),
-    ("hull", mat_dark, "cyl", (0.11, 0.55, 10, 0, 0, 0), (-0.62, 1.95, 1.45), None),
-    ("hull", mat_fire, "cyl", (0.08, 0.12, 10, 0, 0, 0), (0.62, 1.95, 1.78), None),
-    ("hull", mat_fire, "cyl", (0.08, 0.12, 10, 0, 0, 0), (-0.62, 1.95, 1.78), None),
-    ("hull", mat_dark, "cyl", (0.11, 0.55, 10, 0, 0, 0), (0.85, 0.95, 1.40), None),
-    ("hull", mat_dark, "cyl", (0.11, 0.55, 10, 0, 0, 0), (-0.85, 0.95, 1.40), None),
-    ("hull", mat_fire, "cyl", (0.08, 0.12, 10, 0, 0, 0), (0.85, 0.95, 1.73), None),
-    ("hull", mat_fire, "cyl", (0.08, 0.12, 10, 0, 0, 0), (-0.85, 0.95, 1.73), None),
+    ("hull", mat_dark, "cyl", (0.11, 0.55, 10, 0, 0, 0), (0.62, 1.55, 1.45), None),
+    ("hull", mat_dark, "cyl", (0.11, 0.55, 10, 0, 0, 0), (-0.62, 1.55, 1.45), None),
+    ("hull", mat_fire, "cyl", (0.08, 0.12, 10, 0, 0, 0), (0.62, 1.55, 1.78), None),
+    ("hull", mat_fire, "cyl", (0.08, 0.12, 10, 0, 0, 0), (-0.62, 1.55, 1.78), None),
+    ("hull", mat_dark, "cyl", (0.11, 0.55, 10, 0, 0, 0), (0.85, 0.60, 1.40), None),
+    ("hull", mat_dark, "cyl", (0.11, 0.55, 10, 0, 0, 0), (-0.85, 0.60, 1.40), None),
+    ("hull", mat_fire, "cyl", (0.08, 0.12, 10, 0, 0, 0), (0.85, 0.60, 1.73), None),
+    ("hull", mat_fire, "cyl", (0.08, 0.12, 10, 0, 0, 0), (-0.85, 0.60, 1.73), None),
     # boxy riveted turret
     ("turret", mat_plate, "box", (1.5, 1.3, 0.62), (0, -0.30, 1.50), "bevel04"),
     ("turret", mat_hull, "box", (1.2, 1.0, 0.20), (0, -0.30, 1.90), None),
     # dual barrels (countable cue: 2 barrels)
-    ("barrel", mat_dark, "cyl", (0.09, 1.5, 12, 90, 0, 0), (0.30, -1.90, 1.42), None),
-    ("barrel", mat_dark, "cyl", (0.09, 1.5, 12, 90, 0, 0), (-0.30, -1.90, 1.42), None),
+    ("barrel", mat_dark, "cyl", (0.09, 1.3, 12, 90, 0, 0), (0.30, -1.75, 1.42), None),
+    ("barrel", mat_dark, "cyl", (0.09, 1.3, 12, 90, 0, 0), (-0.30, -1.75, 1.42), None),
     ("barrel", mat_plate, "cyl", (0.11, 0.25, 12, 90, 0, 0), (0.30, -1.10, 1.42), None),
     ("barrel", mat_plate, "cyl", (0.11, 0.25, 12, 90, 0, 0), (-0.30, -1.10, 1.42), None),
     # team_accent slot (neutral, runtime-tinted): front block + side bands
-    ("hull", mat_accent, "box", (0.08, 1.2, 0.40), (0, -2.02, 0.70), None),
+    ("hull", mat_accent, "box", (2.1, 0.08, 0.40), (0, -1.84, 0.70), None),
     ("turret", mat_accent, "box", (1.52, 0.12, 0.42), (0, -0.95, 1.50), None),
 ]
+
+
+def _fargs(pr, a):
+    if pr == "cyl" and len(a) > 3:
+        return (a[0], a[1], a[2], -a[3], -a[4], a[5])
+    if pr == "cone":
+        return (a[0], a[1], a[2], a[3], -a[4], -a[5], a[6])
+    return a
+PARTS = [(b, m, pr, _fargs(pr, a), _fy(ctr), tg) for b, m, pr, a, ctr, tg in PARTS]
+
+# Uniform rest-pose scale to the locked overall length (docs/readability.md).
+REST_SCALE = 0.965
+for _n, _h, _t, _p, _r in BONES:
+    pass
+BONES = [(n, (h[0]*REST_SCALE, h[1]*REST_SCALE, h[2]*REST_SCALE),
+         (t[0]*REST_SCALE, t[1]*REST_SCALE, t[2]*REST_SCALE), p, r)
+        for n, h, t, p, r in BONES]
+def _sargs(pr, a):
+    if pr == "box":
+        return tuple(v * REST_SCALE for v in a)
+    if pr == "cyl":
+        return (a[0]*REST_SCALE, a[1]*REST_SCALE, a[2]) + tuple(a[3:])
+    if pr == "cone":
+        return (a[0]*REST_SCALE, a[1]*REST_SCALE, a[2]*REST_SCALE, a[3]) + tuple(a[4:])
+    if pr == "ico":
+        return (a[0]*REST_SCALE,)
+    return a
+PARTS = [(b, m, pr, _sargs(pr, a),
+          (ctr[0]*REST_SCALE, ctr[1]*REST_SCALE, ctr[2]*REST_SCALE), tg)
+         for b, m, pr, a, ctr, tg in PARTS]
 
 created = []
 for bone_name, material, primitive, args, centre, tag in PARTS:
@@ -131,13 +171,13 @@ for bone_name, material, primitive, args, centre, tag in PARTS:
     elif primitive == "cyl":
         bpy.ops.mesh.primitive_cylinder_add(radius=args[0], depth=args[1], vertices=args[2], location=(0, 0, 0))
         o = bpy.context.active_object
-        if args[3]:
+        if any(args[3:6]):
             o.rotation_euler = (math.radians(args[3]), math.radians(args[4]), math.radians(args[5]))
             bpy.ops.object.transform_apply(rotation=True)
     elif primitive == "cone":
         bpy.ops.mesh.primitive_cone_add(radius1=args[0], radius2=args[1], depth=args[2], vertices=args[3], location=(0, 0, 0))
         o = bpy.context.active_object
-        if args[4]:
+        if any(args[4:7]):
             o.rotation_euler = (math.radians(args[4]), math.radians(args[5]), math.radians(args[6]))
             bpy.ops.object.transform_apply(rotation=True)
     elif primitive == "ico":
@@ -171,6 +211,7 @@ bpy.ops.object.parent_set(type='ARMATURE_NAME')  # keep our exact per-part group
 weighted = sum(1 for v in mesh_obj.data.vertices if v.groups)
 print(f"SKIN groups={len(mesh_obj.vertex_groups)} weighted={weighted} meshverts={len(mesh_obj.data.vertices)}")
 assert weighted == len(mesh_obj.data.vertices), "skinning lost vertices on bind"
+
 
 # actions
 scene = bpy.context.scene
@@ -215,9 +256,9 @@ def pose_move(p, t):
 def pose_fire(p, t):
     kick = t / 0.10 if t < 0.10 else max(0.0, 1.0 - (t - 0.10) / 0.45)
     p["barrel"].location = (0, -0.14 * kick, 0)
-    p["turret"].rotation_euler = (R(-2.0 * kick), R(1.0 * kick), 0)
-    p["hull"].location = (0, 0.03 * kick, 0)
-    p["hull"].rotation_euler = (R(2.0 * kick), R(-1.0 * kick), 0)
+    p["turret"].rotation_euler = (R(2.0 * kick), R(-1.0 * kick), 0)
+    p["hull"].location = (0, -0.03 * kick, 0)
+    p["hull"].rotation_euler = (R(-2.0 * kick), R(1.0 * kick), 0)
 
 actions = {
     "idle": bake("idle", 48, pose_idle),
