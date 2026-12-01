@@ -144,6 +144,125 @@ public class NavigationTests
         }
     }
 
+    // GRY-924 review corrections (GRY-936/GRY-937): red-first regressions.
+
+    [Fact]
+    public void Fast_unit_near_target_slows_and_never_overshoots()
+    {
+        // Falcon-speed unit (8) from X=1.9 to X=2.2: the distance-aware arrival cap must
+        // land it on 2.2, never carry it past 2.3 and accept the overshoot as arrival.
+        var (world, units, orders, _) = Build(EmptyMap());
+        var start = new FixVec2(Fix64.Ratio(19, 10), C(1));
+        var target = new FixVec2(Fix64.Ratio(22, 10), C(1));
+        var u = units.Spawn(world.Ids.Next(), start, C(8), Fix64.Ratio(3, 10));
+        var cmd = new[] { new MoveCommand(0, 0, new[] { u.Id }, target, false) };
+        var maxX = start.X;
+        for (var t = 0; t < 60; t++)
+        {
+            world.Step(cmd.Where(_ => t == 0).ToArray());
+            maxX = Fix64.Max(maxX, u.Position.X);
+        }
+        Assert.False(orders.ContainsKey(u.Id)); // order cleared by arrival
+        Assert.True(maxX <= Fix64.Ratio(23, 10), $"overshot to X={maxX}");
+        Assert.True(Fix64.Abs(u.Position.X - target.X) <= Fix64.Ratio(1, 4), $"final X={u.Position.X}");
+    }
+
+    private void ShorelineSquadGetsDistinctSlots(bool attackMove)
+    {
+        // Reviewer repro: 26x21 map, water for x>=12 except cell (12,10). Two land units at
+        // (5.5,9.5) and (5.5,11.5) click (14.5,10.5) in the water. Both formation slots snap
+        // toward the one protruding land cell (12,10); each unit must still get its own
+        // distinct reachable cell instead of collapsing onto that one cell.
+        var map = new GameMap(26, 21);
+        for (var x = 12; x < 26; x++)
+            for (var y = 0; y < 21; y++)
+                if (!(x == 12 && y == 10)) map.Block(x, y);
+        var (world, units, orders, _) = Build(map);
+        var a = new EntityId(1);
+        var b = new EntityId(2);
+        // radius 0.2: small enough to stand on the single protruding cell under the
+        // conservative bounding-box walkability check (a 0.75-radius unit could not)
+        units.Spawn(a, new FixVec2(Fix64.Ratio(11, 2), Fix64.Ratio(19, 2)), C(3), Fix64.Ratio(1, 5));
+        units.Spawn(b, new FixVec2(Fix64.Ratio(11, 2), Fix64.Ratio(23, 2)), C(3), Fix64.Ratio(1, 5));
+        var ids = new[] { a, b };
+        var target = new FixVec2(Fix64.Ratio(29, 2), Fix64.Ratio(21, 2));
+        Command cmd = attackMove
+            ? new AttackMoveCommand(1, 0, ids, target, false)
+            : new MoveCommand(1, 0, ids, target, false);
+        OrderSystem.ApplyCommands(orders, new[] { cmd }, units.Find, null, map);
+        var slotA = orders[a].Target;
+        var slotB = orders[b].Target;
+        Assert.True(map.IsWalkable(GameMap.CellOf(slotA.X), GameMap.CellOf(slotA.Y), MoveDomain.Land));
+        Assert.True(map.IsWalkable(GameMap.CellOf(slotB.X), GameMap.CellOf(slotB.Y), MoveDomain.Land));
+        Assert.NotEqual(slotA, slotB); // distinct slots: no collapse onto (12,10)
+        for (var t = 0; t < 600 && orders.Count > 0; t++) world.Step(Array.Empty<Command>());
+        Assert.Empty(orders); // both reached their own cell, no clump, no stall
+        var pa = units.Find(a)!.Position;
+        var pb = units.Find(b)!.Position;
+        Assert.True((pa - slotA).Length <= Fix64.Ratio(1, 2), $"unit a missed its slot by {(pa - slotA).Length}");
+        Assert.True((pb - slotB).Length <= Fix64.Ratio(1, 2), $"unit b missed its slot by {(pb - slotB).Length}");
+        Assert.True((pa - pb).Length >= Fix64.Ratio(1, 2), $"units clumped at {(pa - pb).Length} apart");
+    }
+
+    [Fact]
+    public void Shoreline_squad_move_gives_each_unit_a_distinct_reachable_slot()
+        => ShorelineSquadGetsDistinctSlots(attackMove: false);
+
+    [Fact]
+    public void Shoreline_squad_attack_move_gives_each_unit_a_distinct_reachable_slot()
+        => ShorelineSquadGetsDistinctSlots(attackMove: true);
+
+    [Fact]
+    public void Head_on_pair_in_one_cell_corridor_settles_without_oscillation()
+    {
+        // Two units push head-on through a 1-cell corridor with unchanged targets. Without
+        // closing-rate damping the pair re-drives into each other every tick: X reverses
+        // sign many times. With damping they settle at contact and keep pressing.
+        var map = new GameMap(21, 21);
+        for (var y = 0; y < 21; y++)
+            if (y != 10)
+                for (var x = 0; x < 21; x++) map.Block(x, y);
+        var (world, units, orders, _) = Build(map);
+        var a = new EntityId(1);
+        var b = new EntityId(2);
+        units.Spawn(a, new FixVec2(C(3), C(10) + Fix64.Half), C(3), Fix64.Ratio(3, 10));
+        units.Spawn(b, new FixVec2(C(17), C(10) + Fix64.Half), C(3), Fix64.Ratio(3, 10));
+        OrderSystem.ApplyCommands(orders, new Command[]
+        {
+            new MoveCommand(1, 0, new[] { a }, new FixVec2(C(18), C(10) + Fix64.Half), false),
+            new MoveCommand(1, 0, new[] { b }, new FixVec2(C(2), C(10) + Fix64.Half), false),
+        }, units.Find, null, map);
+        var xs = new List<List<long>> { new(), new() };
+        var grind = 0;
+        for (var t = 0; t < 400; t++)
+        {
+            world.Step(Array.Empty<Command>());
+            xs[0].Add(units.Find(a)!.Position.X.Raw);
+            xs[1].Add(units.Find(b)!.Position.X.Raw);
+            // grinding = the pair penetrates deeper than a quarter of their contact distance
+            var gap = (units.Find(b)!.Position - units.Find(a)!.Position).Length;
+            if (gap < Fix64.Ratio(6, 10) * Fix64.Ratio(3, 4)) grind++; // contact distance 0.6
+        }
+        // red on the base separation: without closing-rate damping the pair alternates
+        // penetration and push-back every tick for hundreds of ticks
+        Assert.True(grind <= 4, $"pair ground against each other on {grind} ticks");
+        for (var u = 0; u < 2; u++)
+        {
+            var flips = 0;
+            for (var t = 2; t < xs[u].Count; t++)
+            {
+                var d = xs[u][t] - xs[u][t - 1];
+                var dPrev = xs[u][t - 1] - xs[u][t - 2];
+                if (Math.Abs(d) <= Fix64.Ratio(1, 64).Raw || Math.Abs(dPrev) <= Fix64.Ratio(1, 64).Raw) continue;
+                if (d > 0 && dPrev < 0 || d < 0 && dPrev > 0) flips++;
+            }
+            Assert.True(flips <= 3, $"unit {u + 1} oscillated: {flips} X reversals");
+        }
+        // still pressing: a keeps moving toward its target side (never bounced back)
+        Assert.True(units.Find(a)!.Position.X > C(9));
+        Assert.True(units.Find(b)!.Position.X < C(12));
+    }
+
     [Fact]
     public void Movement_is_deterministic_across_identical_runs()
     {

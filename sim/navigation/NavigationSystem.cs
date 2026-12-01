@@ -88,13 +88,21 @@ public static class Pathfinding
     }
 
     /// <summary>Closest walkable cell to `from` on the nearest ring around `goal` that has one
-    /// (rings up to 8). Falls back to the goal itself (A* then reports unreachable).</summary>
-    public static (int x, int y) NearestOpenCell(GameMap map, (int x, int y) goal, (int x, int y) from, MoveDomain domain)
+    /// (rings up to 8). Falls back to the goal itself (A* then reports unreachable).
+    /// GRY-924 review fix: `reserved` cells (already claimed by another formation slot on the
+    /// same movement layer) are skipped when space permits, so two blocked slots never collapse
+    /// onto the same protruding cell.</summary>
+    public static (int x, int y) NearestOpenCell(GameMap map, (int x, int y) goal, (int x, int y) from, MoveDomain domain,
+        ISet<(int x, int y)>? reserved = null)
     {
+        var fallback = goal;
+        var haveFallback = false;
         for (var r = 1; r <= 8; r++)
         {
             var best = goal;
             var bestCost = int.MaxValue;
+            var free = goal;
+            var freeCost = int.MaxValue;
             for (var dy = -r; dy <= r; dy++)
                 for (var dx = -r; dx <= r; dx++)
                 {
@@ -103,10 +111,13 @@ public static class Pathfinding
                     if (!map.IsWalkable(c.Item1, c.Item2, domain)) continue;
                     var cost = Guess(from, c);
                     if (cost < bestCost) { bestCost = cost; best = c; }
+                    if (reserved != null && !reserved.Contains(c) && cost < freeCost) { freeCost = cost; free = c; }
                 }
-            if (bestCost != int.MaxValue) return best;
+            if (reserved == null) { if (bestCost != int.MaxValue) return best; continue; }
+            if (freeCost != int.MaxValue) return free;
+            if (bestCost != int.MaxValue && !haveFallback) { haveFallback = true; fallback = best; }
         }
-        return goal;
+        return fallback;
     }
 
     private static int Guess((int x, int y) a, (int x, int y) b)
@@ -224,8 +235,9 @@ public static class NavigationSystem
                 if (o.Waypoint >= o.Path.Count) orders.Remove(u.Id); // arrived
                 continue;
             }
-            // no damping
-            var stepSpeed = u.Speed;
+            // distance-aware arrival cap (GRY-924 review fix): a fast unit must slow inside
+            // one tick's travel of its waypoint, never overshoot and accept the overshoot as arrival
+            var stepSpeed = Fix64.Min(u.Speed, dist * Fix64.FromInt(SimWorld.TicksPerSecond));
             // deterministic turn-rate facing-angle tracking: rotate FacingAngle toward the
             // desired heading at most TurnRate per tick. Velocity still goes straight at the
             // waypoint; the heading is the observable facing state for the presentation layer.
@@ -259,9 +271,6 @@ public static class NavigationSystem
                 var minDist = a.Radius + b.Radius;
                 var min2 = minDist * minDist;
                 var d2 = delta.LengthSquared;
-                // chokepoint anti-jitter: the push is position-based and self-limiting — it
-                // resolves exactly the overlap, so a pair pushed apart on a narrow bridge is
-                // not pushed again until they re-overlap; no sustained oscillation
                 if (d2.Raw == 0)
                 {
                     // perfectly coincident (rare): deterministic kick along +X to whichever side is open
@@ -271,18 +280,52 @@ public static class NavigationSystem
                         b.Position += new FixVec2(Fix64.Ratio(1, 16), Fix64.Zero);
                     continue;
                 }
-                if (d2 >= min2) continue;
+                // chokepoint anti-jitter (GRY-924 review fix): closing-rate damping. A pair
+                // driving toward each other sheds its closing velocity along the contact
+                // normal once contact is due within this tick, so it settles at contact
+                // instead of grinding (penetrate, push back, penetrate every tick). The
+                // position push still resolves exactly the actual overlap. Pure Fix64 math.
+                var closingDot = (a.Velocity - b.Velocity).Dot(delta); // sign only before normalizing
+                if (d2 >= min2 && closingDot <= Fix64.Zero) continue;
                 var d = Fix64.Sqrt(d2);
-                var push = (minDist - d) * Fix64.Half;
                 var dir = delta.Normalized();
+                var overlap = minDist - d;
+                var closing = closingDot / d; // closing rate along the contact normal
+                if (closing > Fix64.Zero)
+                {
+                    // The damping applies to a true head-on pair: opposing travel (velocity dot
+                    // < 0) and each unit's order target on the far side of the other, so they
+                    // must pass through each other's line. Same-direction squads converging on
+                    // a shared waypoint keep the plain push and squeeze past.
+                    var headOn = a.Velocity.Dot(b.Velocity) < Fix64.Zero
+                        && orders.TryGetValue(a.Id, out var oa) && orders.TryGetValue(b.Id, out var ob)
+                        && (oa.Target - b.Position).Dot(dir) > Fix64.Zero
+                        && (ob.Target - a.Position).Dot(dir) < Fix64.Zero;
+                    if (headOn && overlap + closing * Fix64.Ratio(1, SimWorld.TicksPerSecond) > Fix64.Zero)
+                    {
+                        // shed the closing component so integration cannot drive the pair into overlap
+                        var share = closing * Fix64.Half;
+                        a.Velocity -= dir * share;
+                        b.Velocity += dir * share;
+                        // slide past: nudge the pair sideways (lower store index north-side) so
+                        // they pass instead of freezing when room exists; walls drop the nudge
+                        var perp = new FixVec2(-dir.Y, dir.X);
+                        var slip = closing * Fix64.Quarter;
+                        a.Velocity += perp * slip;
+                        b.Velocity -= perp * slip;
+                    }
+                    if (overlap <= Fix64.Zero) continue;
+                }
+                if (overlap <= Fix64.Zero) continue;
                 if (aFixed || bFixed)
                 {
                     var mover = aFixed ? b : a;
                     var away = aFixed ? dir : FixVec2.Zero - dir;
-                    var moved = mover.Position + away * (minDist - d);
+                    var moved = mover.Position + away * overlap;
                     if (IsPointWalkable(map, moved, mover.Radius, mover.Domain)) mover.Position = moved;
                     continue;
                 }
+                var push = overlap * Fix64.Half;
                 var aNext = a.Position - dir * push;
                 var bNext = b.Position + dir * push;
                 var aOk = IsPointWalkable(map, aNext, a.Radius, a.Domain);

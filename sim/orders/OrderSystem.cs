@@ -160,6 +160,11 @@ public static class OrderSystem
         var rows = (n + cols - 1) / cols;
         var spacing = Fix64.FromInt(2);
         var slots = new List<FixVec2>(n);
+        // GRY-924 review fix: reserve each chosen slot cell per movement layer (air vs surface)
+        // so blocked slots expand outward to distinct reachable cells instead of collapsing
+        // onto the same protruding cell (e.g. the one land cell on a shoreline).
+        var reservedSurface = new HashSet<(int x, int y)>();
+        var reservedAir = new HashSet<(int x, int y)>();
         for (var i = 0; i < n; i++)
         {
             var row = i / cols;
@@ -168,11 +173,14 @@ public static class OrderSystem
             var offY = perp.Y * Fix64.FromInt(col - (cols - 1) / 2) * spacing + dir.Y * Fix64.FromInt(row - (rows - 1) / 2) * spacing;
             var slot = target + new FixVec2(offX, offY);
             var cell = (GameMap.CellOf(slot.X), GameMap.CellOf(slot.Y));
-            if (!map.IsWalkable(cell.Item1, cell.Item2, units[i].Domain))
+            var reserved = units[i].Domain == MoveDomain.Air ? reservedAir : reservedSurface;
+            if (!map.IsWalkable(cell.Item1, cell.Item2, units[i].Domain) || reserved.Contains(cell))
             {
-                var found = Pathfinding.NearestOpenCell(map, cell, (GameMap.CellOf(units[i].Position.X), GameMap.CellOf(units[i].Position.Y)), units[i].Domain);
+                var found = Pathfinding.NearestOpenCell(map, cell, (GameMap.CellOf(units[i].Position.X), GameMap.CellOf(units[i].Position.Y)), units[i].Domain, reserved);
                 slot = GameMap.CellCenter(found.Item1, found.Item2);
+                cell = found;
             }
+            reserved.Add(cell);
             slots.Add(slot);
         }
         return slots;
