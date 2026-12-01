@@ -18,7 +18,7 @@ internal sealed class CombatFeedback
     private const int MaxExplosions = 24;
     private const int MaxTopples = 64;
 
-    private readonly List<(Vector3 From, Vector3 To, double Ttl)> _tracers = new();
+    private readonly List<(Vector3 From, Vector3 To, Color Tint, double Ttl)> _tracers = new();
     private readonly List<(Vector3 At, double Ttl)> _muzzles = new();
     private readonly List<Vector3> _muzzleDirs = new();
     private readonly List<(Vector3 At, double Ttl)> _sparks = new();
@@ -38,10 +38,10 @@ internal sealed class CombatFeedback
         _toppleGhosts = new Batch(parent, new CapsuleMesh { Radius = 0.28f, Height = 1.35f }, RenderMaterials.Tinted(true), MaxTopples, shadows: false);
     }
 
-    public void Tracer(Vector3 from, Vector3 to)
+    public void Tracer(Vector3 from, Vector3 to, Color tint)
     {
         if (_tracers.Count >= MaxTracers) _tracers.RemoveAt(0);
-        _tracers.Add((from, to, TracerLife));
+        _tracers.Add((from, to, tint, TracerLife));
     }
 
     public void MuzzleFlash(Vector3 at, Vector3 dir)
@@ -109,7 +109,7 @@ internal sealed class CombatFeedback
 
         _lines.Begin();
         foreach (var t in _tracers)
-            _lines.Add(t.From, t.To, RenderPalette.Tracer with { A = (float)(t.Ttl / TracerLife) });
+            _lines.Add(t.From, t.To, t.Tint with { A = (float)(t.Ttl / TracerLife) });
         for (var i = 0; i < _muzzles.Count; i++)
         {
             var m = _muzzles[i];

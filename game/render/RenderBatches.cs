@@ -30,6 +30,17 @@ internal static class RenderPalette
             ? new Color(1.0f - (fraction - 0.5f) * 1.6f, 0.9f, 0.2f).Lerp(new Color(0.2f, 0.9f, 0.28f), (fraction - 0.5f) * 2f)
             : new Color(0.9f, 0.2f, 0.16f).Lerp(new Color(1.0f, 0.85f, 0.2f), fraction * 2f);
 
+    /// <summary>readability.md §5: weapon FX colour is faction identity — Coalition blue,
+    /// Hegemony red/amber, Ascendant violet/teal, Neutral grey. Distinct from the reserved
+    /// team-hull hues so a tracer reads as "who is shooting" at a glance.</summary>
+    public static Color TracerFor(int faction) => faction switch
+    {
+        0 => new Color(0.45f, 0.80f, 1.00f),
+        1 => new Color(1.00f, 0.45f, 0.15f),
+        2 => new Color(0.75f, 0.45f, 1.00f),
+        _ => new Color(0.80f, 0.80f, 0.80f),
+    };
+
     public static readonly Color Cargo = new(0.85f, 0.65f, 0.20f);
     public static readonly Color MarkPip = new(0.95f, 0.95f, 0.95f);
     public static readonly Color PhaseRing = new(0.30f, 0.90f, 0.90f, 0.55f);
