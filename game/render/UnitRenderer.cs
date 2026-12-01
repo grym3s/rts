@@ -8,9 +8,9 @@ using Rts.Sim.World;
 namespace Rts.Game;
 
 /// <summary>Creates 3D views from sim state. Reads only; map X/Y maps to world X/Z.
-/// Batched MultiMesh layers draw hulls, selection rings, health bars, cargo, buildings and
-/// state indicators — one draw call per layer at 500+ units. A capped pool of GLB views (resolved
-/// per unit through ModelRegistry: TypeId / building Id with archetype fallback) plays
+/// Batched MultiMesh layers draw hulls, selection rings, health bars, cargo, buildings without a
+/// resolved model, and state indicators — one draw call per layer at 500+ units. A capped pool of
+/// GLB views (resolved per unit through ModelRegistry: TypeId / building Id with archetype fallback) plays
 /// idle/move/fire for the units nearest the camera; the rest use batched hulls. Views track
 /// smoothly along movement velocity and drive presentation-only motion: independent turret aim
 /// at the attack target with barrel recoil on shots, rotor spin, hover bob, air banking,
@@ -67,6 +67,7 @@ public partial class UnitRenderer : Node3D
     /// <summary>Read-only view of the fog / visibility grid for HUDs and tests.</summary>
     public RenderVisibility Visibility => _fog;
     internal Batch HullsForTest => _hulls;
+    internal Batch BuildingsForTest => _buildings;
     internal UnitView? ViewForTest(int id) => _views.GetValueOrDefault(id);
 
     private readonly record struct Look(float Radius, int Faction, bool Building, bool Air);
@@ -81,6 +82,10 @@ public partial class UnitRenderer : Node3D
         public Node3D? Barrel { get; set; }
         public Node3D? Rotor { get; set; }
         public Vector3 BarrelRest { get; set; }
+        /// <summary>Unit barrel-back direction (+bore reversed) in the barrel's PARENT frame,
+        /// captured at creation. The barrel may be nested under the turret, so the recoil offset
+        /// must be parent-local, not hull-space (GRY-931).</summary>
+        public Vector3 BarrelBack { get; set; } = Vector3.Back;
         public Vector3 ModelRest { get; init; }
         public float Yaw { get; set; }
         public float PrevYaw { get; set; }
@@ -339,8 +344,24 @@ public partial class UnitRenderer : Node3D
                 rise = Mathf.Lerp(rise, progress, 1f - Mathf.Exp(-3f * dt));
                 _buildRise[id] = rise;
                 var height = building.Wrecked ? 0.35f : Mathf.Lerp(0.15f, size * 0.8f, rise);
-                var color = building.Wrecked ? new Color(0.4f, 0.38f, 0.36f) : RenderPalette.Faction(unit.Faction);
-                _buildings.Add(new Transform3D(Basis.FromScale(new Vector3(size, height, size)), ground + Vector3.Up * (height / 2f)), color);
+                if (_animSet.Contains(id))
+                {
+                    // GRY-931: the building id resolved to a GLB — draw the model view and use
+                    // the eased rise as a Y scale instead of always drawing the batched box.
+                    if (!_views.TryGetValue(id, out var view))
+                    {
+                        view = CreateView(unit, 0f);
+                        _views.Add(id, view);
+                    }
+                    view.Root.Position = ground;
+                    view.Model.Scale = new Vector3(1f, Mathf.Max(0.05f, height / (size * 0.8f)), 1f);
+                    UpdateView(view, unit, ground, 0f, false, dt);
+                }
+                else
+                {
+                    var color = building.Wrecked ? new Color(0.4f, 0.38f, 0.36f) : RenderPalette.Faction(unit.Faction);
+                    _buildings.Add(new Transform3D(Basis.FromScale(new Vector3(size, height, size)), ground + Vector3.Up * (height / 2f)), color);
+                }
                 if (building.ConstructionRemaining > 0)
                     _footprints.Add(new Transform3D(Basis.FromScale(new Vector3(size + 0.6f, 1f, size + 0.6f)), ground + Vector3.Up * 0.03f),
                         RenderPalette.PhaseRing with { A = 0.5f });
@@ -436,16 +457,19 @@ public partial class UnitRenderer : Node3D
         if (view.Turret != null)
         {
             var aim = view.TurretYaw;
+            // Model forward is -Z (docs/asset-pipeline.md): the turret's local -Z must point at
+            // the target, so the hull-relative aim is atan2 of the negated delta (GRY-931).
             if (unit.TargetId != EntityId.None && _lastPos.TryGetValue(unit.TargetId.Value, out var targetPos))
-                aim = WrapAngle(Mathf.Atan2(targetPos.X - position.X, targetPos.Z - position.Z) - view.Yaw);
+                aim = WrapAngle(Mathf.Atan2(position.X - targetPos.X, position.Z - targetPos.Z) - view.Yaw);
             view.TurretYaw = Mathf.LerpAngle(view.TurretYaw, aim, 1f - Mathf.Exp(-8f * dt));
             view.Turret.Rotation = new Vector3(0, view.TurretYaw, 0);
         }
         if (view.Barrel != null)
         {
             if (_shotCued.Contains(unit.Id.Value)) view.Recoil = 1f;
-            var back = new Vector3(Mathf.Sin(view.TurretYaw), 0, Mathf.Cos(view.TurretYaw));
-            view.Barrel.Position = view.BarrelRest - back * (0.18f * view.Recoil);
+            // Recoil slides the barrel back along its bore in the barrel's own parent frame
+            // (BarrelBack is parent-local, so nesting under the turret stays correct).
+            view.Barrel.Position = view.BarrelRest + view.BarrelBack * (0.18f * view.Recoil);
         }
         if (view.Recoil > 0f) view.Recoil = Math.Max(0f, view.Recoil - dt * 4f);
         if (view.Rotor != null) view.Rotor.Rotation += new Vector3(0, RotorSpinRadPerSec * dt, 0);
@@ -498,6 +522,8 @@ public partial class UnitRenderer : Node3D
             Barrel = barrel,
             Rotor = ModelRegistry.FindPart(model, "Rotor"),
             BarrelRest = barrel?.Position ?? Vector3.Zero,
+            // Back along the bore in the barrel's parent frame: -(local forward -Z).
+            BarrelBack = barrel?.Basis * Vector3.Back ?? Vector3.Back,
             ModelRest = model.Position,
             Yaw = yaw,
             PrevYaw = yaw,

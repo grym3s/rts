@@ -21,40 +21,41 @@ internal static class ModelRegistry
     private static readonly string[] TintSlots = { "team_accent", "coalition_plate", "coalition_armor", "coalition_fabric" };
 
     /// <summary>Ordered archetype fallbacks: keyword in the id -> candidate asset ids, first hit wins.
-    /// Only consulted when the exact id has no GLB installed.</summary>
-    private static readonly (string Key, string[] Archetypes)[] Fallbacks =
+    /// Only consulted when the exact id has no GLB installed. Ordered longest key first so a short
+    /// key can never shadow a longer one that contains it ("ship" matched before "gunship",
+    /// GRY-931); the bare "air" key was dropped because it matched "field-repair".</summary>
+    internal static readonly (string Key, string[] Archetypes)[] Fallbacks =
     {
+        ("mobile-command", new[] { "mobile-command", "foundry-crawler", "seed-core" }),
+        ("construction", new[] { "coalition-construction-yard" }),
+        ("harvester", new[] { "collector" }),
+        ("collector", new[] { "collector" }),
+        ("seed-core", new[] { "seed-core", "mobile-command", "foundry-crawler" }),
         ("rifleman", new[] { "rifleman" }),
         ("infantry", new[] { "rifleman" }),
         ("engineer", new[] { "rifleman" }),
-        ("lancer", new[] { "lancer-mbt" }),
+        ("barracks", new[] { "coalition-construction-yard" }),
+        ("refinery", new[] { "refinery" }),
         ("bulwark", new[] { "bulwark" }),
-        ("tank", new[] { "lancer-mbt", "bulwark" }),
-        ("mbt", new[] { "lancer-mbt", "bulwark" }),
-        ("siege", new[] { "lancer-mbt", "bulwark" }),
-        ("harvester", new[] { "collector" }),
-        ("collector", new[] { "collector" }),
-        ("mcv", new[] { "mobile-command", "foundry-crawler", "seed-core" }),
-        ("mobile-command", new[] { "mobile-command", "foundry-crawler", "seed-core" }),
         ("foundry", new[] { "foundry-crawler", "mobile-command", "seed-core" }),
-        ("seed-core", new[] { "seed-core", "mobile-command", "foundry-crawler" }),
         ("gunboat", new[] { "gunboat" }),
+        ("gunship", new[] { "bastion-gunship" }),
+        ("fighter", new[] { "bastion-gunship" }),
+        ("derrick", new[] { "refinery" }),
+        ("lancer", new[] { "lancer-mbt" }),
+        ("bomber", new[] { "bastion-gunship" }),
+        ("turret", new[] { "coalition-guard-turret" }),
         ("naval", new[] { "gunboat" }),
+        ("siege", new[] { "lancer-mbt", "bulwark" }),
+        ("plane", new[] { "bastion-gunship" }),
+        ("tank", new[] { "lancer-mbt", "bulwark" }),
         ("ship", new[] { "gunboat" }),
         ("boat", new[] { "gunboat" }),
-        ("gunship", new[] { "bastion-gunship" }),
-        ("air", new[] { "bastion-gunship" }),
-        ("plane", new[] { "bastion-gunship" }),
         ("heli", new[] { "bastion-gunship" }),
-        ("bomber", new[] { "bastion-gunship" }),
-        ("fighter", new[] { "bastion-gunship" }),
-        ("turret", new[] { "coalition-guard-turret" }),
         ("yard", new[] { "coalition-construction-yard" }),
-        ("barracks", new[] { "coalition-construction-yard" }),
-        ("construction", new[] { "coalition-construction-yard" }),
-        ("refinery", new[] { "refinery" }),
+        ("mbt", new[] { "lancer-mbt", "bulwark" }),
+        ("mcv", new[] { "mobile-command", "foundry-crawler", "seed-core" }),
         ("oil", new[] { "refinery" }),
-        ("derrick", new[] { "refinery" }),
     };
 
     private static readonly Dictionary<string, PackedScene?> Cache = new();
