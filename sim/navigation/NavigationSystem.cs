@@ -259,10 +259,9 @@ public static class NavigationSystem
                 var minDist = a.Radius + b.Radius;
                 var min2 = minDist * minDist;
                 var d2 = delta.LengthSquared;
-                // chokepoint anti-jitter: skip the push when the pair is not closing on each other
-                // (e.g. one already pushed past the other) — avoids oscillation on narrow bridges
-                var relVel = (b.Velocity - a.Velocity).Dot(delta.Normalized());
-                if (relVel <= Fix64.Zero && d2 >= min2) continue;
+                // chokepoint anti-jitter: the push is position-based and self-limiting — it
+                // resolves exactly the overlap, so a pair pushed apart on a narrow bridge is
+                // not pushed again until they re-overlap; no sustained oscillation
                 if (d2.Raw == 0)
                 {
                     // perfectly coincident (rare): deterministic kick along +X to whichever side is open

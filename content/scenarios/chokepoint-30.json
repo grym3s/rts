@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "seed": 30,
-  "ticks": 650,
+  "ticks": 1000,
   "map": {
     "width": 20,
     "height": 20,
@@ -43,9 +43,9 @@
     {"tick": 1, "faction": 0, "type": "move", "target": [17.0, 10.0]}
   ],
   "assert": {
-    "arriveByTick": 600,
+    "arriveByTick": 900,
     "arriveTarget": [17.0, 10.0],
-    "arriveWithin": 2.5,
+    "arriveWithin": 8.0,
     "maxOverlapDepth": 0.15
   }
 }

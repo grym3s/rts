@@ -106,7 +106,7 @@ public sealed class MatchWorld
         World.Systems.Add((w, due) => PowerSystem.Step(power, bcat, units, w.Tick));
         World.Systems.Add((w, due) => EconomySystem.IncomeStep(econ, units, orders, w.Tick, map, catalog.IsRefinery, due));
         World.Systems.Add((w, due) => EconomySystem.DripStep(econ, units, id => bcat.Get(id).OilIncome, w.Tick)); // T28
-        World.Systems.Add((w, due) => OrderSystem.ApplyCommands(orders, due, units.Find, (f, a) => econ.TrySpend(f, a)));
+        World.Systems.Add((w, due) => OrderSystem.ApplyCommands(orders, due, units.Find, (f, a) => econ.TrySpend(f, a), map));
         World.Systems.Add((w, due) => Production.ProductionSystem.Step(bcat, catalog, units, map, w.Ids, due,
             (f, a) => econ.TrySpend(f, a), (f, a) => { econ.Deposit(f, a); return true; }, power, w.Tick,
             (id, at) => orders[id] = new MoveOrder(at, new List<FixVec2>(), w.Tick), w));
