@@ -28,6 +28,7 @@ internal static class ModelRegistry
     {
         ("mobile-command", new[] { "mobile-command", "foundry-crawler", "seed-core" }),
         ("construction", new[] { "coalition-construction-yard" }),
+        ("cultivator", new[] { "collector" }),
         ("harvester", new[] { "collector" }),
         ("collector", new[] { "collector" }),
         ("seed-core", new[] { "seed-core", "mobile-command", "foundry-crawler" }),
@@ -35,16 +36,17 @@ internal static class ModelRegistry
         ("infantry", new[] { "rifleman" }),
         ("engineer", new[] { "rifleman" }),
         ("barracks", new[] { "coalition-construction-yard" }),
-        ("refinery", new[] { "refinery" }),
+        ("refinery", new[] { "coalition-refinery", "refinery" }),
         ("bulwark", new[] { "bulwark" }),
         ("foundry", new[] { "foundry-crawler", "mobile-command", "seed-core" }),
         ("gunboat", new[] { "gunboat" }),
         ("gunship", new[] { "bastion-gunship" }),
         ("fighter", new[] { "bastion-gunship" }),
-        ("derrick", new[] { "refinery" }),
+        ("derrick", new[] { "coalition-refinery", "refinery" }),
         ("lancer", new[] { "lancer-mbt" }),
         ("bomber", new[] { "bastion-gunship" }),
         ("turret", new[] { "coalition-guard-turret" }),
+        ("miner", new[] { "collector" }),
         ("naval", new[] { "gunboat" }),
         ("siege", new[] { "lancer-mbt", "bulwark" }),
         ("plane", new[] { "bastion-gunship" }),
@@ -55,7 +57,7 @@ internal static class ModelRegistry
         ("yard", new[] { "coalition-construction-yard" }),
         ("mbt", new[] { "lancer-mbt", "bulwark" }),
         ("mcv", new[] { "mobile-command", "foundry-crawler", "seed-core" }),
-        ("oil", new[] { "refinery" }),
+        ("oil", new[] { "coalition-refinery", "refinery" }),
     };
 
     private static readonly Dictionary<string, PackedScene?> Cache = new();
