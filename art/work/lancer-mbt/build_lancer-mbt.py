@@ -45,8 +45,7 @@ def link(obj):
 
 def pbr(name, color, metallic=0.0, rough=0.75, emit=None, emit_strength=0.0):
     mat = bpy.data.materials.new(name)
-    mat.use_nodes = True
-    bsdf = mat.node_tree.nodes["Principled BSDF"]
+    bsdf = next(n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
     bsdf.inputs["Base Color"].default_value = (*color, 1.0)
     bsdf.inputs["Metallic"].default_value = metallic
     bsdf.inputs["Roughness"].default_value = rough
@@ -97,7 +96,7 @@ PARTS = [
     ("hull", mat_dark, "box", (0.62, 2.9, 0.78), (0.95, 0, 0.42), None),
     ("hull", mat_dark, "box", (0.62, 2.9, 0.78), (-0.95, 0, 0.42), None),
     # lower hull
-    ("hull", mat_hull, "box", (1.85, 2.9, 0.62), (0, 0, 0.55), "bevel03"),
+    ("hull", mat_hull, "box", (1.85, 2.86, 0.62), (0, 0, 0.55), "bevel03"),
     # angular stealth plates (coalition cue: chamfered side armour)
     ("hull", mat_plate, "box", (0.5, 2.6, 0.30), (0.95, -0.10, 0.95), None),
     ("hull", mat_plate, "box", (0.5, 2.6, 0.30), (-0.95, -0.10, 0.95), None),
@@ -257,7 +256,7 @@ def pose_fire(p, t):
 actions = {
     "idle": bake("idle", 48, pose_idle),
     "move": bake("move", 24, pose_move),
-    "fire": bake("fire", 24, pose_fire),
+    "fire": bake("fire", 11, pose_fire),
 }
 scene.frame_start = 1
 scene.frame_end = 48

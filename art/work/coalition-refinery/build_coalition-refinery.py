@@ -44,8 +44,7 @@ def link(obj):
 
 def pbr(name, color, metallic=0.0, rough=0.75, emit=None, emit_strength=0.0):
     mat = bpy.data.materials.new(name)
-    mat.use_nodes = True
-    bsdf = mat.node_tree.nodes["Principled BSDF"]
+    bsdf = next(n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
     bsdf.inputs["Base Color"].default_value = (*color, 1.0)
     bsdf.inputs["Metallic"].default_value = metallic
     bsdf.inputs["Roughness"].default_value = rough
@@ -115,8 +114,8 @@ PARTS = [
     ("vent", mat_pipe, "cyl", (0.10, 1.1, 10), (-1.15, 0.85, 2.15), None),
     ("vent", mat_glow, "cyl", (0.11, 0.18, 10), (-1.15, 0.85, 2.75), None),
     # glow process lights (countable cue: 2 lights)
-    ("root", mat_glow, "box", (0.12, 0.12, 0.12), (0.85, -1.12, 2.60), None),
-    ("root", mat_glow, "box", (0.12, 0.12, 0.12), (0.30, 1.35, 0.95), None),
+    ("root", mat_glow, "box", (0.12, 0.12, 0.12), (0.85, -0.82, 2.60), None),
+    ("root", mat_glow, "box", (0.12, 0.12, 0.12), (0.55, 0.95, 0.62), None),
     # team_accent slot (neutral, runtime-tinted): block bands
     ("root", mat_accent, "box", (1.3, 0.08, 1.5), (0.85, -1.11, 1.05), None),
     ("root", mat_accent, "box", (0.08, 1.4, 1.6), (1.45, -0.35, 1.1), None),

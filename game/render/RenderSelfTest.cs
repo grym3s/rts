@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Godot;
+using Rts.Sim.Combat;
 using Rts.Sim.Core;
 using Rts.Sim.World;
 
@@ -171,15 +172,22 @@ public partial class RenderSelfTest : Node3D
 
         // Review regression (GRY-931): archetype precedence. A short key must never shadow a
         // longer key that contains it ("ship" matched before "gunship"), and the bare "air"
-        // substring must not exist as a key ("air" matched "field-repair").
-        var fbKeys = ModelRegistry.Fallbacks.Select(f => f.Key).ToList();
-        var shadowed = "";
-        for (var i = 0; i < fbKeys.Count && shadowed.Length == 0; i++)
-            for (var j = i + 1; j < fbKeys.Count; j++)
-                if (fbKeys[j].Length > fbKeys[i].Length && fbKeys[j].Contains(fbKeys[i], StringComparison.Ordinal))
-                { shadowed = fbKeys[i]; break; }
-        Check(shadowed.Length == 0, $"no fallback key is shadowed by a shorter earlier key (offender: {shadowed})");
-        Check(!fbKeys.Contains("air"), "no bare 'air' fallback key (field-repair must not match an air archetype)");
+        // substring must not exist as a key ("air" matched "field-repair"). Check both mobile
+        // unit and building fallback tables.
+        foreach (var (tableName, keys) in new[]
+        {
+            ("Fallbacks", ModelRegistry.Fallbacks.Select(f => f.Key).ToList()),
+            ("BuildingFallbacks", ModelRegistry.BuildingFallbacks.Select(f => f.Key).ToList()),
+        })
+        {
+            var shadowed = "";
+            for (var i = 0; i < keys.Count && shadowed.Length == 0; i++)
+                for (var j = i + 1; j < keys.Count; j++)
+                    if (keys[j].Length > keys[i].Length && keys[j].Contains(keys[i], StringComparison.Ordinal))
+                    { shadowed = keys[i]; break; }
+            Check(shadowed.Length == 0, $"{tableName}: no fallback key is shadowed by a shorter earlier key (offender: {shadowed})");
+            Check(!keys.Contains("air"), $"{tableName}: no bare 'air' fallback key");
+        }
 
         // GRY-925: faction tinting on neutral assets — the rifleman GLB authors named coalition_* slots.
         var tintModel = ModelRegistry.SceneFor("rifleman")!.Instantiate<Node3D>();
@@ -256,16 +264,144 @@ public partial class RenderSelfTest : Node3D
         Check(buildingView?.Model is not MeshInstance3D, "resolved building view draws the GLB, not the capsule proxy");
         Check(_renderer.ViewForTest(5) == null && _renderer.BuildingsForTest.DrawnCount >= 1,
             "unresolved building (unknown-fixture-building, no GLB) keeps the batched box proxy");
-        // GRY-935: Waves C1+C2 installed the faction GLBs, so these catalog ids must now resolve
-        // (exact id or archetype fallback) instead of falling through to the batched proxy.
-        Check(ModelRegistry.Resolve("coalition-barracks") != null,
+        // GRY-935: Waves C1+C2 installed all 15 faction GLBs; verify every one loads cleanly.
+        string[] installedAssets =
+        {
+            "adept", "bastion-gunship", "bulwark", "coalition-construction-yard",
+            "coalition-guard-turret", "coalition-refinery", "collector", "conscript",
+            "engineer", "foundry-crawler", "gunboat", "lancer-mbt",
+            "mobile-command", "rifleman", "seed-core",
+        };
+        foreach (var assetId in installedAssets)
+            Check(ModelRegistry.SceneFor(assetId) != null, $"ModelRegistry loads installed GLB {assetId}");
+
+        Check(ModelRegistry.ResolveBuilding("coalition-barracks") != null,
             "coalition-barracks resolves to an installed GLB via the barracks fallback");
-        Check(ModelRegistry.Resolve("syndicate-refinery") != null,
-            "syndicate-refinery resolves to an installed GLB via the refinery fallback");
-        Check(ModelRegistry.Resolve("neutral-oil-derrick") != null,
+        Check(ModelRegistry.ResolveBuilding("hegemony-refinery") != null,
+            "hegemony-refinery resolves to an installed GLB via the refinery fallback");
+        Check(ModelRegistry.ResolveBuilding("neutral-oil-derrick") != null,
             "neutral-oil-derrick resolves to an installed GLB via the derrick/oil fallback");
-        Check(ModelRegistry.Resolve("syndicate-miner") != null && ModelRegistry.Resolve("ascendant-cultivator") != null,
-            "syndicate-miner and ascendant-cultivator resolve to the collector harvester GLB");
+        Check(ModelRegistry.Resolve("miner") == ModelRegistry.SceneFor("collector") &&
+              ModelRegistry.Resolve("cultivator") == ModelRegistry.SceneFor("collector"),
+            "miner and cultivator resolve to the collector harvester GLB");
+
+        // Regression: naval siege-barge resolves to gunboat (not lancer-mbt); lancer infantry
+        // resolves to rifleman (not lancer-mbt); engineer/sapper/weaver resolve cleanly;
+        // buildings never resolve to mobile unit GLBs.
+        var gunboatScene = ModelRegistry.SceneFor("gunboat");
+        var gunshipScene = ModelRegistry.SceneFor("bastion-gunship");
+        var lancerTankScene = ModelRegistry.SceneFor("lancer-mbt");
+        var riflemanScene = ModelRegistry.SceneFor("rifleman");
+        Check(ModelRegistry.Resolve("siege-barge") == gunboatScene,
+            "siege-barge resolves to gunboat, not lancer-mbt");
+        Check(ModelRegistry.Resolve("lancer-mbt") == lancerTankScene,
+            "lancer-mbt resolves to lancer-mbt");
+        Check(ModelRegistry.Resolve("lancer") == riflemanScene,
+            "coalition lancer infantry resolves to rifleman, not tank");
+        Check(ModelRegistry.Resolve("engineer") == ModelRegistry.SceneFor("engineer") &&
+              ModelRegistry.Resolve("sapper") == ModelRegistry.SceneFor("conscript") &&
+              ModelRegistry.Resolve("weaver") == ModelRegistry.SceneFor("adept"),
+            "engineer/sapper/weaver resolve to faction engineer/infantry GLBs");
+        foreach (var bid in new[] { "coalition-shipyard", "hegemony-shipyard", "hegemony-helipad", "hegemony-siege-cannon" })
+        {
+            var bScene = ModelRegistry.ResolveBuilding(bid);
+            Check(bScene != gunboatScene && bScene != gunshipScene && bScene != lancerTankScene,
+                $"building {bid} never resolves to a mobile unit GLB");
+        }
+
+        // Regression: non-infantry units at catalog DefaultRadius (0.3) never fall back to rifleman.glb.
+        var navalUnit = new Unit(new EntityId(9001), FixVec2.Zero, Fix64.One, Fix64.FromDouble(0.3),
+            new UnitProfile(0, Fix64.FromInt(200), Fix64.FromInt(6), Fix64.Zero, Fix64.Zero, 0,
+                ArmorClass.HeavyNaval, Domain: MoveDomain.Naval, TypeId: "sentinel"));
+        var subUnit = new Unit(new EntityId(9002), FixVec2.Zero, Fix64.One, Fix64.FromDouble(0.3),
+            new UnitProfile(0, Fix64.FromInt(200), Fix64.FromInt(6), Fix64.Zero, Fix64.Zero, 0,
+                ArmorClass.Submerged, Domain: MoveDomain.Naval, TypeId: "silent"));
+        var hoverUnit = new Unit(new EntityId(9003), FixVec2.Zero, Fix64.One, Fix64.FromDouble(0.3),
+            new UnitProfile(2, Fix64.FromInt(150), Fix64.FromInt(6), Fix64.Zero, Fix64.Zero, 0,
+                ArmorClass.Light, Domain: MoveDomain.Hover, TypeId: "skimmer"));
+        var lightVehicle = new Unit(new EntityId(9004), FixVec2.Zero, Fix64.One, Fix64.FromDouble(0.3),
+            new UnitProfile(0, Fix64.FromInt(150), Fix64.FromInt(6), Fix64.Zero, Fix64.Zero, 0,
+                ArmorClass.Light, Domain: MoveDomain.Land, TypeId: "ifv"));
+        Check(UnitRenderer.SceneForUnit(navalUnit) != riflemanScene, "naval ship never falls back to rifleman");
+        Check(UnitRenderer.SceneForUnit(subUnit) == null, "submarine resolves to batched hull proxy, not rifleman");
+        Check(UnitRenderer.SceneForUnit(hoverUnit) != riflemanScene, "hovercraft never falls back to rifleman");
+        Check(UnitRenderer.SceneForUnit(lightVehicle) != riflemanScene, "light vehicle never falls back to rifleman");
+
+        // Skeleton3D bone-driven turret/barrel/rotor hooks + runtime animation loop guards on
+        // real Wave C1+C2 skinned GLBs (lancer-mbt, bastion-gunship, coalition-guard-turret).
+        var lancerTank = _units.Spawn(new EntityId(9), new FixVec2(Fix64.FromInt(7), Fix64.FromInt(5)),
+            Fix64.One, Fix64.FromDouble(0.3),
+            new UnitProfile(0, Fix64.FromInt(400), Fix64.FromInt(6), Fix64.FromInt(30), Fix64.FromInt(6), 10,
+                ArmorClass.Heavy, Domain: MoveDomain.Land, TypeId: "lancer-mbt"));
+        var gunship = _units.Spawn(new EntityId(10), new FixVec2(Fix64.FromInt(7), Fix64.FromInt(6)),
+            Fix64.One, Fix64.FromDouble(0.3),
+            new UnitProfile(1, Fix64.FromInt(200), Fix64.FromInt(6), Fix64.FromInt(15), Fix64.FromInt(5), 8,
+                ArmorClass.Air, Domain: MoveDomain.Air, TypeId: "bastion-gunship"));
+        var turretBuilding = _units.Spawn(new EntityId(11), new FixVec2(Fix64.FromInt(8), Fix64.FromInt(4)),
+            Fix64.Zero, Fix64.FromDouble(0.8),
+            new UnitProfile(0, Fix64.FromInt(300), Fix64.FromInt(7), Fix64.FromInt(20), Fix64.FromInt(6), 8,
+                ArmorClass.Structure, Domain: MoveDomain.Land, TypeId: "coalition-guard-turret"));
+        turretBuilding.Building = new Rts.Sim.Production.BuildingState { Id = "coalition-guard-turret", ConstructionRemaining = 0 };
+
+        lancerTank.TargetId = new EntityId(4); // marked enemy far east at (40, 5)
+        lancerTank.CooldownRemaining = 5;
+        _renderer.CaptureSnapshot(15);
+        _renderer._Process(0.05);
+        _renderer._Process(0.05);
+
+        var lancerView = _renderer.ViewForTest(9);
+        if (lancerView == null) Check(false, "animated view exists for lancer-mbt");
+        else
+        {
+            Check(lancerView.Turret == null && lancerView.Barrel == null,
+                "lancer-mbt does not misdetect skinned meshes as Node3D parts");
+            Check(lancerView.TurretBone != null && lancerView.BarrelBone != null,
+                "lancer-mbt binds Skeleton3D turret and barrel bones");
+            if (lancerView.TurretBone != null)
+            {
+                var poseRot = lancerView.TurretBone.Skeleton.GetBonePoseRotation(lancerView.TurretBone.BoneIndex);
+                Check(!poseRot.IsEqualApprox(lancerView.TurretBone.RestRotation),
+                    "lancer-mbt turret bone rotates toward target");
+            }
+            if (lancerView.BarrelBone != null)
+            {
+                var posePos = lancerView.BarrelBone.Skeleton.GetBonePosePosition(lancerView.BarrelBone.BoneIndex);
+                Check(posePos.DistanceTo(lancerView.BarrelBone.Rest.Origin) > 0.05f,
+                    "lancer-mbt barrel bone recoils along bore on shot cue");
+            }
+            if (lancerView.Animator != null)
+            {
+                Check(lancerView.Animator.GetAnimation("fire")?.LoopMode == Animation.LoopModeEnum.None,
+                    "fire clip LoopMode forced to None so it plays once");
+                Check(lancerView.Animator.GetAnimation("idle")?.LoopMode == Animation.LoopModeEnum.Linear &&
+                      lancerView.Animator.GetAnimation("move")?.LoopMode == Animation.LoopModeEnum.Linear,
+                    "idle and move clips LoopMode forced to Linear");
+            }
+        }
+
+        var gunshipView = _renderer.ViewForTest(10);
+        if (gunshipView == null) Check(false, "animated view exists for bastion-gunship");
+        else
+        {
+            Check(gunshipView.Rotor == null && gunshipView.RotorBones.Count == 2,
+                $"bastion-gunship binds both Skeleton3D rotor bones (found {gunshipView.RotorBones.Count})");
+            foreach (var rb in gunshipView.RotorBones)
+            {
+                var poseRot = rb.Skeleton.GetBonePoseRotation(rb.BoneIndex);
+                Check(!poseRot.IsEqualApprox(rb.RestRotation),
+                    $"bastion-gunship rotor bone {rb.Skeleton.GetBoneName(rb.BoneIndex)} spins");
+            }
+        }
+
+        var turretBuildingView = _renderer.ViewForTest(11);
+        if (turretBuildingView == null) Check(false, "animated view exists for coalition-guard-turret");
+        else
+        {
+            Check(turretBuildingView.Turret == null && turretBuildingView.TurretBone != null,
+                "coalition-guard-turret binds Skeleton3D turret bone without matching CoalitionGuardTurret mesh");
+        }
+        lancerTank.TargetId = EntityId.None;
+        lancerTank.CooldownRemaining = 0;
 
         // 500-unit stress: batched hulls cover every visible non-animated unit in one draw.
         for (var i = 100; i < 600; i++)
