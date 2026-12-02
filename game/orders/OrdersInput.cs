@@ -21,7 +21,7 @@ public partial class OrdersInput : Node
     public required Action<Command> Emit;
     public required Func<int> CurrentTick;
     public required Func<int, bool> EnemiesOf;
-    public const int Faction = 0;
+    public int Faction { get; set; } = 0;
 
     /// <summary>Optional world lookups (null = that order kind is inert on this map).</summary>
     public Func<FixVec2, int?>? VeinAt;    // resource vein id under a world point
@@ -200,7 +200,7 @@ public partial class OrdersInput : Node
         return (OrderTargetKind.None, null, null, null);
     }
 
-    private static bool IsOwnProductionBuilding(Unit u) =>
+    private bool IsOwnProductionBuilding(Unit u) =>
         u.Building is { ConstructionRemaining: 0 } && u.Faction == Faction;
 
     private void Ping(Vector3 world, OrderPingKind kind) =>
@@ -241,7 +241,7 @@ public partial class OrdersInput : Node
                 break;
             case Key.E:
                 foreach (var id in SelectedIds().Select(id => new EntityId(id)))
-                    if (Units.Find(id) is { DeploysTo: not null })
+                    if (Units.Find(id) is { DeploysTo: not null } u && u.Faction == Faction)
                         Emit(new DeployCommand(CurrentTick(), Faction, id));
                 break;
         }
