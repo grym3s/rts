@@ -10,3 +10,5 @@ Do NOT: reference `Main.cs`, `game/world/`, or mutate sim state. The integrating
 Scenes and scripts are text-first. Root scene: `hud.tscn`; theme: `dust_front.tres`. Call `HudViewModel.Publish(snapshot)` from the integration layer, subscribe to its intent events, then bind it to `HudRoot`.
 
 `HudBridge.cs` (GRY-906) is the game-side integration adapter: it builds `HudSnapshot`s from `SimWorld` state at 2 Hz and turns `HudRoot` intents into sim `Command`s. It lives here but is owned by the integration wiring in `Main.cs`; `MiniMapControl` downsamples terrain cells via `HudSnapshot.CellGrid` (2x2 grid on Tri-Point).
+
+`bastion/` is a separate, unwired GDScript prototype of the Bastion UI design (main menu, skirmish setup, HUD) kept for comparison; it does not touch `HudRoot`, `HudBridge` or `Main.cs`. See `bastion/CONTEXT.md`.
