@@ -264,7 +264,10 @@ public partial class Main : Node3D
         var p95 = sorted[System.Math.Min(sorted.Count - 1, (int)(sorted.Count * 0.95))];
         GD.Print($"FPS_TEST scenario={_scenarioId} units={_units.Units.Count} frames={_frameMs.Count} " +
             $"fps_avg={1000.0 / avg:F1} fps_min={1000.0 / sorted[^1]:F1} frame_ms_avg={avg:F2} " +
-            $"frame_ms_p95={p95:F2} sim_ms_step={_simMs:F2} sim_step_ms={_stepMs:F2} snapshot_ms={_snapMs:F2} tick={_sim.Tick}");
+            $"frame_ms_p95={p95:F2} sim_ms_step={_simMs:F2} sim_step_ms={_stepMs:F2} snapshot_ms={_snapMs:F2} " +
+            $"post_ms={RenderProbe.PostMs:F2} (audio={RenderProbe.AudioMs:F2} diffs={RenderProbe.DiffsMs:F2} " +
+            $"prune={RenderProbe.PruneMs:F2} terrain={RenderProbe.TerrainMs:F2} veins={RenderProbe.VeinsMs:F2} " +
+            $"bridges={RenderProbe.WorldMs:F2}) renderer_ms={RenderProbe.RendererMs:F2} fx_ms={RenderProbe.FxMs:F2} tick={_sim.Tick}");
         GetTree().Quit();
     }
 
@@ -401,12 +404,28 @@ public partial class Main : Node3D
         _snapMs = _snapMs * 0.9 + snapSw.Elapsed.TotalMilliseconds * 0.1;
         stepSw.Reset();
         snapSw.Reset();
+        var seg = Stopwatch.StartNew();
         _audio.OnSimEvents(_sim.Events);
+        RenderProbe.Ema(ref RenderProbe.AudioMs, seg.Elapsed.TotalMilliseconds);
+        seg.Restart();
         AudioDiffs();
+        RenderProbe.Ema(ref RenderProbe.DiffsMs, seg.Elapsed.TotalMilliseconds);
+        seg.Restart();
         _selection.Prune(id => _units.Find(new EntityId(id)) != null);
+        RenderProbe.Ema(ref RenderProbe.PruneMs, seg.Elapsed.TotalMilliseconds);
+        seg.Restart();
         _terrain.UpdateBridges(_bridges);
+        RenderProbe.Ema(ref RenderProbe.TerrainMs, seg.Elapsed.TotalMilliseconds);
+        seg.Restart();
         _veins.Update(_econ.Veins);
+        RenderProbe.Ema(ref RenderProbe.VeinsMs, seg.Elapsed.TotalMilliseconds);
+        seg.Restart();
         _bridgeVisuals.Update(_bridges, _map);
+        RenderProbe.Ema(ref RenderProbe.WorldMs, seg.Elapsed.TotalMilliseconds);
+        seg.Stop();
+        RenderProbe.Ema(ref RenderProbe.PostMs,
+            RenderProbe.AudioMs + RenderProbe.DiffsMs + RenderProbe.PruneMs
+            + RenderProbe.TerrainMs + RenderProbe.VeinsMs + RenderProbe.WorldMs);
         sw.Stop();
         _simMs = _simMs * 0.9 + sw.Elapsed.TotalMilliseconds * 0.1;
         DrawAlpha = _accumulator / step;

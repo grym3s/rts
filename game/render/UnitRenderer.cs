@@ -1,11 +1,29 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using Godot;
 using Rts.Sim.Core;
 using Rts.Sim.World;
 
 namespace Rts.Game;
+
+/// <summary>Smoothed per-frame ms of the render-side hot spots, read by Main's FPS_TEST line.
+/// EMA (0.9/0.1) like Main's own sim probes; zero when the probe did not run.</summary>
+internal static class RenderProbe
+{
+    public static double RendererMs;
+    public static double FxMs;
+    public static double PostMs;
+    public static double AudioMs;
+    public static double DiffsMs;
+    public static double WorldMs;
+    public static double PruneMs;
+    public static double TerrainMs;
+    public static double VeinsMs;
+
+    internal static void Ema(ref double field, double ms) => field = field * 0.9 + ms * 0.1;
+}
 
 /// <summary>Creates 3D views from sim state. Reads only; map X/Y maps to world X/Z.
 /// Batched MultiMesh layers draw hulls, selection rings, health bars, cargo, buildings without a
@@ -268,6 +286,7 @@ public partial class UnitRenderer : Node3D
     public override void _Process(double delta)
     {
         if (Units == null || _lastTick < 0) return;
+        var probe = Stopwatch.StartNew();
         var dt = (float)delta;
         _time += dt;
         var blend = (float)Main.DrawAlpha;
@@ -410,7 +429,11 @@ public partial class UnitRenderer : Node3D
         _hulls.End(); _rings.End(); _hpBack.End(); _hpFill.End(); _cargo.End();
         _pips.End(); _phaseRings.End(); _cloakRings.End(); _buildings.End(); _footprints.End();
         _targetLines.End(); _channelBeams.End();
+        var fxSw = Stopwatch.StartNew();
         _fx.Advance(delta);
+        fxSw.Stop();
+        RenderProbe.Ema(ref RenderProbe.RendererMs, probe.Elapsed.TotalMilliseconds);
+        RenderProbe.Ema(ref RenderProbe.FxMs, fxSw.Elapsed.TotalMilliseconds);
     }
 
     /// <summary>The GLB for a unit: building Id or TypeId through ModelRegistry; small land /

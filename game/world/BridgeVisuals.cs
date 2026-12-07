@@ -12,51 +12,55 @@ namespace Rts.Game.World;
 public partial class BridgeVisuals : Node3D
 {
     private readonly Dictionary<int, MeshInstance3D> _bars = new();
+    private readonly Dictionary<int, StandardMaterial3D> _barMats = new();
     private readonly Dictionary<int, List<MeshInstance3D>> _hutMarkers = new();
+    // Landings and bar bounds depend only on the bridge's static cells + the map, so they are
+    // computed once per bridge id. (ponytail: per-frame Landings() was ~6.8 ms/frame at 10
+    // bridges; recompute only if the sim ever mutates bridge cells mid-match.)
+    private readonly Dictionary<int, List<(int X, int Y)>> _landings = new();
+    private readonly HashSet<int> _live = new();
+    private readonly List<int> _stale = new();
 
     /// <summary>Update bridge HP bars and hut markers from the live bridge list. Call every frame.</summary>
     public void Update(BridgeStore? bridges, GameMap map)
     {
         if (bridges == null) return;
-        var live = new HashSet<int>();
+        _live.Clear();
         foreach (var b in bridges.Bridges)
         {
-            live.Add(b.Id);
+            _live.Add(b.Id);
             // HP bar: a thin box spanning the bridge's bounding box, scaled by HP fraction.
+            // Geometry is static; only visibility and the health colour change per frame.
             if (!_bars.TryGetValue(b.Id, out var bar))
             {
                 bar = new MeshInstance3D
                 {
                     Name = $"BridgeBar{b.Id}",
                     Mesh = new BoxMesh { Size = new Vector3(1f, 0.08f, 1f) },
+                    MaterialOverride = MakeBarMaterial(1f),
                 };
+                var bounds = Bounds(b);
+                bar.Position = new Vector3((bounds.MinX + bounds.MaxX + 1) * 0.5f, 0.34f,
+                    (bounds.MinY + bounds.MaxY + 1) * 0.5f);
+                bar.Scale = new Vector3((bounds.MaxX - bounds.MinX + 1) * 0.9f, 1f,
+                    (bounds.MaxY - bounds.MinY + 1) * 0.9f);
                 AddChild(bar);
                 _bars[b.Id] = bar;
+                _barMats[b.Id] = (StandardMaterial3D)bar.MaterialOverride;
             }
-            var minX = int.MaxValue; var maxX = int.MinValue;
-            var minY = int.MaxValue; var maxY = int.MinValue;
-            foreach (var c in b.Cells)
-            {
-                minX = Math.Min(minX, c.X); maxX = Math.Max(maxX, c.X);
-                minY = Math.Min(minY, c.Y); maxY = Math.Max(maxY, c.Y);
-            }
-            var width = maxX - minX + 1;
-            var height = maxY - minY + 1;
-            var cx = (minX + maxX + 1) * 0.5f;
-            var cz = (minY + maxY + 1) * 0.5f;
             var hpFraction = b.MaxHp.Raw <= 0 ? 1.0f : Mathf.Clamp((float)(b.Hp.ToDouble() / b.MaxHp.ToDouble()), 0.0f, 1.0f);
-            bar.Position = new Vector3(cx, 0.34f, cz);
-            bar.Scale = new Vector3(width * 0.9f, 1f, height * 0.9f);
             bar.Visible = !b.Broken && hpFraction < 0.999f;
-            bar.MaterialOverride = MakeBarMaterial(hpFraction);
+            _barMats[b.Id].AlbedoColor = new Color(0.95f, 0.55f * Mathf.Max(hpFraction, 0.2f), 0.12f);
 
-            // Hut markers at each landing cell.
-            var landings = b.Landings(map);
-            if (!_hutMarkers.TryGetValue(b.Id, out var markers) || markers.Count != landings.Count)
+            // Hut markers at each landing cell — created once, landings never change mid-match.
+            if (!_hutMarkers.TryGetValue(b.Id, out _))
             {
-                if (markers != null)
-                    foreach (var m in markers) m.QueueFree();
-                markers = new List<MeshInstance3D>();
+                if (!_landings.TryGetValue(b.Id, out var landings))
+                {
+                    landings = b.Landings(map);
+                    _landings[b.Id] = landings;
+                }
+                var markers = new List<MeshInstance3D>();
                 foreach (var (lx, ly) in landings)
                 {
                     var marker = new MeshInstance3D
@@ -73,18 +77,36 @@ public partial class BridgeVisuals : Node3D
             }
         }
         // remove stale bars and hut markers
-        foreach (var id in new List<int>(_bars.Keys))
+        _stale.Clear();
+        foreach (var id in _bars.Keys)
+            if (!_live.Contains(id)) _stale.Add(id);
+        foreach (var id in _stale)
         {
-            if (live.Contains(id)) continue;
             _bars[id].QueueFree();
             _bars.Remove(id);
+            _barMats.Remove(id);
+            _landings.Remove(id);
         }
-        foreach (var id in new List<int>(_hutMarkers.Keys))
+        _stale.Clear();
+        foreach (var id in _hutMarkers.Keys)
+            if (!_live.Contains(id)) _stale.Add(id);
+        foreach (var id in _stale)
         {
-            if (live.Contains(id)) continue;
             foreach (var m in _hutMarkers[id]) m.QueueFree();
             _hutMarkers.Remove(id);
         }
+    }
+
+    private static (int MinX, int MaxX, int MinY, int MaxY) Bounds(Bridge b)
+    {
+        var minX = int.MaxValue; var maxX = int.MinValue;
+        var minY = int.MaxValue; var maxY = int.MinValue;
+        foreach (var c in b.Cells)
+        {
+            minX = Math.Min(minX, c.X); maxX = Math.Max(maxX, c.X);
+            minY = Math.Min(minY, c.Y); maxY = Math.Max(maxY, c.Y);
+        }
+        return (minX, maxX, minY, maxY);
     }
 
     private static StandardMaterial3D MakeBarMaterial(float fraction) => new()
