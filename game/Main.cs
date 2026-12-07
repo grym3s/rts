@@ -84,7 +84,7 @@ public partial class Main : Node3D
         // --- 3D presentation ---
         _terrain = new TerrainBuilder { Name = "Terrain" };
         AddChild(_terrain);
-        _terrain.Build(_map);
+        _terrain.Build(_map, _bridges, ScenarioLoader.FindMapFeatures(loaded.Scenario.GetProperty("map")));
 
         _veins = new VeinVisuals { Name = "Veins" };
         AddChild(_veins);
@@ -187,6 +187,24 @@ public partial class Main : Node3D
         var args = OS.GetCmdlineUserArgs();
         if (args.Any(a => a == "--smoke")) RunSmoke();
         if (args.Any(a => a == "--shots")) StartShots();
+        // --focus=x,z[,distance]: start the camera on a map point (reproducible --write-movie captures).
+        var focus = args.FirstOrDefault(a => a.StartsWith("--focus=", System.StringComparison.Ordinal));
+        if (focus != null)
+        {
+            var parts = focus["--focus=".Length..].Split(',');
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            if (parts.Length >= 2 && float.TryParse(parts[0], System.Globalization.NumberStyles.Float, inv, out var fx)
+                && float.TryParse(parts[1], System.Globalization.NumberStyles.Float, inv, out var fz))
+            {
+                _camera.FocusOn(new Vector3(fx, 0, fz));
+                if (parts.Length >= 3 && float.TryParse(parts[2], System.Globalization.NumberStyles.Float, inv, out var fd))
+                    _camera.FocusDistance = fd;
+            }
+        }
+        // --hide-hud: hide the 2D layers so a capture shows only the 3D world.
+        if (args.Any(a => a == "--hide-hud"))
+            foreach (var child in GetChildren())
+                if (child is CanvasLayer layer) layer.Visible = false;
         var fpsAt = args.ToList();
         var at = fpsAt.IndexOf("--fps-test");
         if (at >= 0 && at + 1 < fpsAt.Count && double.TryParse(fpsAt[at + 1], out var seconds))
@@ -405,6 +423,7 @@ public partial class Main : Node3D
         AudioDiffs();
         _selection.Prune(id => _units.Find(new EntityId(id)) != null);
         _terrain.UpdateBridges(_bridges);
+        _terrain.BindFog(_renderer.Fog?.FogTexture, _renderer.Fog?.FogEnabled ?? false);
         _veins.Update(_econ.Veins);
         _bridgeVisuals.Update(_bridges, _map);
         sw.Stop();

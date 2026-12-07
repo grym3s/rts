@@ -27,6 +27,9 @@ public partial class FogOfWarOverlay : Node3D
     private MeshInstance3D _plane = null!;
     private bool _enabled = true;
 
+    /// <summary>The per-cell fog level texture (R: 0 unseen, 0.5 seen, 1 visible); raised terrain samples it.</summary>
+    public Texture2D? FogTexture => _texture;
+
     public bool FogEnabled
     {
         get => _enabled;

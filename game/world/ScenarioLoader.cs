@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
 using Godot;
@@ -51,6 +52,53 @@ public static class ScenarioLoader
         var repoRoot = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(path)!, "..", ".."));
         return new LoadedScenario(Path.GetFileNameWithoutExtension(path), path, doc.RootElement.Clone(), repoRoot);
     }
+
+    /// <summary>One authored map feature (content/maps `features`): a base, harbour, causeway,
+    /// seam or rig marker. Presentation only (roads, tree exclusion); the sim never reads these.</summary>
+    public sealed record MapFeature(string Type, string? Player, Vector2? At, Vector2? From, Vector2? To);
+
+    /// <summary>Features of the content/maps file whose terrain rows match the scenario's
+    /// `map.terrain` (scenarios embed the rows, not the map id). Empty when no map file matches.</summary>
+    public static List<MapFeature> FindMapFeatures(JsonElement scenarioMap)
+    {
+        var result = new List<MapFeature>();
+        if (!scenarioMap.TryGetProperty("terrain", out var terrain) || terrain.ValueKind != JsonValueKind.Array) return result;
+        var rows = new List<string>();
+        foreach (var r in terrain.EnumerateArray()) rows.Add(r.GetString() ?? "");
+        var dir = Path.Combine(RepoRoot(), "content", "maps");
+        if (!Directory.Exists(dir)) return result;
+        foreach (var file in Directory.GetFiles(dir, "*.json"))
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(File.ReadAllText(file));
+                var root = doc.RootElement;
+                if (!root.TryGetProperty("rows", out var mapRows) || mapRows.GetArrayLength() != rows.Count) continue;
+                var i = 0;
+                var same = true;
+                foreach (var r in mapRows.EnumerateArray())
+                    if (r.GetString() != rows[i++]) { same = false; break; }
+                if (!same || !root.TryGetProperty("features", out var features)) continue;
+                foreach (var f in features.EnumerateArray())
+                {
+                    var type = f.TryGetProperty("type", out var t) ? t.GetString() ?? "" : "";
+                    var player = f.TryGetProperty("player", out var p) ? p.GetString() : null;
+                    result.Add(new MapFeature(type, player, Point(f, "at"), Point(f, "from"), Point(f, "to")));
+                }
+                return result;
+            }
+            catch (JsonException)
+            {
+                // not a typed map file; skip
+            }
+        }
+        return result;
+    }
+
+    private static Vector2? Point(JsonElement f, string name) =>
+        f.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Array && v.GetArrayLength() >= 2
+            ? new Vector2((float)v[0].GetDouble(), (float)v[1].GetDouble())
+            : null;
 
     /// <summary>Typed map data from content/maps/<mapId>.json: width, height, rows of '.~#='.</summary>
     public sealed record MapData(int Width, int Height, string[] Rows);
