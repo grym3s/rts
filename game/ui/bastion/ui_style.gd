@@ -347,6 +347,19 @@ static func art(file: String) -> Texture2D:
 	return null
 
 
+## The design is laid out at 1920x1080. Scale the window's canvas to that size so the
+## screens keep their proportions on 1440p, 4K and ultrawide monitors (wider screens
+## get extra room at the sides instead of stretched rows). Set per window rather than
+## in project.godot, so the live C# HUD is unaffected.
+const DESIGN_SIZE := Vector2i(1920, 1080)
+
+static func apply_design_scale(node: Node) -> void:
+	var w := node.get_window()
+	w.content_scale_size = DESIGN_SIZE
+	w.content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
+	w.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
+
+
 static func goto(from: Node, scene_path: String) -> void:
 	from.get_tree().change_scene_to_file(scene_path)
 

@@ -47,6 +47,7 @@ var _toast: PanelContainer
 
 
 func _ready() -> void:
+	UIStyle.apply_design_scale(self)
 	theme = UIStyle.get_ui_theme()
 	_load_preset()
 	_build_background()

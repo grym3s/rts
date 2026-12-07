@@ -28,6 +28,7 @@ var _resume_button: Button
 
 
 func _ready() -> void:
+	UIStyle.apply_design_scale(self)
 	var world := TextureRect.new()
 	world.texture = WORLD_PLACEHOLDER
 	world.expand_mode = TextureRect.EXPAND_IGNORE_SIZE

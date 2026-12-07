@@ -13,6 +13,7 @@ var _toast: Label
 
 
 func _ready() -> void:
+	UIStyle.apply_design_scale(self)
 	theme = UIStyle.get_ui_theme()
 	_build_background()
 	_build_left_column()
