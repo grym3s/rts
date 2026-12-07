@@ -21,14 +21,16 @@
     "gameCopy": "game/assets/wraith/wraith.glb"
   },
   "rig": {
-    "bones": 4,
+    "bones": 1,
     "names": [
-      "hull",
-      "rotor",
-      "turret",
-      "barrel"
+      "hull"
     ],
-    "convention": "Blender Z-up, origin at ground level (renderer lifts air units by AirAltitude), authored facing -Y then flipped to +Y; glTF export +Y up maps Blender +Y to glTF -Z: Godot forward = -Z, base y=0. The renderer finds Rotor/Turret/Barrel by name for spin, aim and recoil."
+    "partNodes": [
+      "Rotor",
+      "Turret",
+      "Barrel"
+    ],
+    "convention": "Blender Z-up, origin at ground level (renderer lifts air units by AirAltitude), authored facing -Y then flipped to +Y; glTF export +Y up maps Blender +Y to glTF -Z: Godot forward = -Z, base y=0. Rotor/Turret/Barrel are plain Node3D part nodes with their geometry parented under them; the renderer finds them by name for spin, aim and recoil."
   },
   "animations": [
     {
@@ -60,7 +62,7 @@
       "rotor_blade",
       "team_accent"
     ],
-    "skinning": "single skinned mesh, whole-part vertex groups"
+    "skinning": "skinned hull mesh; rotor/turret/barrel meshes parented under plain part nodes"
   },
   "review": {
     "blenderOpened": true,
@@ -70,6 +72,7 @@
       "validate_glb.py PASS on art/work/wraith/wraith.glb (rts-1wt, 2026-12-08).",
       "Godot headless import pass (make asset-install).",
       "Rotor blades verified radial (3 tips at 0/120/240 deg, hub-pivoted) by GLB vertex probe.",
+      "Sol review fix (4b0d27b): Turret/Barrel/Rotor re-authored as plain Node3D part nodes with geometry parented under them; rotor blades moved onto the hub/mast axis (were 0.5 m off). FindPart + Godot headless probe PASS (2026-12-08).",
       "Visual review at RTS camera scale pending."
     ]
   }

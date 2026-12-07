@@ -21,13 +21,15 @@
     "gameCopy": "game/assets/glaive/glaive.glb"
   },
   "rig": {
-    "bones": 3,
+    "bones": 1,
     "names": [
-      "hull",
-      "turret",
-      "barrel"
+      "hull"
     ],
-    "convention": "Blender Z-up, origin at ground level, authored facing -Y then flipped to +Y; glTF export +Y up maps Blender +Y to glTF -Z: Godot forward = -Z, base y=0. The renderer finds Turret/Barrel by name for aim and recoil."
+    "partNodes": [
+      "Turret",
+      "Barrel"
+    ],
+    "convention": "Blender Z-up, origin at ground level, authored facing -Y then flipped to +Y; glTF export +Y up maps Blender +Y to glTF -Z: Godot forward = -Z, base y=0. Turret/Barrel are plain Node3D part nodes with their geometry parented under them; the renderer finds them by name for aim and recoil."
   },
   "animations": [
     {

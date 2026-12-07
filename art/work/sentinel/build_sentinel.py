@@ -15,8 +15,11 @@ Coordinate contract:
   - Blender Z-up, origin at the waterline (z=0 at hull waterline). Parts are
     authored facing -Y, then the rest pose is flipped 180 deg about Z to face +Y.
   - glTF export +Y up maps Blender +Y to glTF -Z: Godot forward = -Z, waterline y=0.
-  - Single skinned mesh 'Sentinel'; one vertex group per bone, whole-part weights.
-  - Bones: hull (root), bridge, turret, barrel — recoil on fire.
+  - Skinned mesh 'Sentinel' holds hull + bridge geometry (hull/bridge bones).
+    Turret and Barrel are plain part nodes (empties; Barrel nested under Turret)
+    with their geometry parented under them: ModelRegistry.FindPart finds Node3D
+    children by name, and the renderer drives Turret aim / Barrel recoil at
+    runtime (Sol review of 4b0d27b).
   - team_accent material slot is neutral PBR; the runtime tints it per faction.
   - Scale: ~10m destroyer (rest-mesh bounds), heavier than the gunboat.
   - Actions: idle / move / fire (looping clips at 24 fps).
@@ -67,13 +70,15 @@ mat_glow = pbr("coalition_glow", (0.05, 0.08, 0.07), metallic=0.1, rough=0.15,
                emit=(0.35, 1.0, 0.75), emit_strength=2.5)
 mat_accent = pbr("team_accent", (0.70, 0.70, 0.72), metallic=0.15, rough=0.5)
 
-# name, head, tail, parent, roll_deg
+# name, head, tail, parent, roll_deg — hull/bridge only; turret/barrel are part nodes.
 BONES = [
     ("hull", (0, 0, 0.35), (0, -1.30, 0.35), None, 0),
     ("bridge", (0, 1.90, 1.40), (0, 1.90, 3.20), "hull", 0),
-    ("turret", (0, -2.60, 1.05), (0, -2.60, 2.05), "hull", 0),
-    ("barrel", (0, -3.05, 1.55), (0, -5.10, 1.55), "turret", 0),
 ]
+
+# Part-node pivots (old turret/barrel bone heads, authored -Y then flipped).
+TURRET_PIVOT = (0, -2.60, 1.05)
+BARREL_PIVOT = (0, -3.05, 1.55)
 
 
 # Convention: +Y forward in Blender (glTF export maps +Y to glTF -Z = Godot
@@ -195,16 +200,34 @@ for bone_name, material, primitive, args, centre, tag in PARTS:
     vg.add(list(range(len(o.data.vertices))), 1.0, 'REPLACE')
     created.append((bone_name, o))
 
-# join + bind
-bpy.ops.object.select_all(action='DESELECT')
-for _, o in created:
-    o.select_set(True)
-bpy.context.view_layer.objects.active = created[0][1]
-bpy.ops.object.join()
-mesh_obj = bpy.context.active_object
-mesh_obj.name = "Sentinel"
-mesh_obj.data.name = "Sentinel"
+# join + bind — hull/bridge geometry stays skinned; turret/barrel geometry is
+# parented under plain part nodes named 'Turret'/'Barrel' so ModelRegistry.FindPart
+# finds Node3D children and the renderer's runtime aim and recoil move the geometry.
+def _join(bones, mesh_name):
+    objs = [o for bn, o in created if bn in bones]
+    assert objs, mesh_name
+    bpy.ops.object.select_all(action='DESELECT')
+    for o in objs:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = objs[0]
+    bpy.ops.object.join()
+    m = bpy.context.active_object
+    m.name = m.data.name = mesh_name
+    return m
 
+
+def _empty(name, loc, parent):
+    e = bpy.data.objects.new(name, None)
+    e.empty_display_size = 0.25
+    link(e)
+    e.location = loc
+    e.parent = parent
+    bpy.context.view_layer.update()  # refresh matrix_world before inverse
+    e.matrix_parent_inverse = parent.matrix_world.inverted()
+    return e
+
+
+mesh_obj = _join({"hull", "bridge"}, "Sentinel")
 bpy.ops.object.select_all(action='DESELECT')
 mesh_obj.select_set(True)
 rig.select_set(True)
@@ -214,6 +237,15 @@ bpy.ops.object.parent_set(type='ARMATURE_NAME')  # keep our exact per-part group
 weighted = sum(1 for v in mesh_obj.data.vertices if v.groups)
 print(f"SKIN groups={len(mesh_obj.vertex_groups)} weighted={weighted} meshverts={len(mesh_obj.data.vertices)}")
 assert weighted == len(mesh_obj.data.vertices), "skinning lost vertices on bind"
+
+turret_node = _empty("Turret", _fy(TURRET_PIVOT), rig)
+barrel_node = _empty("Barrel", _fy(BARREL_PIVOT), turret_node)
+turret_mesh = _join({"turret"}, "SentinelTurret")
+barrel_mesh = _join({"barrel"}, "SentinelBarrel")
+bpy.context.view_layer.update()
+for pm, node in ((turret_mesh, turret_node), (barrel_mesh, barrel_node)):
+    pm.parent = node
+    pm.matrix_parent_inverse = node.matrix_world.inverted()
 
 
 # actions
@@ -242,30 +274,26 @@ def bake(name, duration_frames, pose_fn):
 
 
 def pose_idle(p, t):
-    # sea state: slow roll + heave, bridge and turret settle, radar sweep
+    # sea state: slow roll + heave, bridge settle (turret aim is runtime-driven)
     cyc = t * 2 * math.pi
     s = math.sin(cyc)
     p["hull"].location = (0, 0, 0.02 * s)
     p["hull"].rotation_euler = (R(0.8 * math.sin(cyc + 0.6)), R(1.6 * s), R(0.5 * math.sin(cyc + 1.3)))
     p["bridge"].rotation_euler = (R(-0.5 * math.sin(cyc + 0.9)), R(-0.8 * s), 0)
-    p["turret"].rotation_euler = (0, 0, R(5 * math.sin(t * math.pi)))
 
 
 def pose_move(p, t):
-    # underway: bow dive, roll with the wake, faster turret micro-corrections
+    # underway: bow dive, roll with the wake
     cyc = t * 2 * math.pi * 2
     s = math.sin(cyc)
     p["hull"].location = (0, 0, 0.03 * abs(math.sin(cyc)) - 0.012)
     p["hull"].rotation_euler = (R(1.6 + 0.9 * math.sin(cyc + 1.0)), R(2.2 * s), R(0.8 * math.sin(cyc + 0.5)))
     p["bridge"].rotation_euler = (R(-0.8 * math.sin(cyc + 1.2)), R(-1.2 * s), 0)
-    p["turret"].rotation_euler = (0, 0, R(-2.5 * s))
 
 
 def pose_fire(p, t):
-    # broadside: twin barrels recoil back along -Y (their authored forward)
+    # chassis kick on shot; barrel recoil is runtime-driven by the renderer
     kick = t / 0.08 if t < 0.08 else max(0.0, 1.0 - (t - 0.08) / 0.5)
-    p["barrel"].location = (0, -0.16 * kick, 0)
-    p["turret"].rotation_euler = (R(2.0 * kick), 0, 0)
     p["hull"].rotation_euler = (R(1.2 * kick), 0, 0)
     p["hull"].location = (0, -0.025 * kick, 0)
 
@@ -283,8 +311,8 @@ rig.animation_data.action = actions["idle"]
 bpy.ops.wm.save_as_mainfile(filepath=os.path.join(HERE, "sentinel.blend"))
 
 bpy.ops.object.select_all(action='DESELECT')
-mesh_obj.select_set(True)
-rig.select_set(True)
+for o in (rig, mesh_obj, turret_node, barrel_node, turret_mesh, barrel_mesh):
+    o.select_set(True)
 bpy.context.view_layer.objects.active = rig
 bpy.ops.export_scene.gltf(
     filepath=os.path.join(HERE, "sentinel.glb"),

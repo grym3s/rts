@@ -14,9 +14,11 @@ Coordinate contract:
   - Blender Z-up, origin at ground level (z=0 at skid underside). Parts are
     authored facing -Y, then the rest pose is flipped 180 deg about Z to face +Y.
   - glTF export +Y up maps Blender +Y to glTF -Z: Godot forward = -Z, ground at y=0.
-  - Single skinned mesh 'Glaive'; one vertex group per bone, whole-part weights.
-  - Bones: hull (root), turret, barrel — recoil on fire. The renderer finds
-    Turret/Barrel by name (case-insensitive) for aim and recoil.
+  - Skinned mesh 'Glaive' holds the hull geometry (hull bone only). Turret and
+    Barrel are plain part nodes (empties named 'Turret'/'Barrel', Barrel nested
+    under Turret) with their geometry parented under them: ModelRegistry.FindPart
+    finds Node3D children by name (case-insensitive), and the renderer's runtime
+    turret aim and barrel recoil move the geometry (Sol review of 4b0d27b).
   - team_accent material slot is neutral PBR; the runtime tints it per faction.
   - Scale: ~3.2m long overall incl. barrel, ~2.4m wide, ~1.5m high.
   - Actions: idle / move / fire (looping clips at 24 fps).
@@ -64,12 +66,14 @@ mat_glow = pbr("phase_glow", (0.10, 0.05, 0.20), metallic=0.0, rough=0.15,
 mat_gun = pbr("ascendant_gun", (0.10, 0.09, 0.13), metallic=0.5, rough=0.4)
 mat_accent = pbr("team_accent", (0.55, 0.55, 0.55), metallic=0.3, rough=0.5)
 
-# name, head, tail, parent, roll_deg
+# name, head, tail, parent, roll_deg — hull only; turret/barrel are part nodes.
 BONES = [
     ("hull", (0, 0, 0.32), (0, -1.15, 0.32), None, 0),
-    ("turret", (0, -0.35, 1.00), (0, -0.35, 1.40), "hull", 0),
-    ("barrel", (0, -0.80, 1.18), (0, -2.05, 1.18), "turret", 0),
 ]
+
+# Part-node pivots (old turret/barrel bone heads, authored -Y then flipped).
+TURRET_PIVOT = (0, -0.35, 1.00)
+BARREL_PIVOT = (0, -0.80, 1.18)
 
 
 # Convention: +Y forward in Blender (glTF export maps +Y to glTF -Z = Godot
@@ -175,16 +179,35 @@ for bone_name, material, primitive, args, centre, tag in PARTS:
     vg.add(list(range(len(o.data.vertices))), 1.0, 'REPLACE')
     created.append((bone_name, o))
 
-# join + bind
-bpy.ops.object.select_all(action='DESELECT')
-for _, o in created:
-    o.select_set(True)
-bpy.context.view_layer.objects.active = created[0][1]
-bpy.ops.object.join()
-mesh_obj = bpy.context.active_object
-mesh_obj.name = "Glaive"
-mesh_obj.data.name = "Glaive"
+# join + bind — hull geometry stays skinned to the hull bone; turret/barrel
+# geometry is parented under plain part nodes named 'Turret'/'Barrel' so
+# ModelRegistry.FindPart finds Node3D children and the renderer's runtime aim
+# and recoil move the geometry.
+def _join(bones, mesh_name):
+    objs = [o for bn, o in created if bn in bones]
+    assert objs, mesh_name
+    bpy.ops.object.select_all(action='DESELECT')
+    for o in objs:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = objs[0]
+    bpy.ops.object.join()
+    m = bpy.context.active_object
+    m.name = m.data.name = mesh_name
+    return m
 
+
+def _empty(name, loc, parent):
+    e = bpy.data.objects.new(name, None)
+    e.empty_display_size = 0.25
+    link(e)
+    e.location = loc
+    e.parent = parent
+    bpy.context.view_layer.update()  # refresh matrix_world before inverse
+    e.matrix_parent_inverse = parent.matrix_world.inverted()
+    return e
+
+
+mesh_obj = _join({"hull"}, "Glaive")
 bpy.ops.object.select_all(action='DESELECT')
 mesh_obj.select_set(True)
 rig.select_set(True)
@@ -194,6 +217,15 @@ bpy.ops.object.parent_set(type='ARMATURE_NAME')  # keep our exact per-part group
 weighted = sum(1 for v in mesh_obj.data.vertices if v.groups)
 print(f"SKIN groups={len(mesh_obj.vertex_groups)} weighted={weighted} meshverts={len(mesh_obj.data.vertices)}")
 assert weighted == len(mesh_obj.data.vertices), "skinning lost vertices on bind"
+
+turret_node = _empty("Turret", _fy(TURRET_PIVOT), rig)
+barrel_node = _empty("Barrel", _fy(BARREL_PIVOT), turret_node)
+turret_mesh = _join({"turret"}, "GlaiveTurret")
+barrel_mesh = _join({"barrel"}, "GlaiveBarrel")
+bpy.context.view_layer.update()
+for pm, node in ((turret_mesh, turret_node), (barrel_mesh, barrel_node)):
+    pm.parent = node
+    pm.matrix_parent_inverse = node.matrix_world.inverted()
 
 
 # actions
@@ -222,11 +254,10 @@ def bake(name, duration_frames, pose_fn):
 
 
 def pose_idle(p, t):
-    # phase hover: slow bob + turret scan
+    # phase hover: slow bob (turret aim is runtime-driven by the renderer)
     s = math.sin(t * 2 * math.pi)
     p["hull"].location = (0, 0, 0.02 * s)
     p["hull"].rotation_euler = (R(0.7 * math.sin(t * math.pi)), 0, R(1.2 * s))
-    p["turret"].rotation_euler = (R(1.5 * math.sin(t * math.pi + 0.8)), 0, R(9 * math.sin(t * math.pi)))
 
 
 def pose_move(p, t):
@@ -235,13 +266,11 @@ def pose_move(p, t):
     s = math.sin(cyc)
     p["hull"].location = (0, 0, 0.035 * abs(math.sin(cyc)) - 0.015)
     p["hull"].rotation_euler = (R(2.5 * math.sin(cyc + 1.0)), R(2.8 * s), 0)
-    p["turret"].rotation_euler = (R(-1.2 * math.sin(cyc + 1.0)), R(-2.0 * s), R(-4 * s))
 
 
 def pose_fire(p, t):
+    # chassis kick on shot; barrel recoil itself is runtime-driven by the renderer
     kick = t / 0.10 if t < 0.10 else max(0.0, 1.0 - (t - 0.10) / 0.45)
-    p["barrel"].location = (0, -0.14 * kick, 0)
-    p["turret"].rotation_euler = (R(2.5 * kick), 0, 0)
     p["hull"].location = (0, -0.02 * kick, 0)
     p["hull"].rotation_euler = (R(1.4 * kick), 0, 0)
 
@@ -259,8 +288,8 @@ rig.animation_data.action = actions["idle"]
 bpy.ops.wm.save_as_mainfile(filepath=os.path.join(HERE, "glaive.blend"))
 
 bpy.ops.object.select_all(action='DESELECT')
-mesh_obj.select_set(True)
-rig.select_set(True)
+for o in (rig, mesh_obj, turret_node, barrel_node, turret_mesh, barrel_mesh):
+    o.select_set(True)
 bpy.context.view_layer.objects.active = rig
 bpy.ops.export_scene.gltf(
     filepath=os.path.join(HERE, "glaive.glb"),

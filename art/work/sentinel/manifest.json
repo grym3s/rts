@@ -21,14 +21,16 @@
     "gameCopy": "game/assets/sentinel/sentinel.glb"
   },
   "rig": {
-    "bones": 4,
+    "bones": 2,
     "names": [
       "hull",
-      "bridge",
-      "turret",
-      "barrel"
+      "bridge"
     ],
-    "convention": "Blender Z-up, origin at the waterline, authored facing -Y then flipped to +Y; glTF export +Y up maps Blender +Y to glTF -Z: Godot forward = -Z, waterline y=0. The renderer finds Turret/Barrel by name for aim and recoil."
+    "partNodes": [
+      "Turret",
+      "Barrel"
+    ],
+    "convention": "Blender Z-up, origin at the waterline, authored facing -Y then flipped to +Y; glTF export +Y up maps Blender +Y to glTF -Z: Godot forward = -Z, waterline y=0. Turret/Barrel are plain Node3D part nodes with their geometry parented under them; the renderer finds them by name for aim and recoil."
   },
   "animations": [
     {

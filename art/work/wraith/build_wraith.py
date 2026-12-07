@@ -17,8 +17,11 @@ Coordinate contract:
     lifts air units by AirAltitude). Parts are authored facing -Y, then the
     rest pose is flipped 180 deg about Z to face +Y.
   - glTF export +Y up maps Blender +Y to glTF -Z: Godot forward = -Z, y=0 base.
-  - Single skinned mesh 'Wraith'; one vertex group per bone, whole-part weights.
-  - Bones: hull (root), rotor (vertical spin axis), turret, barrel.
+  - Skinned mesh 'Wraith' holds the hull geometry (hull bone only). Rotor,
+    Turret and Barrel are plain part nodes (empties; Barrel nested under
+    Turret) with their geometry parented under them: ModelRegistry.FindPart
+    finds Node3D children by name, and the renderer spins the Rotor node and
+    drives Turret aim / Barrel recoil at runtime (Sol review of 4b0d27b).
   - team_accent material slot is neutral PBR; the runtime tints it per faction.
   - Scale: ~5.4m fuselage + rotor span, ~2.4m high — a light gunship.
   - Actions: idle / move / fire (looping clips at 24 fps).
@@ -71,13 +74,16 @@ mat_accent = pbr("team_accent", (0.55, 0.55, 0.55), metallic=0.3, rough=0.5)
 
 ROTOR_Z = 2.35  # hub height of the main rotor
 
-# name, head, tail, parent, roll_deg
+# name, head, tail, parent, roll_deg — hull only; rotor/turret/barrel are part nodes.
 BONES = [
     ("hull", (0, 0, 1.20), (0, -1.20, 1.20), None, 0),
-    ("rotor", (0, 0.25, ROTOR_Z), (0, 0.25, ROTOR_Z + 0.5), "hull", 0),
-    ("turret", (0, -1.35, 0.45), (0, -1.35, 0.85), "hull", 0),
-    ("barrel", (0, -1.70, 0.65), (0, -2.90, 0.65), "turret", 0),
 ]
+
+# Part-node pivots: rotor hub is world (after the +Y flip); turret/barrel are
+# authored -Y and flipped with _fy at creation.
+ROTOR_PIVOT = (0, -0.25, ROTOR_Z)
+TURRET_PIVOT = (0, -1.35, 0.45)
+BARREL_PIVOT = (0, -1.70, 0.65)
 
 
 # Convention: +Y forward in Blender (glTF export maps +Y to glTF -Z = Godot
@@ -153,7 +159,7 @@ def _fargs(pr, a):
 PARTS = [(b, m, pr, _fargs(pr, a), _fy(ctr), tg) for b, m, pr, a, ctr, tg in PARTS]
 
 # rotor blades appended procedurally (bastion pattern): horizontal blades
-# pivoting at the hub, 120 deg apart, weighted to the rotor bone.
+# pivoting at the hub, 120 deg apart, parented to the Rotor part node.
 for i in range(3):
     PARTS.append(("rotor", mat_rotor, "blade", (0.0, math.radians(120 * i)), None, None))
 
@@ -167,7 +173,7 @@ def _mk_blade(ang):
         v.co.x += 1.15  # pivot at the hub end, blade along +x
     o.rotation_euler = (0, 0, ang)
     bpy.ops.object.transform_apply(rotation=True)
-    o.location = (0, 0.25, ROTOR_Z)
+    o.location = ROTOR_PIVOT  # hub centre, aligned with mast + hub cylinder
     return o
 
 
@@ -207,16 +213,35 @@ for bone_name, material, primitive, args, centre, tag in PARTS:
     vg.add(list(range(len(o.data.vertices))), 1.0, 'REPLACE')
     created.append((bone_name, o))
 
-# join + bind
-bpy.ops.object.select_all(action='DESELECT')
-for _, o in created:
-    o.select_set(True)
-bpy.context.view_layer.objects.active = created[0][1]
-bpy.ops.object.join()
-mesh_obj = bpy.context.active_object
-mesh_obj.name = "Wraith"
-mesh_obj.data.name = "Wraith"
+# join + bind — hull geometry stays skinned to the hull bone; rotor/turret/barrel
+# geometry is parented under plain part nodes named 'Rotor'/'Turret'/'Barrel' so
+# ModelRegistry.FindPart finds Node3D children and the renderer's runtime spin,
+# aim and recoil move the geometry.
+def _join(bones, mesh_name):
+    objs = [o for bn, o in created if bn in bones]
+    assert objs, mesh_name
+    bpy.ops.object.select_all(action='DESELECT')
+    for o in objs:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = objs[0]
+    bpy.ops.object.join()
+    m = bpy.context.active_object
+    m.name = m.data.name = mesh_name
+    return m
 
+
+def _empty(name, loc, parent):
+    e = bpy.data.objects.new(name, None)
+    e.empty_display_size = 0.25
+    link(e)
+    e.location = loc
+    e.parent = parent
+    bpy.context.view_layer.update()  # refresh matrix_world before inverse
+    e.matrix_parent_inverse = parent.matrix_world.inverted()
+    return e
+
+
+mesh_obj = _join({"hull"}, "Wraith")
 bpy.ops.object.select_all(action='DESELECT')
 mesh_obj.select_set(True)
 rig.select_set(True)
@@ -226,6 +251,17 @@ bpy.ops.object.parent_set(type='ARMATURE_NAME')  # keep our exact per-part group
 weighted = sum(1 for v in mesh_obj.data.vertices if v.groups)
 print(f"SKIN groups={len(mesh_obj.vertex_groups)} weighted={weighted} meshverts={len(mesh_obj.data.vertices)}")
 assert weighted == len(mesh_obj.data.vertices), "skinning lost vertices on bind"
+
+rotor_node = _empty("Rotor", ROTOR_PIVOT, rig)
+turret_node = _empty("Turret", _fy(TURRET_PIVOT), rig)
+barrel_node = _empty("Barrel", _fy(BARREL_PIVOT), turret_node)
+rotor_mesh = _join({"rotor"}, "WraithRotor")
+turret_mesh = _join({"turret"}, "WraithTurret")
+barrel_mesh = _join({"barrel"}, "WraithBarrel")
+bpy.context.view_layer.update()
+for pm, node in ((rotor_mesh, rotor_node), (turret_mesh, turret_node), (barrel_mesh, barrel_node)):
+    pm.parent = node
+    pm.matrix_parent_inverse = node.matrix_world.inverted()
 
 
 # actions
@@ -254,31 +290,23 @@ def bake(name, duration_frames, pose_fn):
 
 
 def pose_idle(p, t):
-    # hover hold: slow bob + rotor spin (3-blade symmetry: 240 deg loops seamlessly)
+    # hover hold: slow bob (rotor spin is runtime-driven by the renderer)
     cyc = t * 2 * math.pi
     p["hull"].location = (0, 0, 0.05 * math.sin(cyc + 0.4))
     p["hull"].rotation_euler = (R(1.0 * math.sin(cyc)), 0, R(1.4 * math.sin(cyc + 1.1)))
-    spin = R(240 * t)
-    p["rotor"].rotation_euler = (0, spin, 0)
 
 
 def pose_move(p, t):
-    # dash: nose-down pitch, faster rotor, blade-disc vibration
+    # dash: nose-down pitch, blade-disc vibration
     cyc = t * 2 * math.pi * 2
     p["hull"].rotation_euler = (R(6.0 + 0.6 * math.sin(cyc)), 0, R(0.7 * math.sin(cyc)))
     p["hull"].location = (0, 0, 0.04 * math.sin(cyc))
-    spin = R(360 * t)
-    p["rotor"].rotation_euler = (0, spin, 0)
 
 
 def pose_fire(p, t):
-    # cannon kick: barrel recoils back along -Y (its authored forward), turret lifts
+    # chassis kick on shot; turret aim and barrel recoil are runtime-driven
     kick = t / 0.10 if t < 0.10 else max(0.0, 1.0 - (t - 0.10) / 0.45)
-    p["barrel"].location = (0, -0.13 * kick, 0)
-    p["turret"].rotation_euler = (R(3.0 * kick), 0, 0)
     p["hull"].rotation_euler = (R(-1.5 * kick), 0, 0)
-    spin = R(240 * t)
-    p["rotor"].rotation_euler = (0, spin, 0)
 
 
 actions = {
@@ -294,8 +322,9 @@ rig.animation_data.action = actions["idle"]
 bpy.ops.wm.save_as_mainfile(filepath=os.path.join(HERE, "wraith.blend"))
 
 bpy.ops.object.select_all(action='DESELECT')
-mesh_obj.select_set(True)
-rig.select_set(True)
+for o in (rig, mesh_obj, rotor_node, turret_node, barrel_node,
+          rotor_mesh, turret_mesh, barrel_mesh):
+    o.select_set(True)
 bpy.context.view_layer.objects.active = rig
 bpy.ops.export_scene.gltf(
     filepath=os.path.join(HERE, "wraith.glb"),
