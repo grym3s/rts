@@ -1,0 +1,73 @@
+{
+  "schemaVersion": 1,
+  "id": "ifv",
+  "displayName": "IFV",
+  "faction": "coalition",
+  "role": "apc (8x8 wheeled infantry fighting vehicle)",
+  "status": "animated-prototype",
+  "provenance": {
+    "sourceReferences": [],
+    "generatedBy": "Procedural Blender 5.0.1 authoring via blender --background (build_ifv.py).",
+    "notes": "Original design. Coalition cues: angular upper-hull stealth plates, 2 emissive sensor pods, twin missile rail with 2 missiles, 8 exposed road wheels (4 per side). Fully procedural; no image-to-3D generation. Neutral 'team_accent' material slot reserved for runtime faction tinting."
+  },
+  "sourceFiles": {
+    "blender": "art/work/ifv/ifv.blend",
+    "intermediates": [
+      "art/work/ifv/build_ifv.py"
+    ]
+  },
+  "exports": {
+    "gltfBinary": "art/export/ifv/ifv.glb",
+    "gameCopy": "game/assets/ifv/ifv.glb"
+  },
+  "rig": {
+    "bones": 3,
+    "names": [
+      "hull",
+      "turret",
+      "barrel"
+    ],
+    "convention": "Blender Z-up, origin at ground, authored facing -Y then flipped to +Y; glTF export +Y up: Godot sees forward -Z, ground y=0. Turret bone is vertical for runtime yaw aim; barrel (missile rail) recoils on fire."
+  },
+  "scale": "IFV ~2.8m long overall incl. rail, ~2.1m wide, ~1.7m high (rest-mesh bounds; docs/readability.md light-vehicle band).",
+  "animations": [
+    {
+      "name": "idle",
+      "fps": 24,
+      "loop": true
+    },
+    {
+      "name": "move",
+      "fps": 24,
+      "loop": true
+    },
+    {
+      "name": "fire",
+      "fps": 24,
+      "loop": true
+    }
+  ],
+  "mesh": {
+    "name": "Ifv",
+    "vertices": 536,
+    "materials": [
+      "coalition_hull",
+      "coalition_plate",
+      "coalition_dark",
+      "coalition_glow",
+      "coalition_gun",
+      "team_accent"
+    ],
+    "skinning": "single skinned mesh, whole-part vertex groups"
+  },
+  "review": {
+    "blenderOpened": true,
+    "godotImported": true,
+    "cameraScaleReviewed": false,
+    "notes": [
+      "validate_glb.py PASS on art/work/ifv/ifv.glb and installed game/assets/ifv/ifv.glb (rts-61w).",
+      "Godot headless import pass (godot --headless --import via make asset-install).",
+      "Visual review at RTS camera scale pending."
+    ]
+  }
+}
