@@ -187,17 +187,32 @@ public partial class RenderSelfTest : Node3D
         Check(shadowed.Length == 0, $"no fallback key is shadowed by a shorter earlier key (offender: {shadowed})");
         Check(!fbKeys.Contains("air"), "no bare 'air' fallback key (field-repair must not match an air archetype)");
 
-        // rts-61w: real GLB part discovery. ifv / rocket-barrage export rigid
+        // rts-61w: real GLB part discovery. ifv / rocket-barrage / flak-track export rigid
         // Turret/Barrel mesh nodes (object origins at the bone pivots) so
         // FindPart drives runtime yaw aim + recoil; vanguard-jet has neither.
-        foreach (var partId in new[] { "ifv", "rocket-barrage" })
+        foreach (var partId in new[] { "ifv", "rocket-barrage", "flak-track" })
         {
             var partScene = ModelRegistry.SceneFor(partId);
             Check(partScene != null, $"{partId}.glb resolves");
             if (partScene == null) continue;
             var partModel = partScene.Instantiate<Node3D>();
-            Check(ModelRegistry.FindPart(partModel, "Turret") is Node3D, $"{partId} exposes a discoverable Turret Node3D");
-            Check(ModelRegistry.FindPart(partModel, "Barrel") is Node3D, $"{partId} exposes a discoverable Barrel Node3D");
+            AddChild(partModel);
+            var turretNode = ModelRegistry.FindPart(partModel, "Turret");
+            var barrelNode = ModelRegistry.FindPart(partModel, "Barrel");
+            Check(turretNode is MeshInstance3D, $"{partId} exposes a discoverable Turret MeshInstance3D");
+            Check(barrelNode is MeshInstance3D, $"{partId} exposes a discoverable Barrel MeshInstance3D");
+            // rts-nbl: Barrel must sit under Turret so recoil follows aim and
+            // yawing the turret carries the barrel geometry with it.
+            var barrelUnderTurret = false;
+            for (Node? n = barrelNode; n != null && n != partModel; n = n.GetParent())
+                if (ReferenceEquals(n, turretNode)) barrelUnderTurret = true;
+            Check(barrelUnderTurret, $"{partId} Barrel node is parented under Turret");
+            if (turretNode != null && barrelNode != null)
+            {
+                var barrelBefore = barrelNode.GlobalPosition;
+                turretNode.Position += new Vector3(1, 2, 3);
+                Check(barrelNode.GlobalPosition != barrelBefore, $"{partId} moving Turret moves Barrel geometry");
+            }
             partModel.Free();
         }
         var jetScene = ModelRegistry.SceneFor("vanguard-jet");
@@ -206,6 +221,18 @@ public partial class RenderSelfTest : Node3D
             var jetModel = jetScene.Instantiate<Node3D>();
             Check(ModelRegistry.FindPart(jetModel, "Turret") == null, "vanguard-jet has no Turret node (by design)");
             jetModel.Free();
+        }
+        // rts-nbl: vanguard (carrier: weapon is its air wing) and shock-trooper
+        // (infantry: handheld gun) must not expose turret parts.
+        foreach (var bareId in new[] { "vanguard", "shock-trooper" })
+        {
+            var bareScene = ModelRegistry.SceneFor(bareId);
+            Check(bareScene != null, $"{bareId}.glb resolves");
+            if (bareScene == null) continue;
+            var bareModel = bareScene.Instantiate<Node3D>();
+            Check(ModelRegistry.FindPart(bareModel, "Turret") == null, $"{bareId} has no Turret node (by design)");
+            Check(ModelRegistry.FindPart(bareModel, "Barrel") == null, $"{bareId} has no Barrel node (by design)");
+            bareModel.Free();
         }
 
         // GRY-925: faction tinting on neutral assets — the rifleman GLB authors named coalition_* slots.

@@ -1,0 +1,74 @@
+{
+  "schemaVersion": 1,
+  "id": "flak-track",
+  "displayName": "Flak Track",
+  "faction": "hegemony",
+  "role": "anti-air (tracked twin-barrel flak vehicle)",
+  "status": "animated-prototype",
+  "provenance": {
+    "sourceReferences": [],
+    "generatedBy": "Procedural Blender 5.0.1 authoring via blender --background (build_flak-track.py).",
+    "notes": "Original design. Hegemony cues: 2 barrels + 2 exhaust stacks (tier 2), open-topped flak turret with chest shield and ammo drum. Fully procedural; no image-to-3D generation. Neutral 'team_accent' material slot reserved for runtime faction tinting."
+  },
+  "sourceFiles": {
+    "blender": "art/work/flak-track/flak-track.blend",
+    "intermediates": [
+      "art/work/flak-track/build_flak-track.py"
+    ]
+  },
+  "exports": {
+    "gltfBinary": "art/export/flak-track/flak-track.glb",
+    "gameCopy": "game/assets/flak-track/flak-track.glb"
+  },
+  "rig": {
+    "bones": 3,
+    "names": [
+      "hull",
+      "turret",
+      "barrel"
+    ],
+    "convention": "Blender Z-up, origin at ground, authored facing -Y then flipped to +Y; glTF export +Y up: Godot sees forward -Z, ground y=0.",
+    "nodes": "Skinned hull mesh 'FlakTrack' (hull bone) + rigid mesh nodes 'Turret' (child of Armature, origin at turret pivot) and 'Barrel' (child of Turret, origin at barrel pivot). ModelRegistry.FindPart discovers Turret/Barrel; UnitRenderer drives turret yaw aim and barrel recoil. Baked clips deform the hull mesh only."
+  },
+  "scale": "Flak track ~2.6m long overall incl. elevated barrels, ~2.1m wide, ~2.0m high to the muzzles (rest-mesh bounds; docs/readability.md light-vehicle band).",
+  "animations": [
+    {
+      "name": "idle",
+      "fps": 24,
+      "loop": true
+    },
+    {
+      "name": "move",
+      "fps": 24,
+      "loop": true
+    },
+    {
+      "name": "fire",
+      "fps": 24,
+      "loop": false
+    }
+  ],
+  "mesh": {
+    "name": "FlakTrack",
+    "vertices": 600,
+    "materials": [
+      "hegemony_hull",
+      "hegemony_plate",
+      "hegemony_dark",
+      "hegemony_exhaust",
+      "team_accent"
+    ],
+    "skinning": "skinned hull mesh, whole-part vertex groups; rigid Turret (324 verts) and Barrel (264 verts) mesh nodes"
+  },
+  "review": {
+    "blenderOpened": true,
+    "godotImported": true,
+    "cameraScaleReviewed": false,
+    "notes": [
+      "validate_glb.py PASS on art/work, art/export and installed game/assets copies (rts-nbl).",
+      "Godot headless import pass (godot --headless --import via make asset-install).",
+      "rts-nbl: ModelRegistry.FindPart finds 'Turret'/'Barrel' as MeshInstance3D (RenderSelfTest); Barrel parented under Turret; renderer drives yaw aim and recoil.",
+      "Visual review at RTS camera scale pending."
+    ]
+  }
+}

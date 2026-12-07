@@ -1,0 +1,78 @@
+{
+  "schemaVersion": 1,
+  "id": "vanguard",
+  "displayName": "Vanguard-class",
+  "faction": "coalition",
+  "role": "carrier (strike carrier ship, launches vanguard-jets)",
+  "status": "animated-prototype",
+  "provenance": {
+    "sourceReferences": [],
+    "generatedBy": "Procedural Blender 5.0.1 authoring via blender --background (build_vanguard.py).",
+    "notes": "Original design. Coalition cues: angular hull plates, 3 sensor dishes (tier 3 cue), angular starboard island, aft funnel, centreline catapult with shuttle. Fully procedural; no image-to-3D generation. Neutral 'team_accent' material slot reserved for runtime faction tinting."
+  },
+  "sourceFiles": {
+    "blender": "art/work/vanguard/vanguard.blend",
+    "intermediates": [
+      "art/work/vanguard/build_vanguard.py"
+    ]
+  },
+  "exports": {
+    "gltfBinary": "art/export/vanguard/vanguard.glb",
+    "gameCopy": "game/assets/vanguard/vanguard.glb"
+  },
+  "rig": {
+    "bones": 4,
+    "names": [
+      "root",
+      "hull",
+      "island",
+      "catapult"
+    ],
+    "convention": "Blender Z-up, origin at waterline, authored facing -Y then flipped to +Y; glTF export +Y up: Godot sees forward -Z, waterline y=0.",
+    "nodes": "Single skinned mesh 'Vanguard'. No Turret/Barrel nodes: the carrier's weapon is its air wing, so ModelRegistry.FindPart returns null and the renderer skips turret aim (same as vanguard-jet)."
+  },
+  "scale": "Carrier ~22m long, ~7.6m wide, ~5.9m high to the mast (rest-mesh bounds; ships scale above the ground-vehicle bands, per the gunboat; docs/readability.md).",
+  "animations": [
+    {
+      "name": "idle",
+      "fps": 24,
+      "loop": true
+    },
+    {
+      "name": "move",
+      "fps": 24,
+      "loop": true
+    },
+    {
+      "name": "fire",
+      "fps": 24,
+      "loop": false
+    }
+  ],
+  "mesh": {
+    "name": "Vanguard",
+    "vertices": 912,
+    "materials": [
+      "coalition_hull",
+      "deck_steel",
+      "hull_underwater",
+      "equipment_dark",
+      "bridge_glass",
+      "catapult_blast",
+      "shuttle_steel",
+      "team_accent"
+    ],
+    "skinning": "single skinned mesh, whole-part vertex groups"
+  },
+  "review": {
+    "blenderOpened": true,
+    "godotImported": true,
+    "cameraScaleReviewed": false,
+    "notes": [
+      "validate_glb.py PASS on art/work, art/export and installed game/assets copies (rts-nbl).",
+      "Godot headless import pass (godot --headless --import via make asset-install).",
+      "rts-nbl: RenderSelfTest confirms ModelRegistry.FindPart finds no Turret/Barrel node (by design).",
+      "Visual review at RTS camera scale pending."
+    ]
+  }
+}
