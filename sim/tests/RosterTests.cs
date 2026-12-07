@@ -67,12 +67,14 @@ public class RosterTests
         Assert.Equal(Fix64.FromInt(60), UnitsCat.Get("rifleman").Hp);
     }
 
-    /// <summary>Roster coverage for the Phase tax: every content entry flagged Phase-capable
-    /// (unit `verbs.phases`, turret `verbs.phasesBetweenShots`) declares a phaseHpTax or
-    /// phaseDpsTax in (0, 100], and no non-Phase entry declares one — the tax pays for the
-    /// mechanic, so a free Phase or a tax without Phase is a data error. `TaxPct` defaults an
-    /// absent tax to 0 silently; this test is the guard (owned-verbs.md: "write the budget per
-    /// unit before writing the unit").</summary>
+    /// <summary>Roster coverage for the Phase tax. Presence and value range are checked
+    /// separately: a non-Phase entry forbids ANY phaseHpTax / phaseDpsTax (even 0 or negative);
+    /// a Phase unit (unit `verbs.phases`) declares at least one tax and every present tax is in
+    /// (0, 100]; a Phase building (turret `verbs.phasesBetweenShots`) declares phaseHpTax in
+    /// (0, 100] and forbids phaseDpsTax, because BuildingCatalog applies only phaseHpTax. The
+    /// tax pays for the mechanic, so a free Phase or a tax without Phase is a data error.
+    /// `TaxPct` defaults an absent tax to 0 silently; this test is the guard (owned-verbs.md:
+    /// "write the budget per unit before writing the unit").</summary>
     [Fact]
     public void PhaseCapableEntries_declarePhaseStatTax()
     {
@@ -86,13 +88,35 @@ public class RosterTests
                     ? v : default;
                 bool Flag(string n) => verbs.ValueKind == JsonValueKind.Object
                     && verbs.TryGetProperty(n, out var f) && f.ValueKind == JsonValueKind.True;
-                bool Tax(string n) => verbs.ValueKind == JsonValueKind.Object
-                    && verbs.TryGetProperty(n, out var t) && t.ValueKind == JsonValueKind.Number
+                bool Present(string n) => verbs.ValueKind == JsonValueKind.Object
+                    && verbs.TryGetProperty(n, out _);
+                bool ValidTax(string n) => verbs.TryGetProperty(n, out var t) && t.ValueKind == JsonValueKind.Number
                     && t.GetInt32() > 0 && t.GetInt32() <= 100;
-                var capable = Flag("phases") || Flag("phasesBetweenShots");
-                var taxed = Tax("phaseHpTax") || Tax("phaseDpsTax");
-                Assert.True(capable == taxed,
-                    $"{Path.GetFileName(file)}: Phase-capable={capable} but declares tax={taxed}");
+                var name = Path.GetFileName(file);
+                var phaseUnit = sub == "units" && Flag("phases");
+                var phaseBuilding = sub == "buildings" && Flag("phasesBetweenShots");
+                if (!phaseUnit && !phaseBuilding)
+                {
+                    Assert.False(Present("phaseHpTax"), $"{name}: non-Phase entry declares phaseHpTax");
+                    Assert.False(Present("phaseDpsTax"), $"{name}: non-Phase entry declares phaseDpsTax");
+                }
+                else if (phaseUnit)
+                {
+                    Assert.True(Present("phaseHpTax") || Present("phaseDpsTax"),
+                        $"{name}: Phase unit declares no phaseHpTax or phaseDpsTax");
+                    if (Present("phaseHpTax"))
+                        Assert.True(ValidTax("phaseHpTax"), $"{name}: phaseHpTax must be in (0, 100]");
+                    if (Present("phaseDpsTax"))
+                        Assert.True(ValidTax("phaseDpsTax"), $"{name}: phaseDpsTax must be in (0, 100]");
+                }
+                else
+                {
+                    Assert.True(Present("phaseHpTax"),
+                        $"{name}: Phase building must declare phaseHpTax (BuildingCatalog applies only phaseHpTax)");
+                    Assert.True(ValidTax("phaseHpTax"), $"{name}: phaseHpTax must be in (0, 100]");
+                    Assert.False(Present("phaseDpsTax"),
+                        $"{name}: Phase building declares phaseDpsTax, which BuildingCatalog never applies");
+                }
             }
         }
     }
