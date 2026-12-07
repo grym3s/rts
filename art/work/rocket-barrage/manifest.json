@@ -27,7 +27,8 @@
       "turret",
       "barrel"
     ],
-    "convention": "Blender Z-up, origin at ground, authored facing -Y then flipped to +Y; glTF export +Y up: Godot sees forward -Z, ground y=0. Turret bone is vertical for runtime yaw aim; barrel (6-tube pack) elevates and recoils on fire."
+    "convention": "Blender Z-up, origin at ground, authored facing -Y then flipped to +Y; glTF export +Y up: Godot sees forward -Z, ground y=0.",
+    "nodes": "Skinned hull mesh 'RocketBarrage' (hull bone) + rigid mesh nodes 'Turret' (child of Armature, origin at turret pivot) and 'Barrel' (child of Turret, origin at barrel pivot, 10 deg rest elevation). ModelRegistry.FindPart discovers Turret/Barrel; UnitRenderer drives turret yaw aim and barrel recoil along the bore. Baked clips deform the hull mesh only."
   },
   "scale": "~3.3m long overall incl. tube pack, ~2.4m wide, ~1.9m high (rest-mesh bounds; docs/readability.md heavy band).",
   "animations": [
@@ -44,7 +45,7 @@
     {
       "name": "fire",
       "fps": 24,
-      "loop": true
+      "loop": false
     }
   ],
   "mesh": {
@@ -68,6 +69,7 @@
     "notes": [
       "validate_glb.py PASS on art/work/rocket-barrage/rocket-barrage.glb and installed game/assets/rocket-barrage/rocket-barrage.glb (rts-61w).",
       "Godot headless import pass (godot --headless --import via make asset-install).",
+      "rts-61w follow-up: ModelRegistry.FindPart finds 'Turret'/'Barrel' as MeshInstance3D (headless probe + RenderSelfTest); renderer drives yaw aim and bore recoil; Barrel keeps a 10 deg rest elevation.",
       "Visual review at RTS camera scale pending."
     ]
   }

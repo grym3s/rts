@@ -114,6 +114,12 @@ public partial class RenderSelfTest : Node3D
         else
         {
             Check(animator.GetAnimationList().Contains("fire"), "rifleman.glb fire clip available");
+            // rts-61w: the glTF import gives every clip LOOP_NONE; the renderer must
+            // make idle/move wrap (LOOP_LINEAR) and keep fire one-shot (LOOP_NONE)
+            // so UpdateAnimation can resume locomotion after the shot clip.
+            Check(animator.GetAnimation("idle").LoopMode == Animation.LoopModeEnum.Linear, "idle clip loops (LOOP_LINEAR) after renderer configuration");
+            Check(animator.GetAnimation("move").LoopMode == Animation.LoopModeEnum.Linear, "move clip loops (LOOP_LINEAR) after renderer configuration");
+            Check(animator.GetAnimation("fire").LoopMode == Animation.LoopModeEnum.None, "fire clip stays one-shot (LOOP_NONE)");
             if (!animator.HasAnimationLibrary(""))
                 animator.AddAnimationLibrary("", new AnimationLibrary());
             var lib = animator.GetAnimationLibrary("");
@@ -180,6 +186,27 @@ public partial class RenderSelfTest : Node3D
                 { shadowed = fbKeys[i]; break; }
         Check(shadowed.Length == 0, $"no fallback key is shadowed by a shorter earlier key (offender: {shadowed})");
         Check(!fbKeys.Contains("air"), "no bare 'air' fallback key (field-repair must not match an air archetype)");
+
+        // rts-61w: real GLB part discovery. ifv / rocket-barrage export rigid
+        // Turret/Barrel mesh nodes (object origins at the bone pivots) so
+        // FindPart drives runtime yaw aim + recoil; vanguard-jet has neither.
+        foreach (var partId in new[] { "ifv", "rocket-barrage" })
+        {
+            var partScene = ModelRegistry.SceneFor(partId);
+            Check(partScene != null, $"{partId}.glb resolves");
+            if (partScene == null) continue;
+            var partModel = partScene.Instantiate<Node3D>();
+            Check(ModelRegistry.FindPart(partModel, "Turret") is Node3D, $"{partId} exposes a discoverable Turret Node3D");
+            Check(ModelRegistry.FindPart(partModel, "Barrel") is Node3D, $"{partId} exposes a discoverable Barrel Node3D");
+            partModel.Free();
+        }
+        var jetScene = ModelRegistry.SceneFor("vanguard-jet");
+        if (jetScene != null)
+        {
+            var jetModel = jetScene.Instantiate<Node3D>();
+            Check(ModelRegistry.FindPart(jetModel, "Turret") == null, "vanguard-jet has no Turret node (by design)");
+            jetModel.Free();
+        }
 
         // GRY-925: faction tinting on neutral assets — the rifleman GLB authors named coalition_* slots.
         var tintModel = ModelRegistry.SceneFor("rifleman")!.Instantiate<Node3D>();

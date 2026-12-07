@@ -27,7 +27,8 @@
       "turret",
       "barrel"
     ],
-    "convention": "Blender Z-up, origin at ground, authored facing -Y then flipped to +Y; glTF export +Y up: Godot sees forward -Z, ground y=0. Turret bone is vertical for runtime yaw aim; barrel (missile rail) recoils on fire."
+    "convention": "Blender Z-up, origin at ground, authored facing -Y then flipped to +Y; glTF export +Y up: Godot sees forward -Z, ground y=0.",
+    "nodes": "Skinned hull mesh 'Ifv' (hull bone) + rigid mesh nodes 'Turret' (child of Armature, origin at turret pivot) and 'Barrel' (child of Turret, origin at barrel pivot). ModelRegistry.FindPart discovers Turret/Barrel; UnitRenderer drives turret yaw aim and barrel recoil. Baked clips deform the hull mesh only."
   },
   "scale": "IFV ~2.8m long overall incl. rail, ~2.1m wide, ~1.7m high (rest-mesh bounds; docs/readability.md light-vehicle band).",
   "animations": [
@@ -44,7 +45,7 @@
     {
       "name": "fire",
       "fps": 24,
-      "loop": true
+      "loop": false
     }
   ],
   "mesh": {
@@ -67,6 +68,7 @@
     "notes": [
       "validate_glb.py PASS on art/work/ifv/ifv.glb and installed game/assets/ifv/ifv.glb (rts-61w).",
       "Godot headless import pass (godot --headless --import via make asset-install).",
+      "rts-61w follow-up: ModelRegistry.FindPart finds 'Turret'/'Barrel' as MeshInstance3D (headless probe + RenderSelfTest); renderer drives yaw aim and bore recoil.",
       "Visual review at RTS camera scale pending."
     ]
   }

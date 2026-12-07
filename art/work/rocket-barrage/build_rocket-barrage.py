@@ -15,22 +15,29 @@ Coordinate contract:
   - Blender Z-up, origin at ground level (z=0 at tracks/footprint). Parts are
     authored facing -Y, then the rest pose is flipped 180 deg about Z to face +Y.
   - glTF export +Y up maps Blender +Y to glTF -Z: Godot forward = -Z, ground at y=0.
-  - Single skinned mesh 'RocketBarrage'; one vertex group per bone, whole-part weights.
-  - Bones: hull (root), turret (vertical, runtime yaw aim), barrel (6-tube pack —
-    elevates and recoils on fire).
+  - Export structure: skinned hull mesh 'RocketBarrage' (hull bone) plus rigid
+    mesh nodes 'Turret' (child of Armature, origin at the turret pivot) and
+    'Barrel' (child of Turret, origin at the barrel pivot, 10 deg rest
+    elevation). The renderer discovers Turret/Barrel via ModelRegistry.FindPart
+    and drives turret yaw aim + barrel recoil itself; the baked clips deform
+    the hull mesh only.
+  - Bones: hull (root), turret (vertical), barrel — kept for clip compatibility
+    and skin joints.
   - team_accent material slot is neutral PBR; the runtime tints it per faction
-    (front plate + turret stripe, per docs/readability.md).
+    (front plate + pack stripe, per docs/readability.md).
   - Scale: ~3.3m long overall incl. tube pack, ~2.4m wide, ~1.9m high
     (docs/readability.md heavy band).
   - Luminance: body colours stay in the >=0.42 body floor band; accents in the
     >=0.65 accent band (docs/readability.md).
-  - Actions: idle / move / fire (looping clips at 24 fps).
+  - Actions: idle / move / fire at 24 fps. idle/move loop (renderer sets
+    LOOP_LINEAR); fire is one-shot (LOOP_NONE) so the renderer can resume
+    locomotion after the salvo.
 """
 
 import bpy
 import math
 import os
-from mathutils import Vector
+from mathutils import Matrix, Vector
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -178,15 +185,36 @@ for bone_name, material, primitive, args, centre, tag in PARTS:
     vg.add(list(range(len(o.data.vertices))), 1.0, 'REPLACE')
     created.append((bone_name, o))
 
-# join + bind
-bpy.ops.object.select_all(action='DESELECT')
-for _, o in created:
-    o.select_set(True)
-bpy.context.view_layer.objects.active = created[0][1]
-bpy.ops.object.join()
-mesh_obj = bpy.context.active_object
-mesh_obj.name = "RocketBarrage"
-mesh_obj.data.name = "RocketBarrage"
+# Split by bone group: the hull stays a skinned mesh; Turret and Barrel become
+# rigid mesh nodes whose object origins sit at the bone pivots, so the runtime
+# (ModelRegistry.FindPart -> UnitRenderer) can yaw the turret and slide the
+# barrel along its bore. Barrel is parented under Turret so recoil follows aim,
+# and carries a small rest elevation so the pack reads as artillery at rest.
+PIVOTS = {name: Vector(head) for name, head, _t, _p, _r in BONES}
+BARREL_REST_ELEV_DEG = 10.0
+
+
+def _join_group(entries, name):
+    bpy.ops.object.select_all(action='DESELECT')
+    for _, o in entries:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = entries[0][1]
+    bpy.ops.object.join()
+    obj = bpy.context.active_object
+    obj.name = name
+    obj.data.name = name
+    return obj
+
+
+def _rigid_at_pivot(obj, pivot, parent=None, local_pos=None):
+    """Move the object origin to `pivot` (geometry keeps its world placement)
+    and parent it so the node transform is pivot-relative."""
+    obj.data.transform(Matrix.Translation(-pivot))
+    obj.parent = parent if parent is not None else rig
+    obj.location = local_pos if local_pos is not None else pivot
+
+
+mesh_obj = _join_group([(b, o) for b, o in created if b == "hull"], "RocketBarrage")
 
 bpy.ops.object.select_all(action='DESELECT')
 mesh_obj.select_set(True)
@@ -197,6 +225,14 @@ bpy.ops.object.parent_set(type='ARMATURE_NAME')  # keep our exact per-part group
 weighted = sum(1 for v in mesh_obj.data.vertices if v.groups)
 print(f"SKIN groups={len(mesh_obj.vertex_groups)} weighted={weighted} meshverts={len(mesh_obj.data.vertices)}")
 assert weighted == len(mesh_obj.data.vertices), "skinning lost vertices on bind"
+
+turret_obj = _join_group([(b, o) for b, o in created if b == "turret"], "Turret")
+_rigid_at_pivot(turret_obj, PIVOTS["turret"])
+
+barrel_obj = _join_group([(b, o) for b, o in created if b == "barrel"], "Barrel")
+_rigid_at_pivot(barrel_obj, PIVOTS["barrel"], parent=turret_obj,
+                local_pos=PIVOTS["barrel"] - PIVOTS["turret"])
+barrel_obj.rotation_euler = (math.radians(BARREL_REST_ELEV_DEG), 0, 0)
 
 
 # actions
@@ -264,8 +300,8 @@ rig.animation_data.action = actions["idle"]
 bpy.ops.wm.save_as_mainfile(filepath=os.path.join(HERE, "rocket-barrage.blend"))
 
 bpy.ops.object.select_all(action='DESELECT')
-mesh_obj.select_set(True)
-rig.select_set(True)
+for o in (mesh_obj, turret_obj, barrel_obj, rig):
+    o.select_set(True)
 bpy.context.view_layer.objects.active = rig
 bpy.ops.export_scene.gltf(
     filepath=os.path.join(HERE, "rocket-barrage.glb"),

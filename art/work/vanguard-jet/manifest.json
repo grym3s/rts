@@ -42,7 +42,7 @@
     {
       "name": "fire",
       "fps": 24,
-      "loop": true
+      "loop": false
     }
   ],
   "mesh": {
