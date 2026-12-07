@@ -67,6 +67,36 @@ public class RosterTests
         Assert.Equal(Fix64.FromInt(60), UnitsCat.Get("rifleman").Hp);
     }
 
+    /// <summary>Roster coverage for the Phase tax: every content entry flagged Phase-capable
+    /// (unit `verbs.phases`, turret `verbs.phasesBetweenShots`) declares a phaseHpTax or
+    /// phaseDpsTax in (0, 100], and no non-Phase entry declares one — the tax pays for the
+    /// mechanic, so a free Phase or a tax without Phase is a data error. `TaxPct` defaults an
+    /// absent tax to 0 silently; this test is the guard (owned-verbs.md: "write the budget per
+    /// unit before writing the unit").</summary>
+    [Fact]
+    public void PhaseCapableEntries_declarePhaseStatTax()
+    {
+        foreach (var sub in new[] { "units", "buildings" })
+        {
+            var dir = Path.Combine(RepoRoot(), "content", sub);
+            foreach (var file in Directory.GetFiles(dir, "*.json").OrderBy(f => f, StringComparer.Ordinal))
+            {
+                using var doc = JsonDocument.Parse(File.ReadAllText(file));
+                var verbs = doc.RootElement.TryGetProperty("verbs", out var v) && v.ValueKind == JsonValueKind.Object
+                    ? v : default;
+                bool Flag(string n) => verbs.ValueKind == JsonValueKind.Object
+                    && verbs.TryGetProperty(n, out var f) && f.ValueKind == JsonValueKind.True;
+                bool Tax(string n) => verbs.ValueKind == JsonValueKind.Object
+                    && verbs.TryGetProperty(n, out var t) && t.ValueKind == JsonValueKind.Number
+                    && t.GetInt32() > 0 && t.GetInt32() <= 100;
+                var capable = Flag("phases") || Flag("phasesBetweenShots");
+                var taxed = Tax("phaseHpTax") || Tax("phaseDpsTax");
+                Assert.True(capable == taxed,
+                    $"{Path.GetFileName(file)}: Phase-capable={capable} but declares tax={taxed}");
+            }
+        }
+    }
+
     /// <summary>Every unit's build path resolves: either a building (production) or a unit —
     /// the carrier pattern, where a craft's `builtFrom` names its carrier (bastion-gunship
     /// is launched by the bastion-carrier unit, not built by a building).</summary>
