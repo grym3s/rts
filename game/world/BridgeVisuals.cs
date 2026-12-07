@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Godot;
 using Rts.Sim.World;
 
@@ -14,10 +15,12 @@ public partial class BridgeVisuals : Node3D
     private readonly Dictionary<int, MeshInstance3D> _bars = new();
     private readonly Dictionary<int, StandardMaterial3D> _barMats = new();
     private readonly Dictionary<int, List<MeshInstance3D>> _hutMarkers = new();
-    // Landings and bar bounds depend only on the bridge's static cells + the map, so they are
-    // computed once per bridge id. (ponytail: per-frame Landings() was ~6.8 ms/frame at 10
-    // bridges; recompute only if the sim ever mutates bridge cells mid-match.)
+    // Landings() reads live terrain and walkability, so the cache is keyed on the map's
+    // StructureEpoch and each bridge's Broken state, not just the bridge id.
+    // (ponytail: per-frame Landings() was ~6.8 ms/frame at 10 bridges.)
     private readonly Dictionary<int, List<(int X, int Y)>> _landings = new();
+    private readonly Dictionary<int, bool> _brokenSeen = new();
+    private int _structureEpoch = -1;
     private readonly HashSet<int> _live = new();
     private readonly List<int> _stale = new();
 
@@ -25,6 +28,8 @@ public partial class BridgeVisuals : Node3D
     public void Update(BridgeStore? bridges, GameMap map)
     {
         if (bridges == null) return;
+        var epochChanged = map.StructureEpoch != _structureEpoch;
+        _structureEpoch = map.StructureEpoch;
         _live.Clear();
         foreach (var b in bridges.Bridges)
         {
@@ -52,28 +57,37 @@ public partial class BridgeVisuals : Node3D
             bar.Visible = !b.Broken && hpFraction < 0.999f;
             _barMats[b.Id].AlbedoColor = new Color(0.95f, 0.55f * Mathf.Max(hpFraction, 0.2f), 0.12f);
 
-            // Hut markers at each landing cell — created once, landings never change mid-match.
-            if (!_hutMarkers.TryGetValue(b.Id, out _))
+            // Hut markers at each landing cell. Landings() reads live terrain and walkability,
+            // so the cache goes stale when buildings are placed or removed or an adjacent
+            // causeway falls or repairs: recompute when StructureEpoch moves or this bridge's
+            // Broken state flips, and rebuild markers only when the landing cells actually differ.
+            var cached = _landings.TryGetValue(b.Id, out var old) ? old : null;
+            var stale = cached == null || epochChanged
+                || !_brokenSeen.TryGetValue(b.Id, out var wasBroken) || wasBroken != b.Broken;
+            _brokenSeen[b.Id] = b.Broken;
+            if (stale)
             {
-                if (!_landings.TryGetValue(b.Id, out var landings))
+                var fresh = b.Landings(map);
+                if (cached == null || !SameLanding(cached, fresh))
                 {
-                    landings = b.Landings(map);
-                    _landings[b.Id] = landings;
-                }
-                var markers = new List<MeshInstance3D>();
-                foreach (var (lx, ly) in landings)
-                {
-                    var marker = new MeshInstance3D
+                    if (cached != null && _hutMarkers.TryGetValue(b.Id, out var doomed))
+                        foreach (var m in doomed) m.QueueFree();
+                    var markers = new List<MeshInstance3D>();
+                    foreach (var (lx, ly) in fresh)
                     {
-                        Name = $"HutMarker{b.Id}_{lx}_{ly}",
-                        Mesh = new BoxMesh { Size = new Vector3(0.5f, 0.9f, 0.5f) },
-                        MaterialOverride = MakeHutMaterial(),
-                        Position = new Vector3(lx + 0.5f, 0.45f, ly + 0.5f),
-                    };
-                    AddChild(marker);
-                    markers.Add(marker);
+                        var marker = new MeshInstance3D
+                        {
+                            Name = $"HutMarker{b.Id}_{lx}_{ly}",
+                            Mesh = new BoxMesh { Size = new Vector3(0.5f, 0.9f, 0.5f) },
+                            MaterialOverride = MakeHutMaterial(),
+                            Position = new Vector3(lx + 0.5f, 0.45f, ly + 0.5f),
+                        };
+                        AddChild(marker);
+                        markers.Add(marker);
+                    }
+                    _hutMarkers[b.Id] = markers;
                 }
-                _hutMarkers[b.Id] = markers;
+                _landings[b.Id] = fresh;
             }
         }
         // remove stale bars and hut markers
@@ -86,6 +100,7 @@ public partial class BridgeVisuals : Node3D
             _bars.Remove(id);
             _barMats.Remove(id);
             _landings.Remove(id);
+            _brokenSeen.Remove(id);
         }
         _stale.Clear();
         foreach (var id in _hutMarkers.Keys)
@@ -96,6 +111,9 @@ public partial class BridgeVisuals : Node3D
             _hutMarkers.Remove(id);
         }
     }
+
+    private static bool SameLanding(List<(int X, int Y)> a, List<(int X, int Y)> b)
+        => a.Count == b.Count && a.SequenceEqual(b);
 
     private static (int MinX, int MaxX, int MinY, int MaxY) Bounds(Bridge b)
     {

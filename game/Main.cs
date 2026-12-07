@@ -265,9 +265,9 @@ public partial class Main : Node3D
         GD.Print($"FPS_TEST scenario={_scenarioId} units={_units.Units.Count} frames={_frameMs.Count} " +
             $"fps_avg={1000.0 / avg:F1} fps_min={1000.0 / sorted[^1]:F1} frame_ms_avg={avg:F2} " +
             $"frame_ms_p95={p95:F2} sim_ms_step={_simMs:F2} sim_step_ms={_stepMs:F2} snapshot_ms={_snapMs:F2} " +
-            $"post_ms={RenderProbe.PostMs:F2} (audio={RenderProbe.AudioMs:F2} diffs={RenderProbe.DiffsMs:F2} " +
-            $"prune={RenderProbe.PruneMs:F2} terrain={RenderProbe.TerrainMs:F2} veins={RenderProbe.VeinsMs:F2} " +
-            $"bridges={RenderProbe.WorldMs:F2}) renderer_ms={RenderProbe.RendererMs:F2} fx_ms={RenderProbe.FxMs:F2} tick={_sim.Tick}");
+            $"post_ms={RenderProbe.PostMs:F2} audio_ms={RenderProbe.AudioMs:F2} diffs_ms={RenderProbe.DiffsMs:F2} " +
+            $"prune_ms={RenderProbe.PruneMs:F2} terrain_ms={RenderProbe.TerrainMs:F2} veins_ms={RenderProbe.VeinsMs:F2} " +
+            $"bridges_ms={RenderProbe.WorldMs:F2} renderer_ms={RenderProbe.RendererMs:F2} fx_ms={RenderProbe.FxMs:F2} tick={_sim.Tick}");
         GetTree().Quit();
     }
 
