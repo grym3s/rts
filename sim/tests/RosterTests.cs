@@ -102,8 +102,20 @@ public class RosterTests
                 }
                 else if (phaseUnit)
                 {
-                    Assert.True(Present("phaseHpTax") || Present("phaseDpsTax"),
-                        $"{name}: Phase unit declares no phaseHpTax or phaseDpsTax");
+                    var hasWeapon = doc.RootElement.TryGetProperty("weapon", out var w)
+                        && w.ValueKind == JsonValueKind.Object;
+                    if (!hasWeapon)
+                    {
+                        Assert.True(Present("phaseHpTax"),
+                            $"{name}: unarmed Phase unit must declare phaseHpTax (UnitCatalog applies phaseDpsTax only with a weapon)");
+                        Assert.False(Present("phaseDpsTax"),
+                            $"{name}: unarmed Phase unit declares phaseDpsTax, which UnitCatalog never applies");
+                    }
+                    else
+                    {
+                        Assert.True(Present("phaseHpTax") || Present("phaseDpsTax"),
+                            $"{name}: Phase unit declares no phaseHpTax or phaseDpsTax");
+                    }
                     if (Present("phaseHpTax"))
                         Assert.True(ValidTax("phaseHpTax"), $"{name}: phaseHpTax must be in (0, 100]");
                     if (Present("phaseDpsTax"))
