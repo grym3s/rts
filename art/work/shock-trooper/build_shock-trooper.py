@@ -19,8 +19,9 @@ Coordinate contract (matches build_bulwark.py / build_lancer-mbt.py):
   - Single skinned mesh 'ShockTrooper'; one vertex group per bone, whole-part weights.
   - 'team_accent' material slot is neutral grey for runtime faction tinting
     (front chest plate + helmet crest, same anatomical location as conscript).
-  - Scale: ~1.8 m tall (docs/readability.md); body colours stay in the >=0.42
-    luminance band, accents >=0.65.
+  - Scale: rest-mesh bounds (Godot space, W x H x L) 0.90 x 1.95 x 0.90 m,
+    measured from the installed GLB (docs/readability.md); body colours stay
+    in the >=0.42 luminance band, accents >=0.65.
   - Actions: idle / move / fire (looping clips at 24 fps).
 """
 

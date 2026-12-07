@@ -30,7 +30,7 @@
     "convention": "Blender Z-up, origin at ground, authored facing -Y then flipped to +Y; glTF export +Y up: Godot sees forward -Z, ground y=0.",
     "nodes": "Skinned hull mesh 'FlakTrack' (hull bone) + rigid mesh nodes 'Turret' (child of Armature, origin at turret pivot) and 'Barrel' (child of Turret, origin at barrel pivot). ModelRegistry.FindPart discovers Turret/Barrel; UnitRenderer drives turret yaw aim and barrel recoil. Baked clips deform the hull mesh only."
   },
-  "scale": "Flak track ~2.6m long overall incl. elevated barrels, ~2.1m wide, ~2.0m high to the muzzles (rest-mesh bounds; docs/readability.md light-vehicle band).",
+  "scale": "Rest-mesh bounds (Godot space, W x H x L): 2.12 x 2.00 x 2.33 m, measured from the installed GLB (rts-nbl). Light-vehicle band, docs/readability.md.",
   "animations": [
     {
       "name": "idle",

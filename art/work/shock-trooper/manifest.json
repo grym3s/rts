@@ -43,7 +43,7 @@
     "convention": "Blender Z-up, origin at feet, authored facing -Y then flipped to +Y; glTF export +Y up: Godot sees forward -Z, feet y=0.",
     "nodes": "Single skinned mesh 'ShockTrooper'. No Turret/Barrel nodes: infantry carries a handheld gun, so ModelRegistry.FindPart returns null and the renderer skips turret aim (same as conscript/rifleman)."
   },
-  "scale": "~1.8m tall (docs/readability.md heavy-infantry band).",
+  "scale": "Rest-mesh bounds (Godot space, W x H x L): 0.90 x 1.95 x 0.90 m, measured from the installed GLB (rts-nbl). docs/readability.md heavy-infantry band.",
   "animations": [
     {
       "name": "idle",

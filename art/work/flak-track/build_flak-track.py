@@ -14,15 +14,18 @@ Coordinate contract (matches build_bulwark.py / build_lancer-mbt.py):
     at y=0 (verified by the bulwark muzzle landmark probe).
   - Export structure: skinned hull mesh 'FlakTrack' (hull bone) plus rigid
     mesh nodes 'Turret' (child of Armature, origin at the turret pivot) and
-    'Barrel' (child of Turret, origin at the barrel pivot). The renderer
-    discovers Turret/Barrel via ModelRegistry.FindPart and drives turret yaw
-    aim + barrel recoil itself; the baked clips deform the hull mesh only.
+    'Barrel' (child of Turret, origin at the barrel pivot, rotated so local
+    -Z points along the 42 deg bore). The renderer discovers Turret/Barrel
+    via ModelRegistry.FindPart and drives turret yaw aim + barrel recoil
+    itself (recoil slides the Barrel along Basis * Vector3.Back, which
+    points back-and-down along the bore); the baked clips deform the hull
+    mesh only.
   - Bones: hull (root), turret, barrel — the Barrel bone points forward-up at
     flak elevation; kept for clip compatibility and skin joints.
   - team_accent material slot is neutral PBR; the runtime tints it per faction
     (front plate + side stripe, same anatomical location as the roster).
-  - Scale: light vehicle ~2.6 m long overall incl. elevated barrels, ~2.1 m
-    wide, ~2.0 m high to the muzzles (rest-mesh bounds; docs/readability.md).
+  - Scale: rest-mesh bounds (Godot space, W x H x L) 2.12 x 2.00 x 2.33 m,
+    measured from the installed GLB (docs/readability.md light-vehicle band).
     Hegemony tier cue: 2 barrels + 2 exhaust stacks (tier 2).
   - Luminance: body colours stay in the >=0.42 body floor band; accents in the
     >=0.65 accent band (docs/readability.md).
@@ -217,6 +220,19 @@ _rigid_at_pivot(turret_obj, PIVOTS["turret"])
 barrel_obj = _join_group([(b, o) for b, o in created if b == "barrel"], "Barrel")
 _rigid_at_pivot(barrel_obj, PIVOTS["barrel"], parent=turret_obj,
                 local_pos=PIVOTS["barrel"] - PIVOTS["turret"])
+
+# Bore-aligned recoil (rts-nbl Sol fix): UnitRenderer slides the Barrel along
+# Basis * Vector3.Back, so the imported node rotation must put +Z back-and-down
+# along the 42 deg bore (BarrelBack.Y < 0, BarrelBack.Z > 0 in Godot space).
+# Godot's glTF import maps a Blender Rot_X(a) node to Rot_X(a - 180) (verified
+# against the rocket-barrage 10 deg node), so author Rot_X(42) here to import
+# as Rot_X(-138): BarrelBack = (0, -sin 42, +cos 42). The inverse rotation is
+# baked into the mesh data so the world placement is unchanged (geometry keeps
+# its authored 42 deg tilt).
+BORE_ELEV_DEG = 42.0
+_bore_rot = Matrix.Rotation(math.radians(BORE_ELEV_DEG), 4, 'X')
+barrel_obj.data.transform(_bore_rot.inverted())
+barrel_obj.rotation_euler = (math.radians(BORE_ELEV_DEG), 0, 0)
 
 
 # actions

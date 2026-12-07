@@ -31,7 +31,7 @@
     "convention": "Blender Z-up, origin at waterline, authored facing -Y then flipped to +Y; glTF export +Y up: Godot sees forward -Z, waterline y=0.",
     "nodes": "Single skinned mesh 'Vanguard'. No Turret/Barrel nodes: the carrier's weapon is its air wing, so ModelRegistry.FindPart returns null and the renderer skips turret aim (same as vanguard-jet)."
   },
-  "scale": "Carrier ~22m long, ~7.6m wide, ~5.9m high to the mast (rest-mesh bounds; ships scale above the ground-vehicle bands, per the gunboat; docs/readability.md).",
+  "scale": "Rest-mesh bounds (Godot space, W x H x L): 8.30 x 6.30 x 23.40 m, measured from the installed GLB (rts-nbl). Ships scale above the ground-vehicle bands, per the gunboat; docs/readability.md.",
   "animations": [
     {
       "name": "idle",

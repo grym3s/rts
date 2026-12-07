@@ -18,8 +18,9 @@ Coordinate contract (matches build_bulwark.py / build_gunboat.py):
     weapon is its air wing, so the renderer's turret aim does not apply.
   - team_accent material slot is neutral PBR; the runtime tints it per faction
     (bow plate + deck-edge stripe, same anatomical location as the roster).
-  - Scale: ~22 m long, ~7.6 m wide, ~5.9 m high to the mast (rest-mesh
-    bounds; ships scale above the ground-vehicle bands, per the gunboat).
+  - Scale: rest-mesh bounds (Godot space, W x H x L) 8.30 x 6.30 x 23.40 m,
+    measured from the installed GLB (ships scale above the ground-vehicle
+    bands, per the gunboat; docs/readability.md).
   - Luminance: body colours stay in the >=0.42 body floor band; accents in the
     >=0.65 accent band (docs/readability.md).
   - Actions: idle (sea sway) / move (planing trim) / fire (catapult shot) at 24 fps.
@@ -129,9 +130,10 @@ PARTS = [
     ("island", mat_dark, "cyl", (0.30, 0.12, 12, 90, 0, 0), (2.2, -0.4, 5.75), "dish"),
     ("island", mat_dark, "cyl", (0.24, 0.10, 12, 90, 0, 0), (2.9, 1.8, 4.9), "dish_side"),
     ("island", mat_dark, "cyl", (0.24, 0.10, 12, 90, 0, 0), (1.5, 1.8, 4.9), "dish_side"),
-    # centreline catapult: track + blast box + shuttle sled
-    ("catapult", mat_dark, "box", (0.7, 8.0, 0.06), (0, -5.5, 2.79), None),
-    ("catapult", mat_blast, "box", (0.7, 0.5, 0.14), (0, -1.3, 2.80), None),
+    # centreline catapult: fixed track + blast box on the hull, only the
+    # shuttle sled rides the animated catapult bone (rts-nbl Sol fix)
+    ("hull", mat_dark, "box", (0.7, 8.0, 0.06), (0, -5.5, 2.79), None),
+    ("hull", mat_blast, "box", (0.7, 0.5, 0.14), (0, -1.3, 2.80), None),
     ("catapult", mat_shuttle, "box", (0.6, 1.6, 0.16), (0, -2.2, 2.90), None),
     # team_accent slot (neutral, runtime-tinted): bow plate + deck-edge stripes
     ("hull", mat_accent, "box", (3.6, 0.08, 0.9), (0, -11.85, 1.9), None),

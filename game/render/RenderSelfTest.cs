@@ -212,6 +212,15 @@ public partial class RenderSelfTest : Node3D
                 var barrelBefore = barrelNode.GlobalPosition;
                 turretNode.Position += new Vector3(1, 2, 3);
                 Check(barrelNode.GlobalPosition != barrelBefore, $"{partId} moving Turret moves Barrel geometry");
+                // rts-nbl: flak-track's bore sits 42 deg up, so the recoil axis
+                // (Basis * Back, same vector UnitRenderer slides along) must
+                // point down-and-back along the bore, not horizontally.
+                if (partId == "flak-track")
+                {
+                    var back = barrelNode.Basis * Vector3.Back;
+                    Check(back.Y < 0f && back.Z > 0f,
+                        $"flak-track BarrelBack points down-and-back along the 42 deg bore (got {back})");
+                }
             }
             partModel.Free();
         }
