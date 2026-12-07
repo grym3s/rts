@@ -535,12 +535,14 @@ public partial class UnitRenderer : Node3D
         root.AddChild(model);
         var turret = ModelRegistry.FindPart(model, "Turret");
         var barrel = ModelRegistry.FindPart(model, "Barrel");
+        var animator = FindAnimationPlayer(model);
+        ConfigureClipLoopModes(animator);
 
         return new UnitView
         {
             Root = root,
             Model = model,
-            Animator = FindAnimationPlayer(model),
+            Animator = animator,
             Turret = turret,
             Barrel = barrel,
             Rotor = ModelRegistry.FindPart(model, "Rotor"),
@@ -577,6 +579,18 @@ public partial class UnitRenderer : Node3D
 
     private static bool HasClip(AnimationPlayer player, string name) =>
         player.GetAnimationList().Contains(name);
+
+    /// <summary>Godot's glTF import gives every clip LOOP_NONE (rts-61w headless probe):
+    /// make idle/move wrap and keep fire one-shot, so UpdateAnimation can resume
+    /// locomotion after the shot clip finishes. Idempotent — pooled views share the
+    /// imported Animation resources.</summary>
+    private static void ConfigureClipLoopModes(AnimationPlayer? animator)
+    {
+        if (animator == null) return;
+        foreach (var clip in animator.GetAnimationList())
+            animator.GetAnimation(clip).LoopMode =
+                clip == "fire" ? Animation.LoopModeEnum.None : Animation.LoopModeEnum.Linear;
+    }
 
     private static AnimationPlayer? FindAnimationPlayer(Node node)
     {
