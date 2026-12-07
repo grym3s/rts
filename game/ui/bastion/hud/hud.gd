@@ -107,7 +107,7 @@ var accent_ink := Color("#07111C")
 
 var _root: Control
 var _credits_label: Label
-var _power_label: Label
+var _power_label: RichTextLabel
 var _power_bar: PowerBar
 var _clock_label: Label
 var _alert: PanelContainer
@@ -142,7 +142,7 @@ var _sel_health_pct: Label
 var _sel_health_fill: ColorRect
 var _sel_stats := {}
 var _sel_grid: GridContainer
-var _sel_rank: HBoxContainer
+var _sel_rank: VBoxContainer
 var _portrait_icon: TextureRect
 
 
