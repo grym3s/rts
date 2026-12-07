@@ -1,0 +1,72 @@
+{
+  "schemaVersion": 1,
+  "id": "glaive",
+  "displayName": "Ascendant Glaive",
+  "faction": "ascendant",
+  "role": "mbt",
+  "status": "animated-prototype",
+  "provenance": {
+    "sourceReferences": [],
+    "generatedBy": "Procedural Blender 5.0.1 authoring via blender --background (build_glaive.py).",
+    "notes": "Phase hover tank: twin hover skids, ventral phase-emitter strip, faceted low turret with AA sensor nodes, single energy lance with glow tip and emitter ring, twin rear thruster glow. Follows the lancer-mbt rig pattern (hull/turret/barrel). Fully procedural original geometry; no image-to-3D generation. Neutral 'team_accent' material slot reserved for runtime faction tinting."
+  },
+  "sourceFiles": {
+    "blender": "art/work/glaive/glaive.blend",
+    "intermediates": [
+      "art/work/glaive/build_glaive.py"
+    ]
+  },
+  "exports": {
+    "gltfBinary": "art/export/glaive/glaive.glb",
+    "gameCopy": "game/assets/glaive/glaive.glb"
+  },
+  "rig": {
+    "bones": 3,
+    "names": [
+      "hull",
+      "turret",
+      "barrel"
+    ],
+    "convention": "Blender Z-up, origin at ground level, authored facing -Y then flipped to +Y; glTF export +Y up maps Blender +Y to glTF -Z: Godot forward = -Z, base y=0. The renderer finds Turret/Barrel by name for aim and recoil."
+  },
+  "animations": [
+    {
+      "name": "idle",
+      "fps": 24,
+      "loop": true
+    },
+    {
+      "name": "move",
+      "fps": 24,
+      "loop": true
+    },
+    {
+      "name": "fire",
+      "fps": 24,
+      "loop": true
+    }
+  ],
+  "mesh": {
+    "name": "Glaive",
+    "vertices": 1368,
+    "materials": [
+      "ascendant_gun",
+      "ascendant_hull",
+      "ascendant_plate",
+      "equipment_dark",
+      "phase_glow",
+      "team_accent"
+    ],
+    "skinning": "single skinned mesh, whole-part vertex groups"
+  },
+  "review": {
+    "blenderOpened": true,
+    "godotImported": true,
+    "cameraScaleReviewed": false,
+    "notes": [
+      "validate_glb.py PASS on art/work/glaive/glaive.glb (rts-1wt, 2026-12-08).",
+      "Godot headless import pass (make asset-install).",
+      "Visual review at RTS camera scale pending."
+    ]
+  }
+}
