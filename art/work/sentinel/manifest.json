@@ -1,0 +1,77 @@
+{
+  "schemaVersion": 1,
+  "id": "sentinel",
+  "displayName": "Coalition Sentinel-class",
+  "faction": "coalition",
+  "role": "destroyer",
+  "status": "animated-prototype",
+  "provenance": {
+    "sourceReferences": [],
+    "generatedBy": "Procedural Blender 5.0.1 authoring via blender --background (build_sentinel.py).",
+    "notes": "Heavy naval destroyer: armoured hull with tapered bow and underwater taper, deck planking, waterline accent stripe, stern superstructure with bridge glass, mast and radar glow, funnel, forward twin-barrel gun turret (Turret/Barrel bones for aim and recoil), static aft turret for silhouette weight. Follows the gunboat rig pattern. Fully procedural original geometry; no image-to-3D generation. Neutral 'team_accent' material slot reserved for runtime faction tinting."
+  },
+  "sourceFiles": {
+    "blender": "art/work/sentinel/sentinel.blend",
+    "intermediates": [
+      "art/work/sentinel/build_sentinel.py"
+    ]
+  },
+  "exports": {
+    "gltfBinary": "art/export/sentinel/sentinel.glb",
+    "gameCopy": "game/assets/sentinel/sentinel.glb"
+  },
+  "rig": {
+    "bones": 2,
+    "names": [
+      "hull",
+      "bridge"
+    ],
+    "partNodes": [
+      "Turret",
+      "Barrel"
+    ],
+    "convention": "Blender Z-up, origin at the waterline, authored facing -Y then flipped to +Y; glTF export +Y up maps Blender +Y to glTF -Z: Godot forward = -Z, waterline y=0. Turret/Barrel are plain Node3D part nodes with their geometry parented under them; the renderer finds them by name for aim and recoil."
+  },
+  "animations": [
+    {
+      "name": "idle",
+      "fps": 24,
+      "loop": true
+    },
+    {
+      "name": "move",
+      "fps": 24,
+      "loop": true
+    },
+    {
+      "name": "fire",
+      "fps": 24,
+      "loop": true
+    }
+  ],
+  "mesh": {
+    "name": "Sentinel",
+    "vertices": 2400,
+    "materials": [
+      "bridge_glass",
+      "coalition_dark",
+      "coalition_glow",
+      "coalition_hull",
+      "coalition_plate",
+      "deck_steel",
+      "team_accent",
+      "turret_steel"
+    ],
+    "skinning": "single skinned mesh, whole-part vertex groups"
+  },
+  "review": {
+    "blenderOpened": true,
+    "godotImported": true,
+    "cameraScaleReviewed": false,
+    "notes": [
+      "validate_glb.py PASS on art/work/sentinel/sentinel.glb (rts-1wt, 2026-12-08).",
+      "Godot headless import pass (make asset-install).",
+      "Visual review at RTS camera scale pending."
+    ]
+  }
+}
