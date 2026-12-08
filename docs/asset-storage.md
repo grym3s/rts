@@ -15,7 +15,7 @@ Storage policy from 2026-12-08: models and other binaries live in Google Drive. 
 | Google Drive "RTS Assets" | 3D models (`.glb`, `.blend`), textures, audio, review renders, and other large binaries |
 | GitHub `grym3s/rts` | code, docs, content JSON, manifests, scripts, and this policy |
 
-GLB files already tracked in Git LFS predate this policy and stay in the repo until migrated. New binaries go to Drive only.
+Migration complete (2026-12-08): all 164 binaries previously tracked in Git LFS (53.4 MiB) were copied to Drive and removed from the repo. Drive paths mirror repo paths, e.g. `RTS Assets/art/export/<asset-id>/<file>.glb`. The Git LFS rules in `.gitattributes` remain for historical blobs; new binaries do not go into git.
 
 ## How agents access Drive
 
