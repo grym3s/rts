@@ -184,7 +184,8 @@ internal static class TerrainShaders
         }
         """;
 
-    /// <summary>Raised cliff rings: weathered rock with moss on top faces.</summary>
+    /// <summary>Cliff ridges (smooth heightfield): rock on the slopes with horizontal strata,
+    /// grass on the crests in the ground's palette, darker toward the foot.</summary>
     public const string Cliff = """
         shader_type spatial;
         varying vec3 wpos;
@@ -196,19 +197,28 @@ internal static class TerrainShaders
             wnrm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
         }
         void fragment() {
-            vec3 an = abs(wnrm);
-            vec2 p = an.y > 0.5 ? wpos.xz : (an.x > an.z ? wpos.zy * vec2(1.0, 2.5) : wpos.xy * vec2(1.0, 2.5));
-            float n1 = fbm(p * 2.2);
-            float n2 = fbm(p * 7.0);
-            vec3 rock = mix(vec3(0.30, 0.28, 0.25), vec3(0.50, 0.47, 0.41), n1);
-            rock *= 0.8 + 0.35 * n2;
-            float top = smoothstep(0.6, 0.9, wnrm.y);
-            rock = mix(rock, mix(vec3(0.27, 0.31, 0.17), vec3(0.40, 0.40, 0.27), n1), top * smoothstep(0.35, 0.65, fbm(wpos.xz * 0.6)));
-            rock *= mix(0.72, 1.0, top);
-            float fa = fog_alpha(wpos.xz);
-            ALBEDO = rock * (1.0 - fa);
+            vec2 c = wpos.xz;
+            vec3 n = normalize(wnrm);
+            float grain = fbm(c * 3.1);
+            float n1 = fbm(c * 1.7 + wpos.y * 3.0);
+            // rock: warm grey with strata that follow height, broken up along the face
+            float strata = fbm(vec2(dot(c, vec2(0.6, 0.8)) * 0.7, wpos.y * 9.0 + fbm(c * 0.8) * 2.0));
+            vec3 rock = mix(vec3(0.29, 0.27, 0.24), vec3(0.52, 0.48, 0.41), n1);
+            rock *= 0.78 + 0.4 * strata;
+            rock *= 0.85 + 0.25 * fbm(c * 7.0);
+            // crest: grass matching the ground shader's mottle, with rock showing through
+            float mottle = fbm(c * 0.9 + 21.0);
+            vec3 grass = mix(vec3(0.16, 0.23, 0.09), vec3(0.33, 0.39, 0.17), clamp(mottle * 1.3 - 0.15 + grain * 0.3, 0.0, 1.0));
+            grass *= 0.7 + 0.55 * grain;
+            float flat_top = smoothstep(0.86, 0.96, n.y + (fbm(c * 1.3) - 0.5) * 0.2) * smoothstep(0.3, 0.5, fbm(c * 0.7 + 5.0));
+            float high = smoothstep(0.35, 0.55, wpos.y);
+            vec3 col = mix(rock, grass, flat_top * high);
+            // ambient occlusion toward the foot of the slope
+            col *= mix(0.62, 1.0, smoothstep(-0.05, 0.4, wpos.y));
+            float fa = fog_alpha(c);
+            ALBEDO = col * (1.0 - fa);
             EMISSION = vec3(0.02, 0.028, 0.036) * fa;
-            ROUGHNESS = 0.97;
+            ROUGHNESS = 0.95;
         }
         """;
 

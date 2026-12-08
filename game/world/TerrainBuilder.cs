@@ -11,7 +11,7 @@ namespace Rts.Game.World;
 /// <item>Ground: one plane over (and past) the map with <see cref="TerrainShaders.Ground"/>; a
 /// per-cell data texture (shore distance, water depth, cliff proximity, building pads) drives
 /// grass, sand, water, foam, roads and pads per pixel.</item>
-/// <item>Cliffs: raised rock cells with side walls.</item>
+/// <item>Cliffs: one smooth heightfield ridge (blurred cell mask), rock flanks, grassy crests.</item>
 /// <item>Decks: one straight ribbon per standing bridge / causeway along its principal axis.</item>
 /// <item>Trees: <see cref="TreeScatter"/> MultiMesh clumps away from bases, roads and shores.</item>
 /// </list>
@@ -19,7 +19,9 @@ namespace Rts.Game.World;
 /// bridges falling or repaired); decks are rebuilt when a bridge's standing state changes.</summary>
 public partial class TerrainBuilder : Node3D
 {
-    private const float CliffHeight = 0.45f;
+    private const float CliffHeight = 0.7f;
+    private const int CliffSamples = 3;        // heightfield vertices per cell edge
+    private const float CliffBlurCells = 1.15f; // Gaussian sigma that rounds the cell staircase
     private const float DeckHeight = 0.07f;
     private const float DeckSkirt = -0.22f;
     private const int OceanMargin = 260;
@@ -139,7 +141,7 @@ public partial class TerrainBuilder : Node3D
         _fogOn = on;
         foreach (var m in _fogMaterials)
         {
-            m.SetShaderParameter("fog_map", fogTexture);
+            m.SetShaderParameter("fog_map", fogTexture is null ? default(Variant) : fogTexture);
             m.SetShaderParameter("fog_on", on);
         }
     }
@@ -265,59 +267,118 @@ public partial class TerrainBuilder : Node3D
 
     // ------------------------------------------------------------------ cliffs
 
+    /// <summary>Cliff rings as one smooth heightfield: the cliff mask is supersampled
+    /// <see cref="CliffSamples"/>× per cell, Gaussian-blurred, and the height is a smoothstep of
+    /// the blurred value, so outlines are rounded and the flanks slope instead of stepping per
+    /// cell. The 0.5 contour stays on the cell boundary sim passability uses (corners round off).
+    /// Built once; cliffs never change.</summary>
     private static ArrayMesh BuildCliffMesh(GameMap map)
     {
-        var st = new SurfaceTool();
-        st.Begin(Mesh.PrimitiveType.Triangles);
-        var any = false;
+        const int S = CliffSamples;
+        const int Pad = 3;
+        int minX = int.MaxValue, minY = int.MaxValue, maxX = int.MinValue, maxY = int.MinValue;
         for (var y = 0; y < map.Height; y++)
             for (var x = 0; x < map.Width; x++)
             {
                 if (map.TerrainAt(x, y) != Terrain.Cliff) continue;
-                any = true;
-                float x0 = x, x1 = x + 1, z0 = y, z1 = y + 1;
-                Quad(st, Vector3.Up,
-                    new Vector3(x0, CliffHeight, z0), new Vector3(x1, CliffHeight, z0),
-                    new Vector3(x1, CliffHeight, z1), new Vector3(x0, CliffHeight, z1));
-                // walls where the neighbour is not cliff (out of bounds counts as cliff)
-                if (map.TerrainAt(x, y - 1) != Terrain.Cliff)
-                    Wall(st, new Vector3(x1, 0, z0), new Vector3(x0, 0, z0), Vector3.Forward);
-                if (map.TerrainAt(x, y + 1) != Terrain.Cliff)
-                    Wall(st, new Vector3(x0, 0, z1), new Vector3(x1, 0, z1), Vector3.Back);
-                if (map.TerrainAt(x - 1, y) != Terrain.Cliff)
-                    Wall(st, new Vector3(x0, 0, z0), new Vector3(x0, 0, z1), Vector3.Left);
-                if (map.TerrainAt(x + 1, y) != Terrain.Cliff)
-                    Wall(st, new Vector3(x1, 0, z1), new Vector3(x1, 0, z0), Vector3.Right);
+                minX = Math.Min(minX, x); maxX = Math.Max(maxX, x);
+                minY = Math.Min(minY, y); maxY = Math.Max(maxY, y);
             }
-        if (!any) return new ArrayMesh();
-        return st.Commit();
+        if (minX == int.MaxValue) return new ArrayMesh();
+        minX -= Pad; minY -= Pad; maxX += Pad; maxY += Pad;
+        int nx = (maxX - minX + 1) * S, ny = (maxY - minY + 1) * S;
+
+        // supersampled mask (out of bounds = not cliff, so the map edge gets no wall)
+        var field = new float[nx * ny];
+        for (var j = 0; j < ny; j++)
+            for (var i = 0; i < nx; i++)
+            {
+                int cx = minX + i / S, cy = minY + j / S;
+                field[j * nx + i] = map.InBounds(cx, cy) && map.TerrainAt(cx, cy) == Terrain.Cliff ? 1f : 0f;
+            }
+        Blur(field, nx, ny, CliffBlurCells * S);
+
+        // heights
+        var noise = new FastNoiseLite { Seed = 4127, Frequency = 0.32f, NoiseType = FastNoiseLite.NoiseTypeEnum.Simplex };
+        var h = new float[nx * ny];
+        for (var j = 0; j < ny; j++)
+            for (var i = 0; i < nx; i++)
+            {
+                var k = j * nx + i;
+                var s = SmoothStep(0.15f, 0.85f, field[k]);
+                float wx = minX + (i + 0.5f) / S, wz = minY + (j + 0.5f) / S;
+                var bump = noise.GetNoise2D(wx, wz) * 0.14f + noise.GetNoise2D(wx * 3.1f, wz * 3.1f) * 0.04f;
+                h[k] = s * (CliffHeight + bump * s) - (1f - s) * 0.06f;
+            }
+
+        // indexed grid; only quads that rise above the ground plane
+        var index = new int[nx * ny];
+        Array.Fill(index, -1);
+        var verts = new List<Vector3>();
+        var norms = new List<Vector3>();
+        var tris = new List<int>();
+        const float Step = 1f / S;
+        int Vert(int i, int j)
+        {
+            var k = j * nx + i;
+            if (index[k] >= 0) return index[k];
+            index[k] = verts.Count;
+            verts.Add(new Vector3(minX + (i + 0.5f) * Step, h[k], minY + (j + 0.5f) * Step));
+            float hl = h[j * nx + Math.Max(i - 1, 0)], hr = h[j * nx + Math.Min(i + 1, nx - 1)];
+            float hd = h[Math.Max(j - 1, 0) * nx + i], hu = h[Math.Min(j + 1, ny - 1) * nx + i];
+            norms.Add(new Vector3(hl - hr, 2f * Step, hd - hu).Normalized());
+            return index[k];
+        }
+        for (var j = 0; j < ny - 1; j++)
+            for (var i = 0; i < nx - 1; i++)
+            {
+                var k = j * nx + i;
+                if (Math.Max(Math.Max(field[k], field[k + 1]), Math.Max(field[k + nx], field[k + nx + 1])) < 0.12f) continue;
+                int v00 = Vert(i, j), v10 = Vert(i + 1, j), v11 = Vert(i + 1, j + 1), v01 = Vert(i, j + 1);
+                // Godot front faces are clockwise seen from the front (+Y here)
+                tris.Add(v00); tris.Add(v10); tris.Add(v11);
+                tris.Add(v00); tris.Add(v11); tris.Add(v01);
+            }
+
+        var arrays = new Godot.Collections.Array();
+        arrays.Resize((int)Mesh.ArrayType.Max);
+        arrays[(int)Mesh.ArrayType.Vertex] = verts.ToArray();
+        arrays[(int)Mesh.ArrayType.Normal] = norms.ToArray();
+        arrays[(int)Mesh.ArrayType.Index] = tris.ToArray();
+        var mesh = new ArrayMesh();
+        mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+        return mesh;
     }
 
-    private static void Wall(SurfaceTool st, Vector3 a, Vector3 b, Vector3 normal)
+    private static float SmoothStep(float a, float b, float x)
     {
-        const float Bottom = -0.05f;
-        Quad(st, normal,
-            new Vector3(a.X, CliffHeight, a.Z), new Vector3(b.X, CliffHeight, b.Z),
-            new Vector3(b.X, Bottom, b.Z), new Vector3(a.X, Bottom, a.Z));
+        var t = Mathf.Clamp((x - a) / (b - a), 0f, 1f);
+        return t * t * (3f - 2f * t);
     }
 
-    /// <summary>Quad a-b-c-d; winding chosen so the face points along `normal`.</summary>
-    private static void Quad(SurfaceTool st, Vector3 normal, Vector3 a, Vector3 b, Vector3 c, Vector3 d)
+    /// <summary>Separable Gaussian blur in place (sigma in samples, clamped edges).</summary>
+    private static void Blur(float[] f, int w, int h, float sigma)
     {
-        var faceN = (b - a).Cross(c - a);
-        // Godot front faces are clockwise when seen from the front.
-        var flip = faceN.Dot(normal) > 0;
-        st.SetNormal(normal);
-        if (flip)
-        {
-            st.AddVertex(a); st.AddVertex(c); st.AddVertex(b);
-            st.AddVertex(a); st.AddVertex(d); st.AddVertex(c);
-        }
-        else
-        {
-            st.AddVertex(a); st.AddVertex(b); st.AddVertex(c);
-            st.AddVertex(a); st.AddVertex(c); st.AddVertex(d);
-        }
+        var r = (int)Mathf.Ceil(sigma * 2.5f);
+        var kernel = new float[2 * r + 1];
+        float sum = 0;
+        for (var i = -r; i <= r; i++) { kernel[i + r] = Mathf.Exp(-0.5f * i * i / (sigma * sigma)); sum += kernel[i + r]; }
+        for (var i = 0; i < kernel.Length; i++) kernel[i] /= sum;
+        var tmp = new float[f.Length];
+        for (var y = 0; y < h; y++)
+            for (var x = 0; x < w; x++)
+            {
+                float v = 0;
+                for (var k = -r; k <= r; k++) v += kernel[k + r] * f[y * w + Math.Clamp(x + k, 0, w - 1)];
+                tmp[y * w + x] = v;
+            }
+        for (var y = 0; y < h; y++)
+            for (var x = 0; x < w; x++)
+            {
+                float v = 0;
+                for (var k = -r; k <= r; k++) v += kernel[k + r] * tmp[Math.Clamp(y + k, 0, h - 1) * w + x];
+                f[y * w + x] = v;
+            }
     }
 
     // ------------------------------------------------------------------ decks
