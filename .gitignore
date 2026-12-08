@@ -7,6 +7,11 @@ obj/
 .godot/
 *.import
 mono_crash.*.json
+
+# Drive-backed binaries (docs/asset-storage.md): .glb models live in Google
+# Drive 'RTS Assets', fetched with rclone; never committed to GitHub.
+*.glb
+
 # OS / editors
 .DS_Store
 .idea/
