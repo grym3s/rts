@@ -49,6 +49,7 @@ public partial class Main : Node3D
     private SelectionOverlay _selectionOverlay = null!;
     private RtsCamera _camera = null!;
     private TerrainBuilder _terrain = null!;
+    private Terrain3DBuilder _terrain3d = null!;
     private VeinVisuals _veins = null!;
     private BridgeVisuals _bridgeVisuals = null!;
     private RtsAudioController _audio = null!;
@@ -85,6 +86,10 @@ public partial class Main : Node3D
         _terrain = new TerrainBuilder { Name = "Terrain" };
         AddChild(_terrain);
         _terrain.Build(_map);
+
+        _terrain3d = new Terrain3DBuilder { Name = "Terrain3D" };
+        AddChild(_terrain3d);
+        _terrain3d.Build(_map);
 
         _veins = new VeinVisuals { Name = "Veins" };
         AddChild(_veins);

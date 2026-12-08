@@ -13,3 +13,11 @@ Re-run `make check test` and `make godot-test` after any upgrade.
 
 Do NOT: hand-edit addon files (lost on upgrade); put game rules here; reference
 `addons/` from `sim/` (sim stays engine-free, ADR 0001).
+
+## Asset storage (docs/asset-storage.md)
+
+First-party art (models, textures, audio) lives in Google Drive "RTS Assets", not git.
+The vendored addon is the exception: its binaries stay in git via LFS. CI's headless gate
+needs the GDExtension native library registered and CI has no Drive-sync step, so a fresh
+clone must build without fetching from Drive. `.so/.dll/.dylib/.wasm/.exr` route through
+Git LFS (`.gitattributes`); new first-party binaries still go to Drive, not git.
