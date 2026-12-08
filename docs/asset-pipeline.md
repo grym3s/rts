@@ -18,7 +18,7 @@ Blender is the authoring tool for meshes, materials, rigs, animation, and GLB ex
 - `art/prompts/`: reusable project-specific generation and modeling instructions.
 - `game/assets/<asset-id>/`: runtime copies of the GLB and Godot-generated import sidecars. Blender source stays under `art/work/`.
 
-Binary formats are covered by Git LFS in `.gitattributes`. Preserve reference concepts and archive superseded generated outputs before replacing them. Do not check in editor caches or duplicate model versions in runtime folders.
+Storage policy (2026-12-08): models and other binaries live in the Google Drive **RTS Assets** folder, not GitHub. See `docs/asset-storage.md`. Binary formats already in the repo are covered by Git LFS in `.gitattributes`. Preserve reference concepts and archive superseded generated outputs before replacing them. Do not check in editor caches or duplicate model versions in runtime folders.
 
 ## Local tools
 
