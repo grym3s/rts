@@ -29,6 +29,18 @@ rclone copy art/export/<asset-id>/ "gdrive:RTS Assets/<asset-id>"   # upload
 
 Use one Drive subfolder per asset ID and mirror `art/export/<asset-id>/`.
 
+## Faction layout (2026-12-10)
+
+New models are filed by faction and branch under `RTS Assets/art/export/`:
+
+```
+art/export/<FACTION>/<BRANCH>/<asset-id>/
+```
+
+`<FACTION>` is `ASCENDANT`, `COALITION` or `HEGEMONY`; `<BRANCH>` is `INFANTRY`, `VEHICLES`, `AIR FORCE`, `NAVY` or `BUILDINGS`. All 25 Ascendant units have a folder there (harvester and MCV under `VEHICLES`, Nest Drone under `AIR FORCE`). Coalition and Hegemony have the branch folders only so far.
+
+The flat `art/export/<asset-id>/` folders from the 2026-12-08 LFS migration are still in place and still hold the migrated files; they have not been moved into the faction tree. Check both locations until they are.
+
 ## Rules
 
 1. Fetch models from Drive, not from a GitHub checkout. A fresh clone may contain no models.
