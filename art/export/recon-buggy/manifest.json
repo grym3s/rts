@@ -1,0 +1,78 @@
+{
+ "schemaVersion": 1,
+ "id": "recon-buggy",
+ "displayName": "Coalition Recon Buggy",
+ "faction": "coalition",
+ "role": "scout",
+ "status": "prototype",
+ "provenance": {
+  "sourceReferences": [],
+  "generatedBy": "Procedural Blender 5.0.1 authoring via blender --background (build_recon-buggy.py). Pattern: art/work/glaive/build_glaive.py.",
+  "notes": "Original design, no external references. Countable cues: 4 large wheels (4), open-top roll-cage chassis, pintle autocannon on turret ring, 1 sensor node. team_accent slot is neutral PBR; the runtime tints it per faction."
+ },
+ "sourceFiles": {
+  "blender": "art/work/recon-buggy/recon-buggy.blend",
+  "intermediates": [
+   "art/work/recon-buggy/build_recon-buggy.py"
+  ]
+ },
+ "exports": {
+  "gltfBinary": "art/export/recon-buggy/recon-buggy.glb",
+  "driveCopy": "RTS Assets/art/export/recon-buggy/recon-buggy.glb",
+  "gameCopy": "game/assets/recon-buggy/recon-buggy.glb"
+ },
+ "rig": {
+  "bones": 1,
+  "names": [
+   "hull"
+  ],
+  "convention": "Blender Z-up, origin at ground; parts authored -Y then flipped 180 about Z. glTF export +Y up: Godot forward -Z. Hull skinned to the hull bone; Turret/Barrel are plain part nodes (empties, Barrel nested under Turret) with geometry parented under them; ModelRegistry.FindPart finds Node3D children by name (glaive pattern). Runtime turret aim and barrel recoil move the geometry."
+ },
+ "animations": [
+  {
+   "name": "fire",
+   "frames": 10,
+   "fps": 24,
+   "loop": true,
+   "seconds": 0.375
+  },
+  {
+   "name": "idle",
+   "frames": 49,
+   "fps": 24,
+   "loop": true,
+   "seconds": 2.0
+  },
+  {
+   "name": "move",
+   "frames": 25,
+   "fps": 24,
+   "loop": true,
+   "seconds": 1.0
+  }
+ ],
+ "mesh": {
+  "name": "ReconBuggy",
+  "vertices": 432,
+  "materials": [
+   "coalition_dark",
+   "coalition_glow",
+   "coalition_gun",
+   "coalition_hull",
+   "coalition_plate",
+   "team_accent"
+  ],
+  "skinJoints": 1,
+  "skinning": "single skinned mesh, whole-part vertex groups (asserted weighted == meshverts at build time)"
+ },
+ "review": {
+  "blenderOpened": false,
+  "godotImported": true,
+  "cameraScaleReviewed": false,
+  "notes": [
+   "Fire clip duration 0.375 s (9 intervals @ 24 fps + 1 loop-seam keyframe) <= 0.40 s ship cap (Bastion contract 2026-12-12).",
+   "Binary lives in Drive (RTS Assets/art/export/<id>/); repo tracks manifest + script only.",
+   "cameraScaleReviewed stays false until the Godot gameplay screenshot review (Magnus lane)."
+  ]
+ }
+}

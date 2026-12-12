@@ -1,0 +1,94 @@
+{
+ "schemaVersion": 1,
+ "id": "grenadier",
+ "displayName": "Coalition Grenadier",
+ "faction": "coalition",
+ "role": "aoe-infantry",
+ "status": "prototype",
+ "provenance": {
+  "sourceReferences": [],
+  "generatedBy": "Procedural Blender 5.0.1 authoring via blender --background (build_grenadier.py). Pattern: art/work/rifleman/build_rifleman.py.",
+  "notes": "Original design, no external references. Countable cues: under-barrel launcher tube (1), twin hip ammo pouches (2), larger backpack, bulkier chest plate. team_accent slot is neutral PBR; the runtime tints it per faction."
+ },
+ "sourceFiles": {
+  "blender": "art/work/grenadier/grenadier.blend",
+  "intermediates": [
+   "art/work/grenadier/build_grenadier.py"
+  ]
+ },
+ "exports": {
+  "gltfBinary": "art/export/grenadier/grenadier.glb",
+  "driveCopy": "RTS Assets/art/export/grenadier/grenadier.glb",
+  "gameCopy": "game/assets/grenadier/grenadier.glb"
+ },
+ "rig": {
+  "bones": 16,
+  "names": [
+   "root",
+   "hips",
+   "chest",
+   "neck",
+   "head",
+   "arm_l",
+   "arm_r",
+   "fore_l",
+   "fore_r",
+   "thigh_l",
+   "thigh_r",
+   "shin_l",
+   "shin_r",
+   "foot_l",
+   "foot_r",
+   "rifle"
+  ],
+  "convention": "Blender Z-up, origin at feet, facing -Y; down-limbs rolled -90 so local +Y pitches forward. glTF export +Y up: Godot sees forward -Z, feet y=0. Single skinned mesh; weapon geometry on the rifle bone (rifleman pattern)."
+ },
+ "animations": [
+  {
+   "name": "fire",
+   "frames": 10,
+   "fps": 24,
+   "loop": true,
+   "seconds": 0.375
+  },
+  {
+   "name": "idle",
+   "frames": 49,
+   "fps": 24,
+   "loop": true,
+   "seconds": 2.0
+  },
+  {
+   "name": "move",
+   "frames": 25,
+   "fps": 24,
+   "loop": true,
+   "seconds": 1.0
+  }
+ ],
+ "mesh": {
+  "name": "Grenadier",
+  "vertices": 432,
+  "materials": [
+   "coalition_armor",
+   "coalition_fabric",
+   "coalition_plate",
+   "equipment_dark",
+   "rifle_body",
+   "team_accent",
+   "visor_glow"
+  ],
+  "skinJoints": 16,
+  "skinning": "single skinned mesh, whole-part vertex groups (asserted weighted == meshverts at build time)"
+ },
+ "review": {
+  "blenderOpened": false,
+  "godotImported": true,
+  "cameraScaleReviewed": false,
+  "notes": [
+   "Fire clip duration 0.375 s (9 intervals @ 24 fps + 1 loop-seam keyframe) <= 0.40 s ship cap (Bastion contract 2026-12-12).",
+   "Binary lives in Drive (RTS Assets/art/export/<id>/); repo tracks manifest + script only.",
+   "cameraScaleReviewed stays false until the Godot gameplay screenshot review (Magnus lane)."
+  ]
+ }
+}
