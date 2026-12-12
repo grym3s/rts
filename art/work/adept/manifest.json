@@ -7,7 +7,7 @@
   "status": "animated-prototype",
   "provenance": {
     "sourceReferences": [],
-    "generatedBy": "Procedural Blender 5.0.1 authoring via blender --background (build_adept.py).",
+    "generatedBy": "Procedural Blender 5.3.0 authoring via blender --background (build_adept.py).",
     "notes": "Sleek hooded infantry with emitter staff; 16-joint humanoid rig. Fully procedural original geometry; no image-to-3D generation. Neutral 'team_accent' material slot reserved for runtime faction tinting."
   },
   "sourceFiles": {
@@ -40,23 +40,26 @@
       "hips",
       "root"
     ],
-    "convention": "Blender Z-up, origin at feet/waterline, facing -Y; glTF export +Y up: Godot sees forward -Z, base y=0."
+    "convention": "Blender Z-up, origin at feet/waterline, facing +Y; glTF export +Y up: Godot sees forward -Z, base y=0."
   },
   "animations": [
     {
       "name": "idle",
+      "frames": 48,
       "fps": 24,
       "loop": true
     },
     {
       "name": "move",
+      "frames": 24,
       "fps": 24,
       "loop": true
     },
     {
       "name": "fire",
+      "frames": 11,
       "fps": 24,
-      "loop": true
+      "loop": false
     }
   ],
   "mesh": {

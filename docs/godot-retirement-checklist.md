@@ -1,5 +1,7 @@
 # Godot retirement checklist (prepares GRY-290, slice 6)
 
+> **Status (2026-11-30, superseded by [ADR 0007](../decisions/0007-engine-godot4-primary.md)):** Godot 4.7 .NET in `game/` is now the primary presentation path and `unreal/` is frozen as a read-only reference. Kept as historical record of the GRY-298 inventory.
+
 Inventory only. This document deletes nothing. GRY-290 runs the removal after the
 gate below passes. Sources: `docs/superpowers/specs/2026-09-26-unreal-rts-migration-design.md`
 (retirement rule), `docs/superpowers/plans/2026-09-26-unreal-rts-migration.md`

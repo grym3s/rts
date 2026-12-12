@@ -9,6 +9,7 @@ public enum HudAbility { Phase, Conscript, Unload, Teleport, Superweapon, Deploy
 public enum HudOrderKind { Move, Attack }
 
 public sealed record HudBuildOption(string Id, string Name, string Description, int Cost, bool Available, bool LowPower = false);
+public sealed record HudTrainOption(string Id, string Name, int Cost, string Description = "");
 public sealed record HudQueueItem(string Name, double Progress);
 public sealed record HudMapUnit(Vector2 Position, Color Color, bool Selected = false);
 public sealed record HudMapCell(Vector2I Cell, Color TerrainColor, float FogAlpha = 0, bool Ore = false);
@@ -24,7 +25,7 @@ public sealed class HudSnapshot
     public int PowerDraw { get; init; }
     public IReadOnlyList<HudBuildOption> Buildings { get; init; } = Array.Empty<HudBuildOption>();
     public IReadOnlyList<HudQueueItem> Queue { get; init; } = Array.Empty<HudQueueItem>();
-    public IReadOnlyList<string> TrainableUnits { get; init; } = Array.Empty<string>();
+    public IReadOnlyList<HudTrainOption> TrainableUnits { get; init; } = Array.Empty<HudTrainOption>();
     public IReadOnlyList<HudAbilityState> Abilities { get; init; } = Array.Empty<HudAbilityState>();
     public IReadOnlyList<HudMapUnit> MapUnits { get; init; } = Array.Empty<HudMapUnit>();
     public IReadOnlyList<HudMapCell> MapCells { get; init; } = Array.Empty<HudMapCell>();

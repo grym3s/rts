@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using Godot;
+using Rts.Sim.Combat;
 using Rts.Sim.Core;
 using Rts.Sim.World;
 
@@ -90,6 +91,29 @@ public partial class UnitRenderer : Node3D
 
     private readonly record struct Look(float Radius, int Faction, bool Building, bool Air);
 
+    /// <summary>Skeleton3D bone binding captured from rest pose so turret yaw, barrel recoil,
+    /// and rotor spin work in any Blender/glTF bone axis convention.</summary>
+    internal sealed class BoneHook
+    {
+        public required Skeleton3D Skeleton { get; init; }
+        public required int BoneIndex { get; init; }
+        public required Transform3D Rest { get; init; }
+        public required Quaternion RestRotation { get; init; }
+        public required Vector3 UpInParent { get; init; }
+        public required Vector3 BackInParent { get; init; }
+    }
+
+    /// <summary>Applies procedural turret/barrel/rotor bone poses right after AnimationPlayer
+    /// writes keyframes to Skeleton3D in live SceneTree frames.</summary>
+    private sealed partial class SkeletonHookModifier : SkeletonModifier3D
+    {
+        public UnitView? View;
+        public override void _ProcessModificationWithDelta(double delta)
+        {
+            if (View != null) ApplyBoneHooks(View);
+        }
+    }
+
     /// <summary>One pooled GLB view plus its presentation-only motion state.</summary>
     public sealed class UnitView
     {
@@ -99,6 +123,9 @@ public partial class UnitRenderer : Node3D
         public Node3D? Turret { get; set; }
         public Node3D? Barrel { get; set; }
         public Node3D? Rotor { get; set; }
+        internal BoneHook? TurretBone { get; set; }
+        internal BoneHook? BarrelBone { get; set; }
+        internal List<BoneHook> RotorBones { get; } = new();
         public Vector3 BarrelRest { get; set; }
         /// <summary>Unit barrel-back direction (+bore reversed) in the barrel's PARENT frame,
         /// captured at creation. The barrel may be nested under the turret, so the recoil offset
@@ -108,6 +135,7 @@ public partial class UnitRenderer : Node3D
         public float Yaw { get; set; }
         public float PrevYaw { get; set; }
         public float TurretYaw { get; set; }
+        public float RotorYaw { get; set; }
         public float Recoil { get; set; }
         public float Bank { get; set; }
         public float Pitch { get; set; }
@@ -375,6 +403,7 @@ public partial class UnitRenderer : Node3D
                     view.Root.Position = ground;
                     view.Model.Scale = new Vector3(1f, Mathf.Max(0.05f, height / (size * 0.8f)), 1f);
                     UpdateView(view, unit, ground, 0f, false, dt);
+                    UpdateAnimation(view.Animator, unit, false);
                 }
                 else
                 {
@@ -436,18 +465,33 @@ public partial class UnitRenderer : Node3D
         RenderProbe.Ema(ref RenderProbe.FxMs, fxSw.Elapsed.TotalMilliseconds);
     }
 
-    /// <summary>The GLB for a unit: building Id or TypeId through ModelRegistry; small land /
-    /// hover units without any match keep the rifleman fallback so infantry always animate.
+    /// <summary>The GLB for a unit: buildings resolve through building-only fallbacks;
+    /// mobile units resolve through ModelRegistry, then armor/domain archetypes without ever
+    /// placing infantry GLBs on vehicles, hovercraft, naval vessels, submarines, or aircraft.
     /// Null = batched proxy hull.</summary>
-    private static PackedScene? SceneForUnit(Unit unit)
+    internal static PackedScene? SceneForUnit(Unit unit)
     {
-        if (unit.Building is { } building) return ModelRegistry.Resolve(building.Id);
+        if (unit.Building is { } building) return ModelRegistry.ResolveBuilding(building.Id);
         var scene = ModelRegistry.Resolve(unit.TypeId);
-        if (scene == null && unit.Domain != MoveDomain.Air &&
-            (float)unit.Radius.ToDouble() < InfantryRadius)
-            scene = ModelRegistry.SceneFor("rifleman");
-        return scene;
+        if (scene != null) return scene;
+        var radius = (float)unit.Radius.ToDouble();
+        if (unit.Armor == ArmorClass.Infantry && unit.Domain == MoveDomain.Land && radius < InfantryRadius)
+            return InfantrySceneForFaction(unit.Faction);
+        if (string.IsNullOrEmpty(unit.TypeId)) return null;
+        if (unit.Domain == MoveDomain.Air) return ModelRegistry.SceneFor("bastion-gunship");
+        if (unit.Domain == MoveDomain.Naval)
+            return unit.Armor == ArmorClass.Submerged ? null : ModelRegistry.SceneFor("gunboat");
+        if (unit.Domain == MoveDomain.Land && unit.Armor == ArmorClass.Heavy)
+            return ModelRegistry.SceneFor(unit.Faction == 1 ? "bulwark" : "lancer-mbt");
+        return null;
     }
+
+    private static PackedScene? InfantrySceneForFaction(int faction) => faction switch
+    {
+        1 => ModelRegistry.SceneFor("conscript") ?? ModelRegistry.SceneFor("rifleman"),
+        2 => ModelRegistry.SceneFor("adept") ?? ModelRegistry.SceneFor("rifleman"),
+        _ => ModelRegistry.SceneFor("rifleman"),
+    };
 
     /// <summary>Per-frame presentation motion on one GLB view: smooth hull yaw, independent
     /// turret aim at the attack target, barrel recoil on shot cues, rotor spin, hover bob,
@@ -477,7 +521,7 @@ public partial class UnitRenderer : Node3D
         if (unit.Domain == MoveDomain.Hover)
             view.Model.Position = view.ModelRest + Vector3.Up * (0.08f * Mathf.Sin(_time * 3f + view.BobPhase));
 
-        if (view.Turret != null)
+        if (view.Turret != null || view.TurretBone != null)
         {
             var aim = view.TurretYaw;
             // Model forward is -Z (docs/asset-pipeline.md): the turret's local -Z must point at
@@ -485,17 +529,34 @@ public partial class UnitRenderer : Node3D
             if (unit.TargetId != EntityId.None && _lastPos.TryGetValue(unit.TargetId.Value, out var targetPos))
                 aim = WrapAngle(Mathf.Atan2(position.X - targetPos.X, position.Z - targetPos.Z) - view.Yaw);
             view.TurretYaw = Mathf.LerpAngle(view.TurretYaw, aim, 1f - Mathf.Exp(-8f * dt));
-            view.Turret.Rotation = new Vector3(0, view.TurretYaw, 0);
+            if (view.Turret != null) view.Turret.Rotation = new Vector3(0, view.TurretYaw, 0);
         }
-        if (view.Barrel != null)
+        if (view.Barrel != null || view.BarrelBone != null)
         {
             if (_shotCued.Contains(unit.Id.Value)) view.Recoil = 1f;
             // Recoil slides the barrel back along its bore in the barrel's own parent frame
             // (BarrelBack is parent-local, so nesting under the turret stays correct).
-            view.Barrel.Position = view.BarrelRest + view.BarrelBack * (0.18f * view.Recoil);
+            if (view.Barrel != null)
+                view.Barrel.Position = view.BarrelRest + view.BarrelBack * (0.18f * view.Recoil);
         }
         if (view.Recoil > 0f) view.Recoil = Math.Max(0f, view.Recoil - dt * 4f);
         if (view.Rotor != null) view.Rotor.Rotation += new Vector3(0, RotorSpinRadPerSec * dt, 0);
+        if (view.RotorBones.Count > 0) view.RotorYaw = WrapAngle(view.RotorYaw + RotorSpinRadPerSec * dt);
+        ApplyBoneHooks(view);
+    }
+
+    internal static void ApplyBoneHooks(UnitView view)
+    {
+        if (view.Turret == null && view.TurretBone is { } tb)
+            tb.Skeleton.SetBonePoseRotation(tb.BoneIndex,
+                new Quaternion(tb.UpInParent, view.TurretYaw) * tb.RestRotation);
+        if (view.Barrel == null && view.BarrelBone is { } bb)
+            bb.Skeleton.SetBonePosePosition(bb.BoneIndex,
+                bb.Rest.Origin + bb.BackInParent * (0.18f * view.Recoil));
+        if (view.Rotor == null && view.RotorBones.Count > 0)
+            foreach (var rb in view.RotorBones)
+                rb.Skeleton.SetBonePoseRotation(rb.BoneIndex,
+                    new Quaternion(rb.UpInParent, view.RotorYaw) * rb.RestRotation);
     }
 
     private static float WrapAngle(float angle)
@@ -535,17 +596,22 @@ public partial class UnitRenderer : Node3D
         root.AddChild(model);
         var turret = ModelRegistry.FindPart(model, "Turret");
         var barrel = ModelRegistry.FindPart(model, "Barrel");
+        var rotor = ModelRegistry.FindPart(model, "Rotor");
         var animator = FindAnimationPlayer(model);
         ConfigureClipLoopModes(animator);
 
-        return new UnitView
+        var view = new UnitView
         {
             Root = root,
             Model = model,
             Animator = animator,
             Turret = turret,
             Barrel = barrel,
-            Rotor = ModelRegistry.FindPart(model, "Rotor"),
+            Rotor = rotor,
+            TurretBone = turret == null && ModelRegistry.FindSkeletonAndBone(model, "turret") is { } tb
+                ? CreateBoneHook(tb.Skeleton, tb.BoneIndex, model) : null,
+            BarrelBone = barrel == null && ModelRegistry.FindSkeletonAndBone(model, "barrel") is { } bb
+                ? CreateBoneHook(bb.Skeleton, bb.BoneIndex, model) : null,
             BarrelRest = barrel?.Position ?? Vector3.Zero,
             // Back along the bore in the barrel's parent frame: -(local forward -Z).
             BarrelBack = barrel?.Basis * Vector3.Back ?? Vector3.Back,
@@ -554,6 +620,49 @@ public partial class UnitRenderer : Node3D
             PrevYaw = yaw,
             BobPhase = unit.Id.Value * 0.7f,
         };
+        if (rotor == null)
+            foreach (var (skel, idx) in ModelRegistry.FindSkeletonBones(model, "rotor"))
+                view.RotorBones.Add(CreateBoneHook(skel, idx, model));
+
+        var skeletons = new HashSet<Skeleton3D>();
+        if (view.TurretBone != null) skeletons.Add(view.TurretBone.Skeleton);
+        if (view.BarrelBone != null) skeletons.Add(view.BarrelBone.Skeleton);
+        foreach (var rb in view.RotorBones) skeletons.Add(rb.Skeleton);
+        foreach (var skel in skeletons)
+            skel.AddChild(new SkeletonHookModifier { Name = "BoneHooks", View = view });
+
+        return view;
+    }
+
+    private static BoneHook CreateBoneHook(Skeleton3D skel, int boneIdx, Node3D model)
+    {
+        var skelToModel = BasisToAncestor(skel, model);
+        var modelUpInSkel = (skelToModel.Inverse() * Vector3.Up).Normalized();
+        var modelBackInSkel = (skelToModel.Inverse() * Vector3.Back).Normalized();
+        var parentIdx = skel.GetBoneParent(boneIdx);
+        var parentGlobalRest = parentIdx >= 0 ? skel.GetBoneGlobalRest(parentIdx).Basis : Basis.Identity;
+        var rest = skel.GetBoneRest(boneIdx);
+        return new BoneHook
+        {
+            Skeleton = skel,
+            BoneIndex = boneIdx,
+            Rest = rest,
+            RestRotation = rest.Basis.Orthonormalized().GetRotationQuaternion(),
+            UpInParent = (parentGlobalRest.Inverse() * modelUpInSkel).Normalized(),
+            BackInParent = (parentGlobalRest.Inverse() * modelBackInSkel).Normalized(),
+        };
+    }
+
+    private static Basis BasisToAncestor(Node3D node, Node3D ancestor)
+    {
+        var b = Basis.Identity;
+        Node? cur = node;
+        while (cur != null && cur != ancestor)
+        {
+            if (cur is Node3D n3) b = n3.Basis * b;
+            cur = cur.GetParent();
+        }
+        return b;
     }
 
     private void UpdateAnimation(AnimationPlayer? animator, Unit unit, bool moving)

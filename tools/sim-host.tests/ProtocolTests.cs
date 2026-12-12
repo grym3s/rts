@@ -329,14 +329,14 @@ public class ProtocolTests
     /// Hashes pinned from CI (.github/workflows/ci.yml) and confirmed against a live
     /// scenario-runner run.</summary>
     [Theory]
-    [InlineData("chokepoint-30.json", "1727e6d2adb5efb8")]
-    // T29 re-pin (Rifleman marks on hit): skirmish-10v10, tri-point-30, counters-6v4, guard-hold, match-end
-    [InlineData("skirmish-10v10.json", "b379d768bf134db0")] // re-pinned for T05 guard (idle units hold, chase, return): 0fbba65f760574ce -> e97bc24d4f7fd6c3
-    [InlineData("tri-point-30.json", "c824228e5f815702")] // re-pinned for T34 fields (ore pools hashed); T29 Rifleman marking; T28 neutral oil derrick on the rig, then bridge huts; T28 widened piers; T39 map at 2x; Seam Radars
+    [InlineData("chokepoint-30.json", "339a084b65dabed5")] // GRY-924 re-pin: multi-unit move arrives in formation slots + distance-aware arrival cap + closing-rate separation damping + per-layer slot reservation (was 1727e6d2adb5efb8)
+    // T29 re-pin (Rifleman marks on hit), then GRY-924 re-pin (formation slots + review fixes): skirmish-10v10, tri-point-30, counters-6v4, guard-hold, match-end
+    [InlineData("skirmish-10v10.json", "447548e13b4795ee")] // re-pinned for T05 guard -> T29 mark -> GRY-924 formation slots & review fixes (was b379d768bf134db0)
+    [InlineData("tri-point-30.json", "b65eebe44154217c")] // re-pinned for T34 fields -> T29 mark -> T28 derrick/huts/piers -> T39 2x -> Seam Radars -> GRY-924 formation slots & review fixes (was c824228e5f815702)
     [InlineData("tri-point-skirmish.json", "be1b2938e81c256c")] // T36 skirmish start (MCV deploy + reactor); T27 re-pin: Ascendant seated, 1v1v1; T28: oil derrick, bridge huts; T28 widened piers; T39 map at 2x; Seam Radars
-    [InlineData("counters-6v4.json", "d2343b13b00b679f")] // re-pinned for T05 guard (idle units hold, chase, return): a418be859c7550c7 -> 39ac951e73e99076
-    [InlineData("guard-hold.json", "26db13b0d757bcea")]
-    [InlineData("match-end.json", "3c7502ae4d9d4698")]
+    [InlineData("counters-6v4.json", "4606e8c4b1a70701")] // re-pinned for T05 guard -> T29 mark -> GRY-924 formation slots & review fixes (was d2343b13b00b679f)
+    [InlineData("guard-hold.json", "7db463f3eee66f16")] // T29 mark -> GRY-924 formation slots (was 26db13b0d757bcea)
+    [InlineData("match-end.json", "4ed77e6e18ec4dd1")] // T29 mark -> GRY-924 formation slots (was 3c7502ae4d9d4698)
     [InlineData("economy-2h.json", "05829563b6901d19")]
     [InlineData("produce-1t1.json", "5752e0ece297f09b")] // re-pinned for T33: 2cb5e49325482ab9 -> 5752e0ece297f09b (refinery building ships a harvester; spawns at cell centres)
     public void Host_replay_matches_scenario_runner_golden_hash(string scenarioFile, string expectedHex)

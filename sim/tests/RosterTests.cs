@@ -4,6 +4,7 @@ using System.Linq;
 using System.Text.Json;
 using Rts.Sim.Core;
 using Rts.Sim.Orders;
+using Rts.Sim.Production;
 using Rts.Sim.Units;
 using Rts.Sim.World;
 using Xunit;
@@ -268,18 +269,347 @@ public class RosterTests
         }
     }
 
-    /// <summary>Roster roll-out: a carrier launches its aircraft into the air (the carrier pattern,
-    /// sim/combat Carriers). The gunship appears with the carrier as its owner.</summary>
+    /// <summary>Roster roll-out: every carrier (Bastion Carrier, Vanguard, Nest) launches its
+    /// aircraft into the air and commands it to engage an enemy within launch range.</summary>
     [Fact]
     public void RosterRollout_carrierLaunchesAircraft()
     {
-        var a = new Arena();
-        var carrier = a.Unit("bastion-carrier", 1, 20, 20);
-        a.Run(200); // wing 3, rebuild 8s = 160t: first craft spawns within this window
-        var craft = a.M.Units.Units.FirstOrDefault(u => u.CarrierId == carrier.Id && u.Hp.Raw > 0);
-        Assert.NotNull(craft);
-        Assert.Equal("bastion-gunship", craft!.TypeId);
-        Assert.Equal(MoveDomain.Air, craft.Domain);
+        foreach (var carrierProto in UnitsCat.All.Where(p => p.Ability is { IsCarrier: true }))
+        {
+            var rows = Enumerable.Range(0, 20).Select(_ => new string('~', 20)).ToArray();
+            var mapJson = JsonSerializer.Serialize(new { width = 20, height = 20, terrain = rows });
+            var a = new Arena(map: mapJson);
+            var carrier = a.Unit(carrierProto.Id, carrierProto.Faction, 5.5, 10.5);
+            var enemyFaction = carrierProto.Faction == 0 ? 1 : 0;
+            var enemy = a.Unit("landing-ship", enemyFaction, 10.5, 10.5);
+            var hpBefore = enemy.Hp;
+
+            a.RunUntil(() =>
+                a.M.Units.Units.Any(u => u.CarrierId == carrier.Id && u.Hp.Raw > 0)
+                && enemy.Hp < hpBefore, 400);
+
+            var craft = a.M.Units.Units.FirstOrDefault(u => u.CarrierId == carrier.Id && u.Hp.Raw > 0);
+            Assert.NotNull(craft);
+            Assert.Equal(carrierProto.Ability!.Launches, craft!.TypeId);
+            Assert.Equal(MoveDomain.Air, craft.Domain);
+            Assert.True(enemy.Hp < hpBefore, $"{carrierProto.Id} launched {craft.TypeId} but never damaged enemy");
+        }
+    }
+
+    /// <summary>T29 roster completeness: content/units has all 85 canon units (82 buildable +
+    /// 3 carrier-launched) and content/buildings has all 51 buildings (48 faction + 3 neutral).</summary>
+    [Fact]
+    public void RosterCount_matchesCanon85UnitsAnd51Buildings()
+    {
+        var units = UnitsCat.All.ToList();
+        var buildings = BuildingsCat.All.ToList();
+        Assert.Equal(85, units.Count);
+        Assert.Equal(51, buildings.Count);
+
+        var buildable = units.Where(p => Exists(BuildingsCat, p.BuiltFrom)).ToList();
+        var carrierCraft = units.Where(p => !Exists(BuildingsCat, p.BuiltFrom)).ToList();
+        Assert.Equal(82, buildable.Count);
+        Assert.Equal(3, carrierCraft.Count);
+        Assert.All(carrierCraft, c => Assert.True(UnitsCat.Get(c.BuiltFrom).Ability is { IsCarrier: true }));
+
+        var factionBuildings = buildings.Where(b => b.Faction != Factions.Neutral).ToList();
+        var neutralBuildings = buildings.Where(b => b.Faction == Factions.Neutral).ToList();
+        Assert.Equal(48, factionBuildings.Count);
+        Assert.Equal(15, factionBuildings.Count(b => b.Faction == 0));
+        Assert.Equal(17, factionBuildings.Count(b => b.Faction == 1));
+        Assert.Equal(16, factionBuildings.Count(b => b.Faction == 2));
+        Assert.Equal(3, neutralBuildings.Count);
+    }
+
+    /// <summary>T29 full roster training &amp; movement: every buildable unit in each faction
+    /// trains from its real `builtFrom` building in ProductionSystem with sufficient credits and
+    /// power, spawns onto a cell valid for its domain, and moves along its valid domain toward
+    /// its rally order (including submerged units on water and hover units crossing shore).</summary>
+    [Theory]
+    [InlineData(0)] // Coalition
+    [InlineData(1)] // Hegemony
+    [InlineData(2)] // Ascendant
+    public void EveryBuildableUnit_trainsSpawnsAndMovesOnValidDomain(int faction)
+    {
+        var buildable = UnitsCat.All
+            .Where(p => p.Faction == faction && Exists(BuildingsCat, p.BuiltFrom))
+            .ToList();
+        Assert.NotEmpty(buildable);
+
+        // Land on x=0..21, Water on x=22..39; each unit gets its own 5-row horizontal lane.
+        const int width = 40;
+        const int landCols = 22;
+        var height = buildable.Count * 5 + 14;
+        var rowStr = new string('.', landCols) + new string('~', width - landCols);
+        var rows = Enumerable.Range(0, height).Select(_ => rowStr).ToArray();
+        var mapJson = JsonSerializer.Serialize(new { width, height, terrain = rows });
+        var a = new Arena(map: mapJson);
+
+        a.M.Econ.Deposit(faction, 200_000);
+
+        // Supply enough power buildings in the bottom margin so LowPower is never active.
+        var powerBuilding = BuildingsCat.All.First(b => b.Faction == faction && b.Category == "power");
+        var powerDraw = buildable.Sum(p => -Math.Min(0, BuildingsCat.Get(p.BuiltFrom).Power));
+        var powerCount = Math.Max(1, (powerDraw + powerBuilding.Power) / powerBuilding.Power);
+        for (var k = 0; k < powerCount; k++)
+        {
+            var px = 2 + (k % 6) * 3;
+            var py = height - 6 + (k / 6) * 3;
+            a.Building(powerBuilding.Id, faction, px, py);
+        }
+
+        var jobs = new List<(string UnitId, MoveDomain Domain, Unit Producer, FixVec2 Rally, bool CrossesShore)>();
+        for (var i = 0; i < buildable.Count; i++)
+        {
+            var p = buildable[i];
+            var bp = BuildingsCat.Get(p.BuiltFrom);
+            var y = 5 + i * 5;
+            var bx = bp.OnWater ? 23 : (p.Domain == MoveDomain.Hover ? 19 : 15);
+            var producer = a.Building(bp.Id, faction, bx, y);
+
+            // Place rally in the unobstructed corridor of the same lane on a valid terrain.
+            var rallyCell = p.Domain switch
+            {
+                MoveDomain.Land => (2, y - 2),
+                MoveDomain.Naval => (37, y),
+                MoveDomain.Hover => (30, y - 2),
+                MoveDomain.Air => (37, y - 2),
+                _ => throw new InvalidOperationException($"Unknown domain {p.Domain}"),
+            };
+            var rally = GameMap.CellCenter(rallyCell.Item1, rallyCell.Item2);
+            a.Step(new RallyCommand(a.W.Tick, faction, producer.Id, rally));
+            a.Step(new TrainCommand(a.W.Tick, faction, producer.Id, p.Id));
+            Assert.Single(producer.Building!.Queue);
+            jobs.Add((p.Id, p.Domain, producer, rally, p.Domain == MoveDomain.Hover));
+        }
+
+        Assert.False(a.M.Power.IsLowPower(faction), $"faction {faction} should not be on low power");
+
+        // Track every trained unit as soon as it spawns, then let it move along its rally order.
+        var spawned = new Dictionary<EntityId, (Unit Unit, FixVec2 StartPos, int SpawnTick, FixVec2 Rally)>();
+        var maxBuildTicks = buildable.Max(p => p.BuildTicks);
+        var settledTick = -1;
+        for (var t = 0; t <= maxBuildTicks + 40; t++)
+        {
+            a.Run(1);
+            foreach (var u in a.M.Units.Units)
+            {
+                if (u.Building != null || u.Faction != faction || spawned.ContainsKey(u.Id)) continue;
+                var job = jobs.First(j => j.UnitId == u.TypeId);
+                var sx = GameMap.CellOf(u.Position.X);
+                var sy = GameMap.CellOf(u.Position.Y);
+                Assert.True(a.M.Map.IsWalkable(sx, sy, u.Domain),
+                    $"{u.TypeId} ({u.Domain}) spawned on non-walkable cell ({sx},{sy})");
+                spawned[u.Id] = (u, u.Position, a.W.Tick, job.Rally);
+            }
+
+            if (spawned.Count == buildable.Count && settledTick < 0)
+                settledTick = a.W.Tick + 15;
+            if (settledTick >= 0 && a.W.Tick >= settledTick)
+                break;
+        }
+
+        Assert.Equal(buildable.Count, spawned.Count);
+        foreach (var (u, startPos, _, rally) in spawned.Values)
+        {
+            var startDist = (startPos - rally).Length;
+            var endDist = (u.Position - rally).Length;
+            var cx = GameMap.CellOf(u.Position.X);
+            var cy = GameMap.CellOf(u.Position.Y);
+            Assert.True(endDist < startDist,
+                $"{u.TypeId} ({u.Domain}) did not move toward rally {rally} (start={startPos}, end={u.Position})");
+            Assert.True(a.M.Map.IsWalkable(cx, cy, u.Domain),
+                $"{u.TypeId} ({u.Domain}) moved onto non-walkable cell ({cx},{cy})");
+        }
+
+        var hoverUnits = spawned.Values.Where(s => s.Unit.Domain == MoveDomain.Hover).Select(s => s.Unit).ToList();
+        if (hoverUnits.Count > 0)
+        {
+            a.RunUntil(() => hoverUnits.All(u =>
+                a.M.Map.TerrainAt(GameMap.CellOf(u.Position.X), GameMap.CellOf(u.Position.Y)) == Terrain.Water), 300);
+            foreach (var hu in hoverUnits)
+            {
+                var hx = GameMap.CellOf(hu.Position.X);
+                var hy = GameMap.CellOf(hu.Position.Y);
+                Assert.Equal(Terrain.Water, a.M.Map.TerrainAt(hx, hy));
+            }
+        }
+    }
+
+    /// <summary>T29 full combat roster: every armed unit (`damage &gt; 0`) acquires and damages
+    /// an enemy target of each domain listed in its `targets` (`ground`, `sea`, `air`).</summary>
+    [Fact]
+    public void EveryArmedUnit_acquiresAndDamagesTargetOfEachTargetableDomain()
+    {
+        var armed = UnitsCat.All.Where(p => p.Damage.Raw > 0).ToList();
+        Assert.Equal(60, armed.Count);
+
+        var domainsTested = 0;
+        foreach (var p in armed)
+        {
+            Assert.NotEqual(TargetMask.None, p.Targets);
+            var enemyFaction = p.Faction == 0 ? 1 : 0;
+
+            if ((p.Targets & TargetMask.Ground) != 0)
+            {
+                AssertEngages(p, "engineer", enemyFaction);
+                domainsTested++;
+            }
+            if ((p.Targets & TargetMask.Sea) != 0)
+            {
+                AssertEngages(p, "landing-ship", enemyFaction);
+                domainsTested++;
+            }
+            if ((p.Targets & TargetMask.Air) != 0)
+            {
+                AssertEngages(p, "skylift", enemyFaction);
+                domainsTested++;
+            }
+        }
+
+        Assert.True(domainsTested >= armed.Count);
+
+        void AssertEngages(UnitCatalog.SpawnParams attackerProto, string targetId, int enemyFaction)
+        {
+            var sim = new SimWorld(1);
+            var units = new UnitStore();
+            var orders = new Dictionary<EntityId, MoveOrder>();
+
+            var attacker = units.Spawn(sim.Ids.Next(), GameMap.CellCenter(10, 10),
+                attackerProto.Speed, attackerProto.Radius, attackerProto.Profile());
+            var targetProto = UnitsCat.Get(targetId);
+            var target = units.Spawn(sim.Ids.Next(), attacker.Position + new FixVec2(Fix64.Ratio(5, 2), Fix64.Zero),
+                targetProto.Speed, targetProto.Radius, targetProto.Profile() with { Faction = enemyFaction });
+            var hpBefore = target.Hp;
+
+            for (var t = 0; t < 5 && target.Hp == hpBefore; t++)
+                Rts.Sim.Combat.CombatSystem.Step(units, orders, t, sim);
+
+            Assert.Equal(target.Id, attacker.TargetId);
+            Assert.True(target.Hp < hpBefore,
+                $"{attackerProto.Id} (targets={attackerProto.Targets}) failed to damage {targetId} ({targetProto.Domain})");
+        }
+    }
+
+    /// <summary>T29 full construction tree: each faction's MCV deploys into its construction yard
+    /// and finishes construction; then every faction building in BuildingCatalog with valid prereqs
+    /// is placed via PlaceBuildingCommand and constructed to completion. Also verifies neutral
+    /// map structures spawn cleanly, accounting for all 51 buildings.</summary>
+    [Theory]
+    [InlineData(0)] // Coalition
+    [InlineData(1)] // Hegemony
+    [InlineData(2)] // Ascendant
+    public void EveryMcv_deploysAndEveryFactionBuilding_placesAndConstructs(int faction)
+    {
+        var mcvProto = UnitsCat.All.Single(p => p.Faction == faction && p.DeploysTo != null);
+        var factionBuildings = BuildingsCat.All
+            .Where(b => b.Faction == faction)
+            .OrderBy(b => b.Id, StringComparer.Ordinal)
+            .ToList();
+        Assert.NotEmpty(factionBuildings);
+
+        // 36x36 map: x=0..19 land, x=20..35 water. Yard deploys at (14,18) -> 13..15, 17..19.
+        const int width = 36;
+        const int height = 36;
+        const int landCols = 20;
+        var rowStr = new string('.', landCols) + new string('~', width - landCols);
+        var rows = Enumerable.Range(0, height).Select(_ => rowStr).ToArray();
+        var mapJson = JsonSerializer.Serialize(new { width, height, terrain = rows });
+        var a = new Arena(map: mapJson);
+        a.M.Econ.Deposit(faction, 200_000);
+
+        var mcv = a.Unit(mcvProto.Id, faction, 14.5, 18.5);
+        a.Step(new DeployCommand(a.W.Tick, faction, mcv.Id));
+        Assert.Null(a.M.Units.Find(mcv.Id));
+        var yard = a.M.Units.Units.Single(u => u.Faction == faction && u.Building?.Id == mcvProto.DeploysTo);
+        a.RunUntil(() => yard.Building!.ConstructionRemaining == 0, 500);
+        Assert.Equal(0, yard.Building!.ConstructionRemaining);
+
+        // Place remaining 15 buildings in topological prereq waves within build radius.
+        var constructed = new HashSet<string> { mcvProto.DeploysTo! };
+        var remaining = factionBuildings.Where(b => b.Id != mcvProto.DeploysTo).ToList();
+
+        // Non-overlapping slots within BuildRadius (12) of yard (13..15, 17..19).
+        var landSlots = new (int x, int y)[]
+        {
+            (5, 8), (9, 8), (13, 8), (17, 8),
+            (5, 13), (9, 13), (13, 13), (17, 13),
+            (5, 23), (9, 23), (13, 23), (17, 23),
+            (5, 28), (9, 28), (13, 28), (17, 28),
+        };
+        var shoreLandSlots = new (int x, int y)[] { (19, 10), (19, 15), (19, 20), (19, 25) };
+        var navalIdx = 0;
+        var landIdx = 0;
+        var shoreIdx = 0;
+
+        while (remaining.Count > 0)
+        {
+            var wave = remaining.Where(b => b.Prereq == null || constructed.Contains(b.Prereq)).ToList();
+            Assert.NotEmpty(wave);
+
+            var placedWave = new List<Unit>();
+            foreach (var bp in wave)
+            {
+                (int cx, int cy) cell;
+                if (bp.OnWater)
+                {
+                    // 3x3 at (21, 14) -> x=20..22; 2x2 at (21, 20) -> x=20..21; both touch land at x=19.
+                    cell = navalIdx++ == 0 ? (21, 14) : (21, 20);
+                }
+                else if (bp.RequiresShore)
+                {
+                    cell = shoreLandSlots[shoreIdx++];
+                }
+                else if (UnitsCat.HarvesterFor(bp.Id) != null)
+                {
+                    // Put refinery in the far corner so its auto-spawned harvester stays clear of other slots.
+                    cell = (5, 28);
+                }
+                else
+                {
+                    cell = landSlots[landIdx++];
+                    if (cell == (5, 28)) cell = landSlots[landIdx++];
+                }
+
+                var target = new FixVec2(Fix64.FromInt(cell.cx), Fix64.FromInt(cell.cy));
+                var check = ProductionSystem.CheckPlace(
+                    BuildingsCat, a.M.Units, a.M.Map, faction, bp.Id, target, a.M.Econ.Credits(faction));
+                Assert.Equal(ProductionSystem.PlaceVerdict.Ok, check.Verdict);
+
+                a.Step(new PlaceBuildingCommand(a.W.Tick, faction, bp.Id, target));
+                var placed = a.M.Units.Units.Single(u => u.Faction == faction && u.Building?.Id == bp.Id);
+                Assert.True(placed.Building!.ConstructionRemaining > 0, $"{bp.Id} did not start construction");
+                placedWave.Add(placed);
+            }
+
+            // Wait for every building in this wave to complete construction (includes 2x low-power margin).
+            a.RunUntil(() => placedWave.All(u => u.Building!.ConstructionRemaining == 0), 6000);
+            foreach (var u in placedWave)
+            {
+                Assert.Equal(0, u.Building!.ConstructionRemaining);
+                constructed.Add(u.Building.Id);
+            }
+            remaining.RemoveAll(b => constructed.Contains(b.Id));
+        }
+
+        Assert.Equal(factionBuildings.Count, constructed.Count);
+    }
+
+    /// <summary>Every neutral building in BuildingCatalog (bridge hut, oil derrick, seam radar)
+    /// spawns as map furniture without errors.</summary>
+    [Fact]
+    public void NeutralBuildings_spawnAsMapStructures()
+    {
+        var neutrals = BuildingsCat.All.Where(b => b.Faction == Factions.Neutral).ToList();
+        Assert.Equal(3, neutrals.Count);
+        var a = new Arena(20, 20);
+        for (var i = 0; i < neutrals.Count; i++)
+        {
+            var s = ProductionSystem.SpawnStructure(BuildingsCat, a.M.Units, a.M.Map, a.W.Ids,
+                neutrals[i].Id, 4 + i * 4, 10);
+            Assert.Equal(Factions.Neutral, s.Faction);
+            Assert.Equal(0, s.Building!.ConstructionRemaining);
+        }
     }
 
     private static bool Exists(BuildingCatalog cat, string id)
