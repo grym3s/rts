@@ -5,21 +5,20 @@ using Rts.Sim.World;
 
 namespace Rts.Game.World;
 
-/// <summary>Draws the typed tile map: a water plane under the whole map, then land / cliff /
-/// bridge cells as merged flat quads. Reads GameMap + BridgeStore only; no rules.
-/// Bridge cells are rebuilt when any bridge's state changes (collapse / repair).</summary>
+/// <summary>Draws the water surface plane and the bridge decks over the typed tile map. The
+/// land / cliff / water-bed ground is a Terrain3D heightfield drawn by Terrain3DBuilder. Reads
+/// GameMap + BridgeStore only; no rules. Bridge decks are rebuilt when any bridge's state
+/// changes (collapse / repair).</summary>
 public partial class TerrainBuilder : Node3D
 {
     private const float CellSize = 1.0f;
-    private const float LandHeight = 0.0f;
-    private const float CliffHeight = 0.45f;
     private const float BridgeHeight = 0.22f;
 
-    private MeshInstance3D? _staticMesh;
     private MeshInstance3D? _bridgeMesh;
     private string _bridgeSignature = "";
 
-    /// <summary>Build the static terrain (land/cliff/water) from the map. Call once at boot.</summary>
+    /// <summary>Build the water surface plane and the bridge decks from the map. Call once at
+    /// boot. The land/cliff/water-bed ground is Terrain3DBuilder's job.</summary>
     public void Build(GameMap map)
     {
         Clear();
@@ -37,48 +36,6 @@ public partial class TerrainBuilder : Node3D
             Position = new Vector3(map.Width * CellSize * 0.5f, -0.08f, map.Height * CellSize * 0.5f),
         };
         AddChild(water);
-
-        var landMaterial = new StandardMaterial3D
-        {
-            AlbedoColor = new Color(0.20f, 0.30f, 0.22f),
-            Roughness = 0.95f,
-        };
-        var cliffMaterial = new StandardMaterial3D
-        {
-            AlbedoColor = new Color(0.36f, 0.32f, 0.26f),
-            Roughness = 1.0f,
-        };
-
-        var landMesh = new ImmediateMesh();
-        landMesh.SurfaceBegin(Mesh.PrimitiveType.Triangles, landMaterial);
-        var cliffMesh = new ImmediateMesh();
-        cliffMesh.SurfaceBegin(Mesh.PrimitiveType.Triangles, cliffMaterial);
-
-        for (var y = 0; y < map.Height; y++)
-            for (var x = 0; x < map.Width; x++)
-            {
-                var t = map.TerrainAt(x, y);
-                if (t == Terrain.Land)
-                    EmitQuad(landMesh, x, y, LandHeight);
-                else if (t == Terrain.Cliff)
-                    EmitQuad(cliffMesh, x, y, CliffHeight);
-            }
-        landMesh.SurfaceEnd();
-        cliffMesh.SurfaceEnd();
-
-        _staticMesh = new MeshInstance3D
-        {
-            Name = "StaticTerrain",
-            Mesh = landMesh,
-            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-        };
-        AddChild(_staticMesh);
-        AddChild(new MeshInstance3D
-        {
-            Name = "Cliffs",
-            Mesh = cliffMesh,
-            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-        });
 
         _bridgeMesh = new MeshInstance3D
         {
@@ -138,7 +95,6 @@ public partial class TerrainBuilder : Node3D
     private void Clear()
     {
         foreach (var child in GetChildren()) child.QueueFree();
-        _staticMesh = null;
         _bridgeMesh = null;
         _bridgeSignature = "";
     }

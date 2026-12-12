@@ -3,6 +3,8 @@ bin/
 obj/
 *.user
 .vs/
+# vendored GDExtension native libs live in an addon's bin/ (not .NET build output)
+!game/addons/terrain_3d/bin/
 # Godot
 .godot/
 *.import
