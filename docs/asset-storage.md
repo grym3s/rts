@@ -41,6 +41,8 @@ art/export/<FACTION>/<BRANCH>/<asset-id>/
 
 The flat `art/export/<asset-id>/` folders from the 2026-12-08 LFS migration are still in place and still hold the migrated files; they have not been moved into the faction tree. Check both locations until they are.
 
+The Drive folder and exact file name of each Ascendant model are listed per unit in `art/ascendant-units-status.md`.
+
 ## Rules
 
 1. Fetch models from Drive, not from a GitHub checkout. A fresh clone may contain no models.
