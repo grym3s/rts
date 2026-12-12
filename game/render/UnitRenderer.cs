@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using Godot;
 using Rts.Sim.Combat;
@@ -7,6 +8,23 @@ using Rts.Sim.Core;
 using Rts.Sim.World;
 
 namespace Rts.Game;
+
+/// <summary>Smoothed per-frame ms of the render-side hot spots, read by Main's FPS_TEST line.
+/// EMA (0.9/0.1) like Main's own sim probes; zero when the probe did not run.</summary>
+internal static class RenderProbe
+{
+    public static double RendererMs;
+    public static double FxMs;
+    public static double PostMs;
+    public static double AudioMs;
+    public static double DiffsMs;
+    public static double WorldMs;
+    public static double PruneMs;
+    public static double TerrainMs;
+    public static double VeinsMs;
+
+    internal static void Ema(ref double field, double ms) => field = field * 0.9 + ms * 0.1;
+}
 
 /// <summary>Creates 3D views from sim state. Reads only; map X/Y maps to world X/Z.
 /// Batched MultiMesh layers draw hulls, selection rings, health bars, cargo, buildings without a
@@ -296,6 +314,7 @@ public partial class UnitRenderer : Node3D
     public override void _Process(double delta)
     {
         if (Units == null || _lastTick < 0) return;
+        var probe = Stopwatch.StartNew();
         var dt = (float)delta;
         _time += dt;
         var blend = (float)Main.DrawAlpha;
@@ -439,7 +458,11 @@ public partial class UnitRenderer : Node3D
         _hulls.End(); _rings.End(); _hpBack.End(); _hpFill.End(); _cargo.End();
         _pips.End(); _phaseRings.End(); _cloakRings.End(); _buildings.End(); _footprints.End();
         _targetLines.End(); _channelBeams.End();
+        var fxSw = Stopwatch.StartNew();
         _fx.Advance(delta);
+        fxSw.Stop();
+        RenderProbe.Ema(ref RenderProbe.RendererMs, probe.Elapsed.TotalMilliseconds);
+        RenderProbe.Ema(ref RenderProbe.FxMs, fxSw.Elapsed.TotalMilliseconds);
     }
 
     /// <summary>The GLB for a unit: buildings resolve through building-only fallbacks;
@@ -571,12 +594,11 @@ public partial class UnitRenderer : Node3D
             };
         }
         root.AddChild(model);
-        var animator = FindAnimationPlayer(model);
-        if (animator != null) ConfigureAnimationLoops(animator);
-
         var turret = ModelRegistry.FindPart(model, "Turret");
         var barrel = ModelRegistry.FindPart(model, "Barrel");
         var rotor = ModelRegistry.FindPart(model, "Rotor");
+        var animator = FindAnimationPlayer(model);
+        ConfigureClipLoopModes(animator);
 
         var view = new UnitView
         {
@@ -643,16 +665,6 @@ public partial class UnitRenderer : Node3D
         return b;
     }
 
-    private static void ConfigureAnimationLoops(AnimationPlayer animator)
-    {
-        if (animator.HasAnimation("fire") && animator.GetAnimation("fire") is { } fire)
-            fire.LoopMode = Animation.LoopModeEnum.None;
-        if (animator.HasAnimation("idle") && animator.GetAnimation("idle") is { } idle)
-            idle.LoopMode = Animation.LoopModeEnum.Linear;
-        if (animator.HasAnimation("move") && animator.GetAnimation("move") is { } move)
-            move.LoopMode = Animation.LoopModeEnum.Linear;
-    }
-
     private void UpdateAnimation(AnimationPlayer? animator, Unit unit, bool moving)
     {
         if (animator == null) return;
@@ -676,6 +688,18 @@ public partial class UnitRenderer : Node3D
 
     private static bool HasClip(AnimationPlayer player, string name) =>
         player.GetAnimationList().Contains(name);
+
+    /// <summary>Godot's glTF import gives every clip LOOP_NONE (rts-61w headless probe):
+    /// make idle/move wrap and keep fire one-shot, so UpdateAnimation can resume
+    /// locomotion after the shot clip finishes. Idempotent — pooled views share the
+    /// imported Animation resources.</summary>
+    private static void ConfigureClipLoopModes(AnimationPlayer? animator)
+    {
+        if (animator == null) return;
+        foreach (var clip in animator.GetAnimationList())
+            animator.GetAnimation(clip).LoopMode =
+                clip == "fire" ? Animation.LoopModeEnum.None : Animation.LoopModeEnum.Linear;
+    }
 
     private static AnimationPlayer? FindAnimationPlayer(Node node)
     {

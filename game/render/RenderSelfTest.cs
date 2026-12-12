@@ -115,6 +115,12 @@ public partial class RenderSelfTest : Node3D
         else
         {
             Check(animator.GetAnimationList().Contains("fire"), "rifleman.glb fire clip available");
+            // rts-61w: the glTF import gives every clip LOOP_NONE; the renderer must
+            // make idle/move wrap (LOOP_LINEAR) and keep fire one-shot (LOOP_NONE)
+            // so UpdateAnimation can resume locomotion after the shot clip.
+            Check(animator.GetAnimation("idle").LoopMode == Animation.LoopModeEnum.Linear, "idle clip loops (LOOP_LINEAR) after renderer configuration");
+            Check(animator.GetAnimation("move").LoopMode == Animation.LoopModeEnum.Linear, "move clip loops (LOOP_LINEAR) after renderer configuration");
+            Check(animator.GetAnimation("fire").LoopMode == Animation.LoopModeEnum.None, "fire clip stays one-shot (LOOP_NONE)");
             if (!animator.HasAnimationLibrary(""))
                 animator.AddAnimationLibrary("", new AnimationLibrary());
             var lib = animator.GetAnimationLibrary("");
@@ -187,6 +193,63 @@ public partial class RenderSelfTest : Node3D
                     { shadowed = keys[i]; break; }
             Check(shadowed.Length == 0, $"{tableName}: no fallback key is shadowed by a shorter earlier key (offender: {shadowed})");
             Check(!keys.Contains("air"), $"{tableName}: no bare 'air' fallback key");
+        }
+
+        // rts-61w: real GLB part discovery. ifv / rocket-barrage / flak-track export rigid
+        // Turret/Barrel mesh nodes (object origins at the bone pivots) so
+        // FindPart drives runtime yaw aim + recoil; vanguard-jet has neither.
+        foreach (var partId in new[] { "ifv", "rocket-barrage", "flak-track" })
+        {
+            var partScene = ModelRegistry.SceneFor(partId);
+            Check(partScene != null, $"{partId}.glb resolves");
+            if (partScene == null) continue;
+            var partModel = partScene.Instantiate<Node3D>();
+            AddChild(partModel);
+            var turretNode = ModelRegistry.FindPart(partModel, "Turret");
+            var barrelNode = ModelRegistry.FindPart(partModel, "Barrel");
+            Check(turretNode is MeshInstance3D, $"{partId} exposes a discoverable Turret MeshInstance3D");
+            Check(barrelNode is MeshInstance3D, $"{partId} exposes a discoverable Barrel MeshInstance3D");
+            // rts-nbl: Barrel must sit under Turret so recoil follows aim and
+            // yawing the turret carries the barrel geometry with it.
+            var barrelUnderTurret = false;
+            for (Node? n = barrelNode; n != null && n != partModel; n = n.GetParent())
+                if (ReferenceEquals(n, turretNode)) barrelUnderTurret = true;
+            Check(barrelUnderTurret, $"{partId} Barrel node is parented under Turret");
+            if (turretNode != null && barrelNode != null)
+            {
+                var barrelBefore = barrelNode.GlobalPosition;
+                turretNode.Position += new Vector3(1, 2, 3);
+                Check(barrelNode.GlobalPosition != barrelBefore, $"{partId} moving Turret moves Barrel geometry");
+                // rts-nbl: flak-track's bore sits 42 deg up, so the recoil axis
+                // (Basis * Back, same vector UnitRenderer slides along) must
+                // point down-and-back along the bore, not horizontally.
+                if (partId == "flak-track")
+                {
+                    var back = barrelNode.Basis * Vector3.Back;
+                    Check(back.Y < 0f && back.Z > 0f,
+                        $"flak-track BarrelBack points down-and-back along the 42 deg bore (got {back})");
+                }
+            }
+            partModel.Free();
+        }
+        var jetScene = ModelRegistry.SceneFor("vanguard-jet");
+        if (jetScene != null)
+        {
+            var jetModel = jetScene.Instantiate<Node3D>();
+            Check(ModelRegistry.FindPart(jetModel, "Turret") == null, "vanguard-jet has no Turret node (by design)");
+            jetModel.Free();
+        }
+        // rts-nbl: vanguard (carrier: weapon is its air wing) and shock-trooper
+        // (infantry: handheld gun) must not expose turret parts.
+        foreach (var bareId in new[] { "vanguard", "shock-trooper" })
+        {
+            var bareScene = ModelRegistry.SceneFor(bareId);
+            Check(bareScene != null, $"{bareId}.glb resolves");
+            if (bareScene == null) continue;
+            var bareModel = bareScene.Instantiate<Node3D>();
+            Check(ModelRegistry.FindPart(bareModel, "Turret") == null, $"{bareId} has no Turret node (by design)");
+            Check(ModelRegistry.FindPart(bareModel, "Barrel") == null, $"{bareId} has no Barrel node (by design)");
+            bareModel.Free();
         }
 
         // GRY-925: faction tinting on neutral assets — the rifleman GLB authors named coalition_* slots.

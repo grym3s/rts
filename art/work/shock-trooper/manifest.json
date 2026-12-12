@@ -1,0 +1,87 @@
+{
+  "schemaVersion": 1,
+  "id": "shock-trooper",
+  "displayName": "Shock Trooper",
+  "faction": "hegemony",
+  "role": "heavy-infantry",
+  "status": "animated-prototype",
+  "provenance": {
+    "sourceReferences": [],
+    "generatedBy": "Procedural Blender 5.0.1 authoring via blender --background (build_shock-trooper.py).",
+    "notes": "Original design. Broad-shouldered heavy infantry in slab chest armour and a bucket helmet with wide visor, carrying a belt-fed assault gun. Follows the conscript 16-joint humanoid rig pattern. Fully procedural; no image-to-3D generation. Neutral 'team_accent' material slot reserved for runtime faction tinting."
+  },
+  "sourceFiles": {
+    "blender": "art/work/shock-trooper/shock-trooper.blend",
+    "intermediates": [
+      "art/work/shock-trooper/build_shock-trooper.py"
+    ]
+  },
+  "exports": {
+    "gltfBinary": "art/export/shock-trooper/shock-trooper.glb",
+    "gameCopy": "game/assets/shock-trooper/shock-trooper.glb"
+  },
+  "rig": {
+    "bones": 16,
+    "names": [
+      "root",
+      "hips",
+      "chest",
+      "neck",
+      "head",
+      "arm_l",
+      "arm_r",
+      "fore_l",
+      "fore_r",
+      "thigh_l",
+      "thigh_r",
+      "shin_l",
+      "shin_r",
+      "foot_l",
+      "foot_r",
+      "rifle"
+    ],
+    "convention": "Blender Z-up, origin at feet, authored facing -Y then flipped to +Y; glTF export +Y up: Godot sees forward -Z, feet y=0.",
+    "nodes": "Single skinned mesh 'ShockTrooper'. No Turret/Barrel nodes: infantry carries a handheld gun, so ModelRegistry.FindPart returns null and the renderer skips turret aim (same as conscript/rifleman)."
+  },
+  "scale": "Rest-mesh bounds (Godot space, W x H x L): 0.90 x 1.95 x 0.90 m, measured from the installed GLB (rts-nbl). docs/readability.md heavy-infantry band.",
+  "animations": [
+    {
+      "name": "idle",
+      "fps": 24,
+      "loop": true
+    },
+    {
+      "name": "move",
+      "fps": 24,
+      "loop": true
+    },
+    {
+      "name": "fire",
+      "fps": 24,
+      "loop": false
+    }
+  ],
+  "mesh": {
+    "name": "ShockTrooper",
+    "vertices": 1902,
+    "materials": [
+      "shock_plate",
+      "shock_suit",
+      "equipment_dark",
+      "assault_gun",
+      "team_accent"
+    ],
+    "skinning": "single skinned mesh, whole-part vertex groups"
+  },
+  "review": {
+    "blenderOpened": true,
+    "godotImported": true,
+    "cameraScaleReviewed": false,
+    "notes": [
+      "validate_glb.py PASS on art/work, art/export and installed game/assets copies (rts-nbl).",
+      "Godot headless import pass (godot --headless --import via make asset-install).",
+      "rts-nbl: RenderSelfTest confirms ModelRegistry.FindPart finds no Turret/Barrel node (by design).",
+      "Visual review at RTS camera scale pending."
+    ]
+  }
+}

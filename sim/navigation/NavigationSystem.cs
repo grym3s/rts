@@ -17,6 +17,7 @@ public static class Pathfinding
     public static List<FixVec2>? FindPath(GameMap map, (int x, int y) start, (int x, int y) goal, MoveDomain domain = MoveDomain.Land)
     {
         if (!map.InBounds(goal.x, goal.y) || (domain != MoveDomain.Air && map.IsBlocked(goal.x, goal.y))) return null;
+        if (!map.InBounds(start.x, start.y)) throw new ArgumentOutOfRangeException(nameof(start));
         // T31: a goal inside a building footprint (attack it, walk up to it) means "next to it":
         // the open cell around the footprint nearest the start, ties by ring scan order.
         // T25: the same for a goal on terrain the domain can't stand on (a ship attacking a tank
@@ -26,23 +27,27 @@ public static class Pathfinding
 
         var w = map.Width;
         var size = w * map.Height;
-        var g = new int[size];       // cost << 10, fixed point
-        var cameFrom = new int[size];
-        var closed = new bool[size];
-        for (var i = 0; i < size; i++) { g[i] = int.MaxValue; cameFrom[i] = -1; }
+        var scratch = _scratch ??= new AStarScratch();
+        scratch.Reset(size);
+        var g = scratch.G;
+        var cameFrom = scratch.CameFrom;
+        var seen = scratch.Seen;
+        var closed = scratch.Closed;
+        var stamp = scratch.Stamp;
+        var heap = scratch.Heap;
 
-        // simple binary heap on (f, cell); ties broken by cell id => fully deterministic
-        var heap = new Heap(size);
         var si = start.y * w + start.x;
         var gi = goal.y * w + goal.x;
+        seen[si] = stamp;
         g[si] = 0;
+        cameFrom[si] = -1;
         heap.Push(Guess(start, goal), si);
 
         while (heap.Count > 0)
         {
             var (_, ci) = heap.Pop();
-            if (closed[ci]) continue;
-            closed[ci] = true;
+            if (closed[ci] == stamp) continue;
+            closed[ci] = stamp;
             if (ci == gi) return Reconstruct(map, cameFrom, ci, w, start);
 
             var cx = ci % w;
@@ -62,11 +67,12 @@ public static class Pathfinding
                 }
 
                 var ni = ny * w + nx;
-                if (closed[ni]) continue;
+                if (closed[ni] == stamp) continue;
                 var step = (n & 1) == 1 ? 1448 : 1024; // √2<<10 vs 1<<10
                 var ng = g[ci] + step;
-                if (ng < g[ni])
+                if (seen[ni] != stamp || ng < g[ni])
                 {
+                    seen[ni] = stamp;
                     g[ni] = ng;
                     cameFrom[ni] = ci;
                     heap.Push(ng + Guess((nx, ny), goal), ni);
@@ -74,6 +80,41 @@ public static class Pathfinding
             }
         }
         return null;
+    }
+
+    [ThreadStatic]
+    private static AStarScratch? _scratch;
+
+    /// <summary>Per-thread reusable A* arrays with generation stamps to avoid allocating and clearing
+    /// O(width * height) buffers on every FindPath call. Deterministic: stamp only tracks visited cells
+    /// within one call and never leaks state across calls.</summary>
+    private sealed class AStarScratch
+    {
+        public int[] G = Array.Empty<int>();
+        public int[] CameFrom = Array.Empty<int>();
+        public int[] Seen = Array.Empty<int>();
+        public int[] Closed = Array.Empty<int>();
+        public int Stamp;
+        public Heap Heap = new(1024);
+
+        public void Reset(int size)
+        {
+            if (G.Length < size)
+            {
+                G = new int[size];
+                CameFrom = new int[size];
+                Seen = new int[size];
+                Closed = new int[size];
+                Stamp = 0;
+            }
+            if (++Stamp == int.MaxValue)
+            {
+                Array.Clear(Seen);
+                Array.Clear(Closed);
+                Stamp = 1;
+            }
+            Heap.Clear();
+        }
     }
 
     private static List<FixVec2> Reconstruct(GameMap map, int[] cameFrom, int goalIdx, int w, (int x, int y) start)
@@ -134,6 +175,7 @@ public static class Pathfinding
         private int _n;
         public Heap(int cap) => _a = new (int, int)[cap + 1];
         public int Count => _n;
+        public void Clear() => _n = 0;
 
         public void Push(int f, int cell)
         {
@@ -250,88 +292,158 @@ public static class NavigationSystem
 
         // 3. separation: push overlapping pairs apart along the contact normal (each pair once).
         // A pushed unit must land in open space: if one side's slot is blocked, the other takes the full push.
+        var dtStep = Fix64.Ratio(1, SimWorld.TicksPerSecond);
         var list = units.Units;
-        for (var i = 0; i < list.Count; i++)
+        if (list.Count <= 32)
         {
-            for (var j = i + 1; j < list.Count; j++)
+            for (var i = 0; i < list.Count; i++)
             {
                 var a = list[i];
-                var b = list[j];
-                // T25: aircraft fly over surface units; only like layers push each other
-                if ((a.Domain == MoveDomain.Air) != (b.Domain == MoveDomain.Air)) continue;
-                // T28: structures never move. A footprint keeps units out of a building anyway. A
-                // bridge hut marks none: it is a marker units walk over (paths run through its
-                // cell, so pushing them off it would stall them there), and it never moves.
-                if (a.Building is { BridgeId: >= 0 } || b.Building is { BridgeId: >= 0 }) continue;
-                if (a.Inside != EntityId.None || b.Inside != EntityId.None) continue; // passengers ride (sim/transport)
+                if (a.Building is { BridgeId: >= 0 } || a.Inside != EntityId.None) continue;
+                var aAir = a.Domain == MoveDomain.Air;
                 var aFixed = a.Building != null;
-                var bFixed = b.Building != null;
-                if (aFixed && bFixed) continue;
-                var delta = b.Position - a.Position;
-                var minDist = a.Radius + b.Radius;
-                var min2 = minDist * minDist;
-                var d2 = delta.LengthSquared;
-                if (d2.Raw == 0)
+                var aRadius = a.Radius;
+                for (var j = i + 1; j < list.Count; j++)
+                    SeparatePair(map, orders, dtStep, a, aAir, aFixed, aRadius, list[j]);
+            }
+        }
+        else
+        {
+            // Deterministic spatial grid: collects candidate neighbors j > i from the 3x3 cell
+            // neighborhood, sorts j ascending, and executes SeparatePair in the exact same (i, j)
+            // order as the pairwise loop -> bit-for-bit identical hashes in O(N) instead of O(N^2).
+            var maxRadius = Fix64.Zero;
+            var maxSpeedL1 = Fix64.Zero;
+            for (var i = 0; i < list.Count; i++)
+            {
+                var u = list[i];
+                if (u.Building is { BridgeId: >= 0 } || u.Inside != EntityId.None) continue;
+                if (u.Radius > maxRadius) maxRadius = u.Radius;
+                var s = Fix64.Abs(u.Velocity.X) + Fix64.Abs(u.Velocity.Y);
+                if (s > maxSpeedL1) maxSpeedL1 = s;
+            }
+            var cellSize = Math.Max(4, (maxRadius * 4 + maxSpeedL1 * dtStep * 4).ToIntFloor() + 2);
+            var gridW = Math.Max(1, (map.Width + cellSize - 1) / cellSize);
+            var gridH = Math.Max(1, (map.Height + cellSize - 1) / cellSize);
+            var grid = _sepGrid ??= new SeparationGrid();
+            grid.Reset(gridW * gridH, list.Count);
+            var cellHead = grid.CellHead;
+            var cellStamp = grid.CellStamp;
+            var next = grid.Next;
+            var unitCellX = grid.UnitCellX;
+            var unitCellY = grid.UnitCellY;
+            var candStamp = grid.CandStamp;
+            var stamp = grid.Stamp;
+
+            for (var i = 0; i < list.Count; i++)
+            {
+                var u = list[i];
+                if (u.Building is { BridgeId: >= 0 } || u.Inside != EntityId.None) { unitCellX[i] = -1; continue; }
+                var cx = Math.Clamp(u.Position.X.ToIntFloor() / cellSize, 0, gridW - 1);
+                var cy = Math.Clamp(u.Position.Y.ToIntFloor() / cellSize, 0, gridH - 1);
+                unitCellX[i] = cx;
+                unitCellY[i] = cy;
+                var ci = cy * gridW + cx;
+                next[i] = cellStamp[ci] == stamp ? cellHead[ci] : -1;
+                cellStamp[ci] = stamp;
+                cellHead[ci] = i;
+            }
+
+            var cand = grid.Cand;
+            for (var i = 0; i < list.Count; i++)
+            {
+                if (unitCellX[i] < 0) continue;
+                var a = list[i];
+                var aAir = a.Domain == MoveDomain.Air;
+                var aFixed = a.Building != null;
+                var aRadius = a.Radius;
+
+                // Use a's LIVE cell (handles any prior push that moved a across a cell boundary)
+                var cx = Math.Clamp(a.Position.X.ToIntFloor() / cellSize, 0, gridW - 1);
+                var cy = Math.Clamp(a.Position.Y.ToIntFloor() / cellSize, 0, gridH - 1);
+                var candCount = 0;
+                if (++grid.CandToken == int.MaxValue) { Array.Clear(candStamp); grid.CandToken = 1; }
+                var candToken = grid.CandToken;
+
+                void CollectNeighborhood(int ncx, int ncy, int minJ)
                 {
-                    // perfectly coincident (rare): deterministic kick along +X to whichever side is open
-                    if (!aFixed && IsPointWalkable(map, a.Position + new FixVec2(Fix64.Ratio(1, 16), Fix64.Zero), a.Radius, a.Domain))
-                        a.Position += new FixVec2(Fix64.Ratio(1, 16), Fix64.Zero);
-                    if (!bFixed && IsPointWalkable(map, b.Position + new FixVec2(Fix64.Ratio(1, 16), Fix64.Zero), b.Radius, b.Domain))
-                        b.Position += new FixVec2(Fix64.Ratio(1, 16), Fix64.Zero);
-                    continue;
-                }
-                // chokepoint anti-jitter (GRY-924 review fix): closing-rate damping. A pair
-                // driving toward each other sheds its closing velocity along the contact
-                // normal once contact is due within this tick, so it settles at contact
-                // instead of grinding (penetrate, push back, penetrate every tick). The
-                // position push still resolves exactly the actual overlap. Pure Fix64 math.
-                var closingDot = (a.Velocity - b.Velocity).Dot(delta); // sign only before normalizing
-                if (d2 >= min2 && closingDot <= Fix64.Zero) continue;
-                var d = Fix64.Sqrt(d2);
-                var dir = delta.Normalized();
-                var overlap = minDist - d;
-                var closing = closingDot / d; // closing rate along the contact normal
-                if (closing > Fix64.Zero)
-                {
-                    // The damping applies to a true head-on pair: opposing travel (velocity dot
-                    // < 0) and each unit's order target on the far side of the other, so they
-                    // must pass through each other's line. Same-direction squads converging on
-                    // a shared waypoint keep the plain push and squeeze past.
-                    var headOn = a.Velocity.Dot(b.Velocity) < Fix64.Zero
-                        && orders.TryGetValue(a.Id, out var oa) && orders.TryGetValue(b.Id, out var ob)
-                        && (oa.Target - b.Position).Dot(dir) > Fix64.Zero
-                        && (ob.Target - a.Position).Dot(dir) < Fix64.Zero;
-                    if (headOn && overlap + closing * Fix64.Ratio(1, SimWorld.TicksPerSecond) > Fix64.Zero)
+                    var y0 = ncy > 0 ? ncy - 1 : 0;
+                    var y1 = ncy + 1 < gridH ? ncy + 1 : gridH - 1;
+                    var x0 = ncx > 0 ? ncx - 1 : 0;
+                    var x1 = ncx + 1 < gridW ? ncx + 1 : gridW - 1;
+                    for (var ny = y0; ny <= y1; ny++)
                     {
-                        // shed the closing component so integration cannot drive the pair into overlap
-                        var share = closing * Fix64.Half;
-                        a.Velocity -= dir * share;
-                        b.Velocity += dir * share;
-                        // slide past: nudge the pair sideways (lower store index north-side) so
-                        // they pass instead of freezing when room exists; walls drop the nudge
-                        var perp = new FixVec2(-dir.Y, dir.X);
-                        var slip = closing * Fix64.Quarter;
-                        a.Velocity += perp * slip;
-                        b.Velocity -= perp * slip;
+                        var rowOff = ny * gridW;
+                        for (var nx = x0; nx <= x1; nx++)
+                        {
+                            var ci = rowOff + nx;
+                            if (cellStamp[ci] != stamp) continue;
+                            for (var node = cellHead[ci]; node != -1; node = next[node])
+                            {
+                                var jCand = grid.NodeUnit[node];
+                                if (jCand <= minJ || candStamp[jCand] == candToken) continue;
+                                candStamp[jCand] = candToken;
+                                cand[candCount++] = jCand;
+                            }
+                        }
                     }
-                    if (overlap <= Fix64.Zero) continue;
                 }
-                if (overlap <= Fix64.Zero) continue;
-                if (aFixed || bFixed)
+
+                CollectNeighborhood(cx, cy, i);
+                // Insertion sort ascending by store index j (exact original order)
+                for (var k = 1; k < candCount; k++)
                 {
-                    var mover = aFixed ? b : a;
-                    var away = aFixed ? dir : FixVec2.Zero - dir;
-                    var moved = mover.Position + away * overlap;
-                    if (IsPointWalkable(map, moved, mover.Radius, mover.Domain)) mover.Position = moved;
-                    continue;
+                    var key = cand[k];
+                    var m = k - 1;
+                    while (m >= 0 && cand[m] > key) { cand[m + 1] = cand[m]; m--; }
+                    cand[m + 1] = key;
                 }
-                var push = overlap * Fix64.Half;
-                var aNext = a.Position - dir * push;
-                var bNext = b.Position + dir * push;
-                var aOk = IsPointWalkable(map, aNext, a.Radius, a.Domain);
-                var bOk = IsPointWalkable(map, bNext, b.Radius, b.Domain);
-                if (aOk) a.Position = aNext; else push *= 2; // wall absorbs a's share
-                if (bOk) b.Position = bNext;
+                for (var k = 0; k < candCount; k++)
+                {
+                    var j = cand[k];
+                    var b = list[j];
+                    var prevBx = b.Position.X.Raw;
+                    var prevBy = b.Position.Y.Raw;
+                    var prevAx = a.Position.X.Raw;
+                    var prevAy = a.Position.Y.Raw;
+                    SeparatePair(map, orders, dtStep, a, aAir, aFixed, aRadius, b);
+                    // If b was pushed into a new cell, add an entry in its new cell so later i see it
+                    if (b.Position.X.Raw != prevBx || b.Position.Y.Raw != prevBy)
+                    {
+                        var nbx = Math.Clamp(b.Position.X.ToIntFloor() / cellSize, 0, gridW - 1);
+                        var nby = Math.Clamp(b.Position.Y.ToIntFloor() / cellSize, 0, gridH - 1);
+                        if (nbx != unitCellX[j] || nby != unitCellY[j])
+                        {
+                            unitCellX[j] = nbx;
+                            unitCellY[j] = nby;
+                            var bci = nby * gridW + nbx;
+                            var node = grid.AddNode(j, cellStamp[bci] == stamp ? cellHead[bci] : -1);
+                            next = grid.Next;
+                            cellStamp[bci] = stamp;
+                            cellHead[bci] = node;
+                        }
+                    }
+                    // If a was pushed into a new cell mid-loop, collect any new j > current j in sorted order
+                    if (a.Position.X.Raw != prevAx || a.Position.Y.Raw != prevAy)
+                    {
+                        var nax = Math.Clamp(a.Position.X.ToIntFloor() / cellSize, 0, gridW - 1);
+                        var nay = Math.Clamp(a.Position.Y.ToIntFloor() / cellSize, 0, gridH - 1);
+                        if (nax != cx || nay != cy)
+                        {
+                            cx = nax; cy = nay;
+                            var oldCount = candCount;
+                            CollectNeighborhood(cx, cy, j);
+                            // Insert any newly discovered j > current j into the remaining sorted tail
+                            for (var p = oldCount; p < candCount; p++)
+                            {
+                                var key = cand[p];
+                                var m = p - 1;
+                                while (m > k && cand[m] > key) { cand[m + 1] = cand[m]; m--; }
+                                cand[m + 1] = key;
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -340,19 +452,171 @@ public static class NavigationSystem
         {
             if (u.Velocity == FixVec2.Zero) continue;
             var dt = Fix64.Ratio(1, SimWorld.TicksPerSecond);
-            var next = u.Position + u.Velocity * dt;
+            var nextPos = u.Position + u.Velocity * dt;
             // slide: reject per axis against blocked cells (a unit's point must stay in walkable cells)
-            if (IsPointWalkable(map, next, u.Radius, u.Domain)) u.Position = next;
+            if (IsPointWalkable(map, nextPos, u.Radius, u.Domain)) u.Position = nextPos;
             else
             {
-                var nextX = new FixVec2(next.X, u.Position.Y);
+                var nextX = new FixVec2(nextPos.X, u.Position.Y);
                 if (IsPointWalkable(map, nextX, u.Radius, u.Domain)) { u.Position = nextX; u.Velocity = new FixVec2(u.Velocity.X, Fix64.Zero); }
                 else
                 {
-                    var nextY = new FixVec2(u.Position.X, next.Y);
+                    var nextY = new FixVec2(u.Position.X, nextPos.Y);
                     if (IsPointWalkable(map, nextY, u.Radius, u.Domain)) { u.Position = nextY; u.Velocity = new FixVec2(Fix64.Zero, u.Velocity.Y); }
                 }
             }
+        }
+    }
+
+    private static void SeparatePair(GameMap map, Dictionary<EntityId, MoveOrder> orders, Fix64 dtStep,
+        Unit a, bool aAir, bool aFixed, Fix64 aRadius, Unit b)
+    {
+        // T25: aircraft fly over surface units; only like layers push each other
+        if (aAir != (b.Domain == MoveDomain.Air)) return;
+        // T28: structures never move. A footprint keeps units out of a building anyway. A
+        // bridge hut marks none: it is a marker units walk over (paths run through its
+        // cell, so pushing them off it would stall them there), and it never moves.
+        if (b.Building is { BridgeId: >= 0 }) return;
+        if (b.Inside != EntityId.None) return; // passengers ride (sim/transport)
+        var bFixed = b.Building != null;
+        if (aFixed && bFixed) return;
+        var dx = b.Position.X - a.Position.X;
+        var dy = b.Position.Y - a.Position.Y;
+        var minDist = aRadius + b.Radius;
+        var dvx = a.Velocity.X - b.Velocity.X;
+        var dvy = a.Velocity.Y - b.Velocity.Y;
+        // Exact O(1) prefilter before Sqrt / Normalized / dictionary lookups:
+        // contact within one tick requires d < minDist + closing * dt <= minDist + (|dvx| + |dvy|) * dt.
+        // Adding 2^17 raw units (~0.00003 cells) absorbs all fixed-point rounding so no closing pair is ever skipped.
+        var reach = (dvx.Raw == 0 && dvy.Raw == 0)
+            ? minDist
+            : minDist + (Fix64.Abs(dvx) + Fix64.Abs(dvy)) * dtStep + Fix64.FromRaw(1L << 17);
+        // Guard reach >= 2^17 raw units so pairs whose squared distance rounds to 0 never skip the coincident kick.
+        if (reach.Raw >= (1L << 17) && (Fix64.Abs(dx) >= reach || Fix64.Abs(dy) >= reach)) return;
+        var delta = new FixVec2(dx, dy);
+        var min2 = minDist * minDist;
+        var d2 = delta.LengthSquared;
+        if (d2.Raw == 0)
+        {
+            // perfectly coincident (rare): deterministic kick along +X to whichever side is open
+            if (!aFixed && IsPointWalkable(map, a.Position + new FixVec2(Fix64.Ratio(1, 16), Fix64.Zero), a.Radius, a.Domain))
+                a.Position += new FixVec2(Fix64.Ratio(1, 16), Fix64.Zero);
+            if (!bFixed && IsPointWalkable(map, b.Position + new FixVec2(Fix64.Ratio(1, 16), Fix64.Zero), b.Radius, b.Domain))
+                b.Position += new FixVec2(Fix64.Ratio(1, 16), Fix64.Zero);
+            return;
+        }
+        if (d2 >= min2 && (dvx.Raw == 0 && dvy.Raw == 0 || d2 >= reach * reach)) return;
+        // chokepoint anti-jitter (GRY-924 review fix): closing-rate damping. A pair
+        // driving toward each other sheds its closing velocity along the contact
+        // normal once contact is due within this tick, so it settles at contact
+        // instead of grinding (penetrate, push back, penetrate every tick). The
+        // position push still resolves exactly the actual overlap. Pure Fix64 math.
+        var closingDot = new FixVec2(dvx, dvy).Dot(delta); // sign only before normalizing
+        if (d2 >= min2 && closingDot <= Fix64.Zero) return;
+        var d = Fix64.Sqrt(d2);
+        var dir = delta * (Fix64.One / d); // matches FixVec2.Normalized() without a second Sqrt
+        var overlap = minDist - d;
+        var closing = closingDot / d; // closing rate along the contact normal
+        if (closing > Fix64.Zero)
+        {
+            // The damping applies to a true head-on pair: opposing travel (velocity dot
+            // < 0) and each unit's order target on the far side of the other, so they
+            // must pass through each other's line. Same-direction squads converging on
+            // a shared waypoint keep the plain push and squeeze past.
+            var headOn = a.Velocity.Dot(b.Velocity) < Fix64.Zero
+                && orders.TryGetValue(a.Id, out var oa) && orders.TryGetValue(b.Id, out var ob)
+                && (oa.Target - b.Position).Dot(dir) > Fix64.Zero
+                && (ob.Target - a.Position).Dot(dir) < Fix64.Zero;
+            if (headOn && overlap + closing * dtStep > Fix64.Zero)
+            {
+                // shed the closing component so integration cannot drive the pair into overlap
+                var share = closing * Fix64.Half;
+                a.Velocity -= dir * share;
+                b.Velocity += dir * share;
+                // slide past: nudge the pair sideways (lower store index north-side) so
+                // they pass instead of freezing when room exists; walls drop the nudge
+                var perp = new FixVec2(-dir.Y, dir.X);
+                var slip = closing * Fix64.Quarter;
+                a.Velocity += perp * slip;
+                b.Velocity -= perp * slip;
+            }
+            if (overlap <= Fix64.Zero) return;
+        }
+        if (overlap <= Fix64.Zero) return;
+        if (aFixed || bFixed)
+        {
+            var mover = aFixed ? b : a;
+            var away = aFixed ? dir : FixVec2.Zero - dir;
+            var moved = mover.Position + away * overlap;
+            if (IsPointWalkable(map, moved, mover.Radius, mover.Domain)) mover.Position = moved;
+            return;
+        }
+        var push = overlap * Fix64.Half;
+        var aNext = a.Position - dir * push;
+        var bNext = b.Position + dir * push;
+        var aOk = IsPointWalkable(map, aNext, a.Radius, a.Domain);
+        var bOk = IsPointWalkable(map, bNext, b.Radius, b.Domain);
+        if (aOk) a.Position = aNext; else push *= 2; // wall absorbs a's share
+        if (bOk) b.Position = bNext;
+    }
+
+    [ThreadStatic]
+    private static SeparationGrid? _sepGrid;
+
+    private sealed class SeparationGrid
+    {
+        public int[] CellHead = Array.Empty<int>();
+        public int[] CellStamp = Array.Empty<int>();
+        public int[] Next = Array.Empty<int>();
+        public int[] NodeUnit = Array.Empty<int>();
+        public int[] UnitCellX = Array.Empty<int>();
+        public int[] UnitCellY = Array.Empty<int>();
+        public int[] Cand = Array.Empty<int>();
+        public int[] CandStamp = Array.Empty<int>();
+        public int Stamp;
+        public int CandToken;
+        private int _nodeCount;
+
+        public void Reset(int cellCount, int unitCount)
+        {
+            if (CellHead.Length < cellCount)
+            {
+                CellHead = new int[cellCount];
+                CellStamp = new int[cellCount];
+                Stamp = 0;
+            }
+            if (++Stamp == int.MaxValue)
+            {
+                Array.Clear(CellStamp);
+                Stamp = 1;
+            }
+            if (UnitCellX.Length < unitCount)
+            {
+                UnitCellX = new int[unitCount];
+                UnitCellY = new int[unitCount];
+                Cand = new int[unitCount];
+                CandStamp = new int[unitCount];
+            }
+            if (Next.Length < unitCount * 2)
+            {
+                Next = new int[Math.Max(unitCount * 2, 64)];
+                NodeUnit = new int[Next.Length];
+            }
+            for (var i = 0; i < unitCount; i++) NodeUnit[i] = i;
+            _nodeCount = unitCount;
+        }
+
+        public int AddNode(int unitIndex, int nextNode)
+        {
+            if (_nodeCount == Next.Length)
+            {
+                Array.Resize(ref Next, Next.Length * 2);
+                Array.Resize(ref NodeUnit, NodeUnit.Length * 2);
+            }
+            var idx = _nodeCount++;
+            NodeUnit[idx] = unitIndex;
+            Next[idx] = nextNode;
+            return idx;
         }
     }
 
