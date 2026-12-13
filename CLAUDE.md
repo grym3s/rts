@@ -41,3 +41,14 @@ Built on ICM: folders carry architecture, each working folder has a `CONTEXT.md`
 3. Update the `CONTEXT.md` of any folder whose boundary you changed, in the same PR.
 4. Don't load `map/` wholesale — use the effects index and open one card.
 5. Validate with `make check test` before reporting done.
+
+## Branches and other people's work
+
+Several people and agents work in this repo, each on their own branches. Anyone may push to `main` and pull from any branch.
+
+1. Never delete a branch, whether remote or local-tracking, and never close someone else's PR. That includes "cleanup" after a merge. Only the branch's owner removes it.
+2. Never force-push, rebase or reset any branch you did not create, and never force-push `main`.
+3. To bring someone else's work in, merge their branch into yours or into `main`. Do not cherry-pick it in a way that drops or rewrites their commits.
+4. This repo has "delete branch on merge" turned on. Pushing commits from someone's open PR to `main` marks that PR merged and GitHub deletes their branch under your name. Before pushing to `main`, check whether it contains commits from an open PR. If it does, merge that PR through GitHub instead, or ask first.
+5. After any push to `main`, list the remote branches. If any branch disappeared, push it back at its last commit (`git push origin <sha>:refs/heads/<name>`) and say so.
+6. Never delete or overwrite files, docs or content that someone else wrote unless you were explicitly asked to. When in doubt, ask.

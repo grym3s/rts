@@ -6,4 +6,4 @@ Writes: nothing else. Sources live under `art/`; this folder is disposable from 
 Tests: `make godot-test` (import + headless run + smoke). `make check` enforces this CONTEXT.md.
 Do NOT: store the only copy of a source model here; import anything not approved in `art/export/`; reference these assets from `sim/`.
 Change impact: `game/render/CONTEXT.md` when a renderer starts consuming an asset; `docs/asset-pipeline.md` step 5.
-Known limits (2026-09-26): `rifleman/` contains the first designed, rigged, animated rifleman GLB (built by `build_rifleman.py`). The 3D renderer instantiates the GLB directly, with capsule fallback and optional `idle`/`move`/`fire` clips.
+Known limits (2026-12-02): contains all 15 Wave C1+C2 rigged and animated GLBs (`adept`, `bastion-gunship`, `bulwark`, `coalition-construction-yard`, `coalition-guard-turret`, `coalition-refinery`, `collector`, `conscript`, `engineer`, `foundry-crawler`, `gunboat`, `lancer-mbt`, `mobile-command`, `rifleman`, `seed-core`) with `Skeleton3D` rigs and `idle`/`move`/`fire` clips; unmatched catalog entries fall back via `ModelRegistry` or render as batched proxy meshes.

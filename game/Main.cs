@@ -5,9 +5,9 @@ using Godot;
 using Rts.Game.Ui;
 using Rts.Game.World;
 using Rts.Sim.Core;
-using Rts.Sim.Orders;
 using Rts.Sim.Economy;
 using Rts.Sim.Match;
+using Rts.Sim.Orders;
 using Rts.Sim.Power;
 using Rts.Sim.Setup;
 using Rts.Sim.Units;
@@ -49,12 +49,14 @@ public partial class Main : Node3D
     private SelectionOverlay _selectionOverlay = null!;
     private RtsCamera _camera = null!;
     private TerrainBuilder _terrain = null!;
+    private Terrain3DBuilder _terrain3d = null!;
     private VeinVisuals _veins = null!;
     private BridgeVisuals _bridgeVisuals = null!;
     private RtsAudioController _audio = null!;
     private HudBridge _bridge = null!;
 
     // audio diff state (no sim events exist for these completions)
+    private int _localFaction;
     private int _underConstruction;
     private int _queueTotal;
     private bool _lowPower;
@@ -85,6 +87,10 @@ public partial class Main : Node3D
         _terrain = new TerrainBuilder { Name = "Terrain" };
         AddChild(_terrain);
         _terrain.Build(_map);
+
+        _terrain3d = new Terrain3DBuilder { Name = "Terrain3D" };
+        AddChild(_terrain3d);
+        _terrain3d.Build(_map);
 
         _veins = new VeinVisuals { Name = "Veins" };
         AddChild(_veins);
@@ -124,7 +130,8 @@ public partial class Main : Node3D
             Camera = camera,
             Emit = IssueOrder,
             CurrentTick = () => _sim.Tick,
-            EnemiesOf = id => _units.Find(new EntityId(id)) is { } u && u.Faction != 0,
+            EnemiesOf = id => _units.Find(new EntityId(id)) is { } u && u.Faction != _localFaction,
+            Faction = _localFaction,
         };
         _input.VeinAt = FindVeinUnder;
         _input.BridgeAt = p => _bridges.At(GameMap.CellOf(p.X), GameMap.CellOf(p.Y))?.Id;
@@ -175,6 +182,7 @@ public partial class Main : Node3D
             Visibility = _renderer.Visibility,
             SelectedIds = () => _selection.Selected,
             Emit = c => _outbox.Add(c),
+            LocalFactionChanged = OnLocalFactionChanged,
             UiSound = PlayHudSound,
         };
         AddChild(_bridge);
@@ -228,6 +236,24 @@ public partial class Main : Node3D
         return best;
     }
 
+    private void OnLocalFactionChanged(int faction)
+    {
+        _localFaction = faction;
+        _renderer.LocalFaction = faction;
+        _input.Faction = faction;
+        _selection.BoxSelect(System.Array.Empty<int>(), false);
+        _renderer.CaptureSnapshot(_sim.Tick);
+        _underConstruction = 0;
+        _queueTotal = 0;
+        foreach (var u in _units.Units)
+            if (u.Faction == _localFaction && u.Building is { } b)
+            {
+                if (b.ConstructionRemaining > 0) _underConstruction++;
+                _queueTotal += b.Queue.Count;
+            }
+        _lowPower = _power.IsLowPower(_localFaction);
+    }
+
     /// <summary>Completion sounds the sim does not emit events for: construction done, a
     /// trained unit left the queue, and the low-power alarm on its rising edge.</summary>
     private void AudioDiffs()
@@ -235,7 +261,7 @@ public partial class Main : Node3D
         var under = 0;
         var queueTotal = 0;
         foreach (var u in _units.Units)
-            if (u.Building is { } b)
+            if (u.Faction == _localFaction && u.Building is { } b)
             {
                 if (b.ConstructionRemaining > 0) under++;
                 queueTotal += b.Queue.Count;
@@ -244,7 +270,7 @@ public partial class Main : Node3D
         if (queueTotal < _queueTotal) _audio.PlayUnitReady();
         _underConstruction = under;
         _queueTotal = queueTotal;
-        var low = _power.IsLowPower(0);
+        var low = _power.IsLowPower(_localFaction);
         if (low && !_lowPower) _audio.PlayLowPowerAlarm();
         _lowPower = low;
     }
@@ -264,7 +290,10 @@ public partial class Main : Node3D
         var p95 = sorted[System.Math.Min(sorted.Count - 1, (int)(sorted.Count * 0.95))];
         GD.Print($"FPS_TEST scenario={_scenarioId} units={_units.Units.Count} frames={_frameMs.Count} " +
             $"fps_avg={1000.0 / avg:F1} fps_min={1000.0 / sorted[^1]:F1} frame_ms_avg={avg:F2} " +
-            $"frame_ms_p95={p95:F2} sim_ms_step={_simMs:F2} sim_step_ms={_stepMs:F2} snapshot_ms={_snapMs:F2} tick={_sim.Tick}");
+            $"frame_ms_p95={p95:F2} sim_ms_step={_simMs:F2} sim_step_ms={_stepMs:F2} snapshot_ms={_snapMs:F2} " +
+            $"post_ms={RenderProbe.PostMs:F2} audio_ms={RenderProbe.AudioMs:F2} diffs_ms={RenderProbe.DiffsMs:F2} " +
+            $"prune_ms={RenderProbe.PruneMs:F2} terrain_ms={RenderProbe.TerrainMs:F2} veins_ms={RenderProbe.VeinsMs:F2} " +
+            $"bridges_ms={RenderProbe.WorldMs:F2} renderer_ms={RenderProbe.RendererMs:F2} fx_ms={RenderProbe.FxMs:F2} tick={_sim.Tick}");
         GetTree().Quit();
     }
 
@@ -401,12 +430,28 @@ public partial class Main : Node3D
         _snapMs = _snapMs * 0.9 + snapSw.Elapsed.TotalMilliseconds * 0.1;
         stepSw.Reset();
         snapSw.Reset();
+        var seg = Stopwatch.StartNew();
         _audio.OnSimEvents(_sim.Events);
+        RenderProbe.Ema(ref RenderProbe.AudioMs, seg.Elapsed.TotalMilliseconds);
+        seg.Restart();
         AudioDiffs();
+        RenderProbe.Ema(ref RenderProbe.DiffsMs, seg.Elapsed.TotalMilliseconds);
+        seg.Restart();
         _selection.Prune(id => _units.Find(new EntityId(id)) != null);
+        RenderProbe.Ema(ref RenderProbe.PruneMs, seg.Elapsed.TotalMilliseconds);
+        seg.Restart();
         _terrain.UpdateBridges(_bridges);
+        RenderProbe.Ema(ref RenderProbe.TerrainMs, seg.Elapsed.TotalMilliseconds);
+        seg.Restart();
         _veins.Update(_econ.Veins);
+        RenderProbe.Ema(ref RenderProbe.VeinsMs, seg.Elapsed.TotalMilliseconds);
+        seg.Restart();
         _bridgeVisuals.Update(_bridges, _map);
+        RenderProbe.Ema(ref RenderProbe.WorldMs, seg.Elapsed.TotalMilliseconds);
+        seg.Stop();
+        RenderProbe.Ema(ref RenderProbe.PostMs,
+            RenderProbe.AudioMs + RenderProbe.DiffsMs + RenderProbe.PruneMs
+            + RenderProbe.TerrainMs + RenderProbe.VeinsMs + RenderProbe.WorldMs);
         sw.Stop();
         _simMs = _simMs * 0.9 + sw.Elapsed.TotalMilliseconds * 0.1;
         DrawAlpha = _accumulator / step;

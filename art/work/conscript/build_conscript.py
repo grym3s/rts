@@ -8,12 +8,12 @@ greatcoat, wide-brim broad helmet, heavy shoulder plates, mass-produced rifle.
 Follows the rifleman rig pattern (16 joints).
 
 Coordinate contract:
-  - Blender Z-up, origin at feet, unit faces -Y.
-  - Down-limbs rolled -90: local +Y pitches forward, local Z twists.
+  - Blender Z-up, origin at feet. Parts are authored facing -Y, then rotated
+    180 deg about Z to face +Y before binding/baking.
   - glTF export +Y up: Godot sees forward = -Z, feet at y=0.
   - Single skinned mesh 'Conscript'; one vertex group per bone, whole-part weights.
   - 'team_accent' material slot is neutral grey for runtime faction tinting.
-  - Actions: idle / move / fire (looping clips at 24 fps).
+  - Actions: idle / move (looping) and fire (11-frame one-shot) at 24 fps.
 """
 
 import bpy
@@ -40,8 +40,7 @@ def link(obj):
 # ---------------------------------------------------------------- materials
 def pbr(name, color, metallic=0.0, rough=0.75, emit=None, emit_strength=0.0):
     mat = bpy.data.materials.new(name)
-    mat.use_nodes = True
-    bsdf = mat.node_tree.nodes["Principled BSDF"]
+    bsdf = next(n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
     bsdf.inputs["Base Color"].default_value = (*color, 1.0)
     bsdf.inputs["Metallic"].default_value = metallic
     bsdf.inputs["Roughness"].default_value = rough
@@ -51,12 +50,12 @@ def pbr(name, color, metallic=0.0, rough=0.75, emit=None, emit_strength=0.0):
     return mat
 
 
-mat_coat = pbr("greatcoat_iron", (0.09, 0.09, 0.10), metallic=0.25, rough=0.85)
-mat_plate = pbr("hegemony_plate", (0.19, 0.19, 0.21), metallic=0.6, rough=0.45)
+mat_coat = pbr("greatcoat_iron", (0.50, 0.42, 0.34), metallic=0.25, rough=0.80)
+mat_plate = pbr("hegemony_plate", (0.55, 0.46, 0.36), metallic=0.55, rough=0.45)
 mat_leather = pbr("boots_leather", (0.06, 0.05, 0.045), metallic=0.0, rough=0.9)
 mat_dark = pbr("equipment_dark", (0.035, 0.04, 0.045), metallic=0.2, rough=0.6)
 mat_gun = pbr("mass_rifle", (0.05, 0.05, 0.055), metallic=0.5, rough=0.45)
-mat_accent = pbr("team_accent", (0.55, 0.55, 0.55), metallic=0.3, rough=0.5)
+mat_accent = pbr("team_accent", (0.70, 0.70, 0.72), metallic=0.15, rough=0.5)
 
 # ---------------------------------------------------------------- skeleton
 SHOULDER_L = Vector((0.25, 0.010, 1.28))
@@ -103,10 +102,10 @@ bpy.ops.object.mode_set(mode='OBJECT')
 # (bone, material, primitive, args, world_centre, tag)
 # primitive: 'box'(dx,dy,dz) | 'cyl'(r, depth, verts) | 'ico'(r)
 PARTS = [
-    ("thigh_l", mat_coat, "box", (0.16, 0.18, 0.36), (0.12, 0, 0.78), None),
-    ("thigh_r", mat_coat, "box", (0.16, 0.18, 0.36), (-0.12, 0, 0.78), None),
-    ("shin_l", mat_leather, "box", (0.14, 0.16, 0.34), (0.12, 0, 0.40), None),
-    ("shin_r", mat_leather, "box", (0.14, 0.16, 0.34), (-0.12, 0, 0.40), None),
+    ("thigh_l", mat_coat, "box", (0.16, 0.18, 0.36), (0.12, 0, 0.77), None),
+    ("thigh_r", mat_coat, "box", (0.16, 0.18, 0.36), (-0.12, 0, 0.77), None),
+    ("shin_l", mat_leather, "box", (0.14, 0.16, 0.44), (0.12, 0, 0.39), None),
+    ("shin_r", mat_leather, "box", (0.14, 0.16, 0.44), (-0.12, 0, 0.39), None),
     ("foot_l", mat_leather, "box", (0.15, 0.27, 0.10), (0.12, -0.045, 0.05), None),
     ("foot_r", mat_leather, "box", (0.15, 0.27, 0.10), (-0.12, -0.045, 0.05), None),
     ("foot_l", mat_plate, "box", (0.155, 0.10, 0.13), (0.12, -0.12, 0.115), None),
@@ -120,10 +119,10 @@ PARTS = [
     ("chest", mat_plate, "box", (0.20, 0.16, 0.26), (0, 0.19, 1.42), "bevel03"),
     ("arm_l", mat_plate, "box", (0.19, 0.20, 0.14), SHOULDER_L + Vector((0.02, 0, -0.03)), "bevel03"),
     ("arm_r", mat_plate, "box", (0.19, 0.20, 0.14), SHOULDER_R + Vector((-0.02, 0, -0.03)), "bevel03"),
-    ("arm_l", mat_coat, "box", (0.10, 0.11, 0.26), (SHOULDER_L + ELBOW_L) / 2, None),
-    ("arm_r", mat_coat, "box", (0.10, 0.11, 0.26), (SHOULDER_R + ELBOW_R) / 2, None),
-    ("fore_l", mat_plate, "box", (0.10, 0.20, 0.10), (ELBOW_L + HAND_L) / 2, None),
-    ("fore_r", mat_plate, "box", (0.10, 0.20, 0.10), (ELBOW_R + HAND_R) / 2, None),
+    ("arm_l", mat_coat, "box", (0.14, 0.11, 0.30), (SHOULDER_L + ELBOW_L) / 2, None),
+    ("arm_r", mat_coat, "box", (0.14, 0.11, 0.30), (SHOULDER_R + ELBOW_R) / 2, None),
+    ("fore_l", mat_plate, "box", (0.10, 0.24, 0.14), (ELBOW_L + HAND_L) / 2, None),
+    ("fore_r", mat_plate, "box", (0.10, 0.24, 0.14), (ELBOW_R + HAND_R) / 2, None),
     # broad helmet: wide brim disc + dome
     ("neck", mat_leather, "cyl", (0.065, 0.09, 12), (0, 0.010, 1.65), None),
     ("head", mat_coat, "ico", (0.115,), (0, 0.008, 1.78), None),
@@ -184,6 +183,15 @@ bpy.ops.object.join()
 mesh_obj = bpy.context.active_object
 mesh_obj.name = "Conscript"
 mesh_obj.data.name = "Conscript"
+
+# Rotate rest pose 180 deg about Z so Blender +Y is forward -> glTF -Z (Godot forward).
+bpy.ops.object.select_all(action='DESELECT')
+rig.rotation_euler = (0, 0, math.pi)
+mesh_obj.rotation_euler = (0, 0, math.pi)
+mesh_obj.select_set(True)
+rig.select_set(True)
+bpy.context.view_layer.objects.active = rig
+bpy.ops.object.transform_apply(rotation=True)
 
 bpy.ops.object.select_all(action='DESELECT')
 mesh_obj.select_set(True)
@@ -257,7 +265,7 @@ def pose_fire(p, t):
 actions = {
     "idle": bake("idle", 48, pose_idle),
     "move": bake("move", 24, pose_move),
-    "fire": bake("fire", 24, pose_fire),
+    "fire": bake("fire", 11, pose_fire),
 }
 scene.frame_start = 1
 scene.frame_end = 48

@@ -15,11 +15,13 @@ Checks:
 
 Exits 0 when all required elements are present and usable, 1 otherwise.
 """
+import argparse
 import json
 import struct
 import sys
 
 REQUIRED_CLIPS = ("idle", "move", "fire")
+TINT_SLOT_PREFIXES = ("team_accent", "coalition_plate", "coalition_armor", "coalition_fabric")
 
 
 def read_glb(path):
@@ -61,10 +63,14 @@ def read_glb(path):
 
 
 def main():
-    if len(sys.argv) != 2:
-        print("usage: validate_glb.py <path-to.glb>")
-        return 2
-    path = sys.argv[1]
+    ap = argparse.ArgumentParser(description="Validate a self-contained glTF 2.0 GLB asset.")
+    ap.add_argument("path", help="Path to .glb file")
+    ap.add_argument("--require-tint-slot", action="store_true",
+                    help="Require at least one faction-tint material slot (team_accent or coalition_*)")
+    ap.add_argument("--max-fire-seconds", type=float, default=None,
+                    help="Require 'fire' clip max timestamp <= N seconds")
+    args = ap.parse_args()
+    path = args.path
     try:
         version, js, bin_size = read_glb(path)
     except ValueError as e:
@@ -121,10 +127,18 @@ def main():
     else:
         print(f"  bufferViews: {len(buffer_views)} (ok)")
 
-    # materials (non-empty).
+    # materials (non-empty, plus optional tint slot check).
     materials = js.get("materials", [])
     if materials:
         print(f"  materials: {len(materials)} (ok)")
+        if args.require_tint_slot:
+            mat_names = [m.get("name", "") for m in materials]
+            has_tint = any(any(slot in mn.lower() for slot in TINT_SLOT_PREFIXES) for mn in mat_names)
+            if has_tint:
+                print(f"  tint slot: ok ({[mn for mn in mat_names if any(s in mn.lower() for s in TINT_SLOT_PREFIXES)]})")
+            else:
+                print(f"  tint slot: missing (materials={mat_names})")
+                problems.append("tint-slot")
     else:
         print("  materials: none (missing)")
         problems.append("materials")
@@ -259,6 +273,18 @@ def main():
         problems.append("clips")
     else:
         print(f"  clips: {', '.join(REQUIRED_CLIPS)} (ok)")
+        if args.max_fire_seconds is not None:
+            fire_anim = clip_by_name["fire"]
+            max_t = 0.0
+            for s in fire_anim.get("samplers", []):
+                acc = accessors[s["input"]]
+                if "max" in acc and acc["max"]:
+                    max_t = max(max_t, float(acc["max"][0]))
+            if max_t > args.max_fire_seconds:
+                print(f"  fire duration: {max_t:.3f}s > {args.max_fire_seconds:.3f}s (too long)")
+                problems.append("fire-duration")
+            else:
+                print(f"  fire duration: {max_t:.3f}s <= {args.max_fire_seconds:.3f}s (ok)")
 
     if problems:
         print(f"RESULT: FAIL (missing {', '.join(problems)})")

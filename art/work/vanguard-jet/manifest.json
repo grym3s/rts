@@ -1,0 +1,72 @@
+{
+  "schemaVersion": 1,
+  "id": "vanguard-jet",
+  "displayName": "Strike Jet (Vanguard Jet)",
+  "faction": "coalition",
+  "role": "carrier-aircraft (carrier strike jet)",
+  "status": "animated-prototype",
+  "provenance": {
+    "sourceReferences": [],
+    "generatedBy": "Procedural Blender 5.0.1 authoring via blender --background (build_vanguard-jet.py).",
+    "notes": "Original design. Coalition cues: angular faceted delta wings and twin fins, 2 wingtip sensor blisters, emissive twin engine nozzles, 2 underwing missiles (tier 3 sensor/barrel count). Single rigid 'hull' bone: a strike jet has no turret or barrel, so the runtime skips turret aim and barrel recoil for this asset (ModelRegistry.FindPart returns null). Fully procedural; no image-to-3D generation. Neutral 'team_accent' material slot reserved for runtime faction tinting."
+  },
+  "sourceFiles": {
+    "blender": "art/work/vanguard-jet/vanguard-jet.blend",
+    "intermediates": [
+      "art/work/vanguard-jet/build_vanguard-jet.py"
+    ]
+  },
+  "exports": {
+    "gltfBinary": "art/export/vanguard-jet/vanguard-jet.glb",
+    "gameCopy": "game/assets/vanguard-jet/vanguard-jet.glb"
+  },
+  "rig": {
+    "bones": 1,
+    "names": [
+      "hull"
+    ],
+    "convention": "Blender Z-up, origin at ground, authored facing -Y then flipped to +Y; glTF export +Y up: Godot sees forward -Z, ground y=0. Jet body sits at carrier-deck height on deployed landing gear (wheels touch y=0)."
+  },
+  "scale": "~3.1m long overall, ~2.9m across the delta wings, ~1.4m tall on gear (rest-mesh bounds; docs/readability.md).",
+  "animations": [
+    {
+      "name": "idle",
+      "fps": 24,
+      "loop": true
+    },
+    {
+      "name": "move",
+      "fps": 24,
+      "loop": true
+    },
+    {
+      "name": "fire",
+      "fps": 24,
+      "loop": false
+    }
+  ],
+  "mesh": {
+    "name": "VanguardJet",
+    "vertices": 608,
+    "materials": [
+      "coalition_hull",
+      "coalition_plate",
+      "coalition_dark",
+      "coalition_glow",
+      "coalition_engine",
+      "coalition_canopy",
+      "team_accent"
+    ],
+    "skinning": "single skinned mesh, whole-part vertex groups"
+  },
+  "review": {
+    "blenderOpened": true,
+    "godotImported": true,
+    "cameraScaleReviewed": false,
+    "notes": [
+      "validate_glb.py PASS on art/work/vanguard-jet/vanguard-jet.glb and installed game/assets/vanguard-jet/vanguard-jet.glb (rts-61w).",
+      "Godot headless import pass (godot --headless --import via make asset-install).",
+      "Visual review at RTS camera scale pending."
+    ]
+  }
+}

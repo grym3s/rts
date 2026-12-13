@@ -127,8 +127,18 @@ public partial class HudRoot : Control
         }
         foreach (var unit in data.TrainableUnits)
         {
-            var button = new Button { Text = unit + "  [Shift×5]", TooltipText = "Click to train one. Shift-click to train five.", CustomMinimumSize = new Vector2(105, 40) };
-            button.Pressed += () => _model?.RequestTrain(unit, Input.IsKeyPressed(Key.Shift) ? 5 : 1);
+            var costSuffix = unit.Cost > 0 ? $" · {unit.Cost:N0}" : "";
+            var tip = string.IsNullOrWhiteSpace(unit.Description)
+                ? "Click to train one. Shift-click to train five."
+                : $"{unit.Description}\nClick to train one. Shift-click to train five.";
+            var button = new Button
+            {
+                Text = $"{unit.Name}{costSuffix}  [Shift×5]",
+                TooltipText = tip,
+                CustomMinimumSize = new Vector2(125, 40),
+            };
+            var unitId = unit.Id;
+            button.Pressed += () => _model?.RequestTrain(unitId, Input.IsKeyPressed(Key.Shift) ? 5 : 1);
             _production.AddChild(button);
         }
     }

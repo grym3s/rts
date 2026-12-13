@@ -4,12 +4,17 @@
   "faction": "Coalition",
   "role": "armored 1x1 defense turret",
   "scale": "1x1 cell footprint (1.0m x 1.0m base slab; barrel overhangs to ~1.15m forward, permitted overhang not an occupied cell), ~1.4m high (docs/readability.md).",
-  "blender": "5.0.1",
+  "blender": "5.3.0",
   "builder": "build_coalition-guard-turret.py",
   "clips": [
     "idle",
     "move",
     "fire"
+  ],
+  "animations": [
+    { "name": "idle", "frames": 48, "fps": 24, "loop": true },
+    { "name": "move", "frames": 24, "fps": 24, "loop": true },
+    { "name": "fire", "frames": 11, "fps": 24, "loop": false }
   ],
   "teamAccentSlot": "team_accent",
   "validation": "art/validate_glb.py",
