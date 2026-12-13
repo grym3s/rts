@@ -17,3 +17,7 @@ project/assembly_name="Game"
 [rendering]
 
 renderer/rendering_method="forward_plus"
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/terrain_3d/plugin.cfg")

@@ -13,3 +13,7 @@ Short files, one topic each. This is *knowledge* (what is true for this project)
 | `asset-pipeline.md` | concept art → Blender → Godot asset workflow and acceptance checks |
 | `rts-unit-roster-design-reference.md` | the genre research: why 3 factions, roster grid, counter matrix, naval design |
 | `factions/` | the three working factions fully identified — buildings, units, what each building produces, construction/production timings (design canon for `content/`) |
+| `slice-5-vfx-spec.md` | presentation combat feedback and infantry display spec (engine-agnostic design input) |
+| `t21-skirmish30-playtest.md` | T21 human playtest prep, controls, and measured `perf-500` / bench numbers |
+| `godot-retirement-checklist.md` | historical GRY-298 Godot removal inventory (superseded by ADR 0007; kept as record) |
+| `superpowers/` | dated design specs and implementation plans (including `plans/2026-11-23-road-to-skirmish-30.md`) |

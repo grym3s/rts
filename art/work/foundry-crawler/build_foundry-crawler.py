@@ -8,12 +8,12 @@ vehicle with a foundry superstructure, twin smokestacks, a front dozer blade
 and an articulated crane arm. Bones: root, hull, blade, crane, smoke_l, smoke_r.
 
 Coordinate contract:
-  - Blender Z-up, origin at ground, unit faces -Y.
+  - Blender Z-up, origin at ground. Parts are authored facing -Y, then rotated
+    180 deg about Z to face +Y before binding/baking.
   - glTF export +Y up: Godot sees forward = -Z, ground at y=0.
   - Single skinned mesh 'FoundryCrawler'; one vertex group per bone.
   - 'team_accent' material slot is neutral grey for runtime faction tinting.
-  - Actions: idle (engine tick) / move (track rumble) / fire (crane deploy).
-  - Up-bones: X pitches toward -Y, Y twists along the bone, Z tilts laterally.
+  - Actions: idle (engine tick) / move (track rumble) / fire (24-frame one-shot deploy) at 24 fps.
 """
 
 import bpy
@@ -40,8 +40,7 @@ def link(obj):
 # ---------------------------------------------------------------- materials
 def pbr(name, color, metallic=0.0, rough=0.75, emit=None, emit_strength=0.0):
     mat = bpy.data.materials.new(name)
-    mat.use_nodes = True
-    bsdf = mat.node_tree.nodes["Principled BSDF"]
+    bsdf = next(n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
     bsdf.inputs["Base Color"].default_value = (*color, 1.0)
     bsdf.inputs["Metallic"].default_value = metallic
     bsdf.inputs["Roughness"].default_value = rough
@@ -51,12 +50,12 @@ def pbr(name, color, metallic=0.0, rough=0.75, emit=None, emit_strength=0.0):
     return mat
 
 
-mat_hull = pbr("hegemony_industrial", (0.16, 0.14, 0.11), metallic=0.4, rough=0.6)
+mat_hull = pbr("hegemony_industrial", (0.52, 0.42, 0.29), metallic=0.4, rough=0.6)
 mat_track = pbr("tracks_rubber", (0.04, 0.04, 0.045), metallic=0.0, rough=0.9)
-mat_plate = pbr("crawler_plate", (0.22, 0.20, 0.17), metallic=0.5, rough=0.5)
+mat_plate = pbr("crawler_plate", (0.58, 0.48, 0.35), metallic=0.45, rough=0.5)
 mat_dark = pbr("equipment_dark", (0.035, 0.04, 0.045), metallic=0.2, rough=0.6)
-mat_stack = pbr("stack_rust", (0.25, 0.13, 0.07), metallic=0.5, rough=0.65)
-mat_accent = pbr("team_accent", (0.55, 0.55, 0.55), metallic=0.3, rough=0.5)
+mat_stack = pbr("stack_rust", (0.42, 0.24, 0.15), metallic=0.5, rough=0.65)
+mat_accent = pbr("team_accent", (0.70, 0.70, 0.72), metallic=0.15, rough=0.5)
 mat_forge = pbr("forge_glow", (0.2, 0.06, 0.02), metallic=0.0, rough=0.4,
                 emit=(1.0, 0.35, 0.08), emit_strength=2.5)
 
@@ -101,7 +100,7 @@ PARTS = [
     ("hull", mat_dark, "box", (2.4, 1.0, 0.9), (0, 3.0, 2.2), "bevel025"),
     # front dozer blade
     ("blade", mat_plate, "box", (3.6, 0.35, 1.4), (0, -4.7, 0.75), "blade"),
-    ("blade", mat_accent, "box", (3.6, 0.12, 0.16), (0, -4.9, 1.35), None),
+    ("blade", mat_accent, "box", (3.64, 0.12, 0.16), (0, -4.9, 1.35), None),
     ("blade", mat_dark, "box", (0.3, 0.8, 0.3), (1.3, -4.2, 1.1), None),
     ("blade", mat_dark, "box", (0.3, 0.8, 0.3), (-1.3, -4.2, 1.1), None),
     # crane: pedestal + boom + hook head
@@ -155,6 +154,15 @@ bpy.ops.object.join()
 mesh_obj = bpy.context.active_object
 mesh_obj.name = "FoundryCrawler"
 mesh_obj.data.name = "FoundryCrawler"
+
+# Rotate rest pose 180 deg about Z so Blender +Y is forward -> glTF -Z (Godot forward).
+bpy.ops.object.select_all(action='DESELECT')
+rig.rotation_euler = (0, 0, math.pi)
+mesh_obj.rotation_euler = (0, 0, math.pi)
+mesh_obj.select_set(True)
+rig.select_set(True)
+bpy.context.view_layer.objects.active = rig
+bpy.ops.object.transform_apply(rotation=True)
 
 bpy.ops.object.select_all(action='DESELECT')
 mesh_obj.select_set(True)
@@ -226,7 +234,7 @@ def pose_fire(p, t):
 actions = {
     "idle": bake("idle", 48, pose_idle),
     "move": bake("move", 24, pose_move),
-    "fire": bake("fire", 48, pose_fire),
+    "fire": bake("fire", 24, pose_fire),
 }
 scene.frame_start = 1
 scene.frame_end = 48

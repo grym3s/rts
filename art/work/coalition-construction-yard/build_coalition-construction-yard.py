@@ -44,8 +44,7 @@ def link(obj):
 
 def pbr(name, color, metallic=0.0, rough=0.75, emit=None, emit_strength=0.0):
     mat = bpy.data.materials.new(name)
-    mat.use_nodes = True
-    bsdf = mat.node_tree.nodes["Principled BSDF"]
+    bsdf = next(n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
     bsdf.inputs["Base Color"].default_value = (*color, 1.0)
     bsdf.inputs["Metallic"].default_value = metallic
     bsdf.inputs["Roughness"].default_value = rough
@@ -94,9 +93,9 @@ PARTS = [
     # 3x3 foundation slab
     ("root", mat_dark, "box", (3.0, 3.0, 0.25), (0, 0, 0.12), None),
     # industrial blocks (asymmetric plant layout)
-    ("root", mat_hull, "box", (1.1, 1.5, 1.6), (-0.85, -0.72, 1.05), "bevel03"),
-    ("root", mat_plate, "box", (0.9, 1.2, 2.2), (-1.05, 0.85, 1.10), None),
-    ("root", mat_hull, "box", (1.0, 0.9, 1.1), (0.55, -0.95, 0.80), None),
+    ("root", mat_hull, "box", (1.1, 1.5, 1.6), (-0.85, -0.72, 1.03), "bevel03"),
+    ("root", mat_plate, "box", (0.86, 1.2, 2.2), (-1.00, 0.85, 1.10), None),
+    ("root", mat_hull, "box", (1.0, 0.9, 1.1), (0.55, -0.95, 0.78), None),
     # crane tower (front-right corner, angular)
     ("root", mat_plate, "box", (0.42, 0.42, 3.3), (0.85, 0.55, 1.85), None),
     ("root", mat_hull, "box", (0.55, 0.55, 0.30), (0.85, 0.55, 3.45), None),
@@ -105,11 +104,11 @@ PARTS = [
     ("crane", mat_dark, "cyl", (0.025, 0.85, 6, 0, 0, 0), (0.85, -0.85, 3.40), None),
     ("crane", mat_glow, "box", (0.18, 0.18, 0.18), (0.85, -0.85, 2.95), None),
     # glow work lights (countable cue: 2 yard lights)
-    ("root", mat_glow, "box", (0.12, 0.12, 0.12), (-0.85, -0.75, 1.95), None),
-    ("root", mat_glow, "box", (0.12, 0.12, 0.12), (-1.05, 0.85, 2.35), None),
+    ("root", mat_glow, "box", (0.12, 0.12, 0.12), (-0.85, -0.75, 1.87), None),
+    ("root", mat_glow, "box", (0.12, 0.12, 0.12), (-1.00, 0.85, 2.24), None),
     # team_accent slot (neutral, runtime-tinted): facade bands
-    ("root", mat_accent, "box", (1.1, 0.08, 1.4), (-0.85, -1.45, 1.0), None),
-    ("root", mat_accent, "box", (0.08, 1.3, 2.0), (-1.45, 0.80, 1.1), None),
+    ("root", mat_accent, "box", (1.14, 0.08, 1.4), (-0.85, -1.46, 1.0), None),
+    ("root", mat_accent, "box", (0.08, 1.26, 2.0), (-1.43, 0.80, 1.1), None),
 ]
 
 

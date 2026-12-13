@@ -3,6 +3,8 @@ bin/
 obj/
 *.user
 .vs/
+# vendored GDExtension native libs live in an addon's bin/ (not .NET build output)
+!game/addons/terrain_3d/bin/
 # Godot
 .godot/
 *.import
@@ -27,6 +29,8 @@ mono_crash.*.json
 .claude/proven-config.json
 .claude/.proven-config-version
 .claude-flow/
+__pycache__/
+*.py[cod]
 
 # make host-publish output
 dist/

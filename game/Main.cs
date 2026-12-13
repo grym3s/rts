@@ -5,9 +5,9 @@ using Godot;
 using Rts.Game.Ui;
 using Rts.Game.World;
 using Rts.Sim.Core;
-using Rts.Sim.Orders;
 using Rts.Sim.Economy;
 using Rts.Sim.Match;
+using Rts.Sim.Orders;
 using Rts.Sim.Power;
 using Rts.Sim.Setup;
 using Rts.Sim.Units;
@@ -49,12 +49,14 @@ public partial class Main : Node3D
     private SelectionOverlay _selectionOverlay = null!;
     private RtsCamera _camera = null!;
     private TerrainBuilder _terrain = null!;
+    private Terrain3DBuilder _terrain3d = null!;
     private VeinVisuals _veins = null!;
     private BridgeVisuals _bridgeVisuals = null!;
     private RtsAudioController _audio = null!;
     private HudBridge _bridge = null!;
 
     // audio diff state (no sim events exist for these completions)
+    private int _localFaction;
     private int _underConstruction;
     private int _queueTotal;
     private bool _lowPower;
@@ -85,6 +87,10 @@ public partial class Main : Node3D
         _terrain = new TerrainBuilder { Name = "Terrain" };
         AddChild(_terrain);
         _terrain.Build(_map);
+
+        _terrain3d = new Terrain3DBuilder { Name = "Terrain3D" };
+        AddChild(_terrain3d);
+        _terrain3d.Build(_map);
 
         _veins = new VeinVisuals { Name = "Veins" };
         AddChild(_veins);
@@ -124,7 +130,8 @@ public partial class Main : Node3D
             Camera = camera,
             Emit = IssueOrder,
             CurrentTick = () => _sim.Tick,
-            EnemiesOf = id => _units.Find(new EntityId(id)) is { } u && u.Faction != 0,
+            EnemiesOf = id => _units.Find(new EntityId(id)) is { } u && u.Faction != _localFaction,
+            Faction = _localFaction,
         };
         _input.VeinAt = FindVeinUnder;
         _input.BridgeAt = p => _bridges.At(GameMap.CellOf(p.X), GameMap.CellOf(p.Y))?.Id;
@@ -175,6 +182,7 @@ public partial class Main : Node3D
             Visibility = _renderer.Visibility,
             SelectedIds = () => _selection.Selected,
             Emit = c => _outbox.Add(c),
+            LocalFactionChanged = OnLocalFactionChanged,
             UiSound = PlayHudSound,
         };
         AddChild(_bridge);
@@ -228,6 +236,24 @@ public partial class Main : Node3D
         return best;
     }
 
+    private void OnLocalFactionChanged(int faction)
+    {
+        _localFaction = faction;
+        _renderer.LocalFaction = faction;
+        _input.Faction = faction;
+        _selection.BoxSelect(System.Array.Empty<int>(), false);
+        _renderer.CaptureSnapshot(_sim.Tick);
+        _underConstruction = 0;
+        _queueTotal = 0;
+        foreach (var u in _units.Units)
+            if (u.Faction == _localFaction && u.Building is { } b)
+            {
+                if (b.ConstructionRemaining > 0) _underConstruction++;
+                _queueTotal += b.Queue.Count;
+            }
+        _lowPower = _power.IsLowPower(_localFaction);
+    }
+
     /// <summary>Completion sounds the sim does not emit events for: construction done, a
     /// trained unit left the queue, and the low-power alarm on its rising edge.</summary>
     private void AudioDiffs()
@@ -235,7 +261,7 @@ public partial class Main : Node3D
         var under = 0;
         var queueTotal = 0;
         foreach (var u in _units.Units)
-            if (u.Building is { } b)
+            if (u.Faction == _localFaction && u.Building is { } b)
             {
                 if (b.ConstructionRemaining > 0) under++;
                 queueTotal += b.Queue.Count;
@@ -244,7 +270,7 @@ public partial class Main : Node3D
         if (queueTotal < _queueTotal) _audio.PlayUnitReady();
         _underConstruction = under;
         _queueTotal = queueTotal;
-        var low = _power.IsLowPower(0);
+        var low = _power.IsLowPower(_localFaction);
         if (low && !_lowPower) _audio.PlayLowPowerAlarm();
         _lowPower = low;
     }

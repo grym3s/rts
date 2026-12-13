@@ -45,8 +45,7 @@ def link(obj):
 
 def pbr(name, color, metallic=0.0, rough=0.75, emit=None, emit_strength=0.0):
     mat = bpy.data.materials.new(name)
-    mat.use_nodes = True
-    bsdf = mat.node_tree.nodes["Principled BSDF"]
+    bsdf = next(n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
     bsdf.inputs["Base Color"].default_value = (*color, 1.0)
     bsdf.inputs["Metallic"].default_value = metallic
     bsdf.inputs["Roughness"].default_value = rough
@@ -107,8 +106,8 @@ PARTS = [
     ("root", mat_glow, "ico", (0.09,), (0.85, -1.55, 3.10), None),
     ("root", mat_glow, "box", (0.12, 0.12, 0.06), (0.85, -1.55, 2.65), None),
     # deck (landing deck module, rides deck bone)
-    ("deck", mat_plate, "box", (1.6, 1.4, 0.30), (0, 1.10, 1.85), None),
-    ("deck", mat_dark, "box", (1.64, 0.14, 0.34), (0, 0.42, 1.85), None),
+    ("deck", mat_plate, "box", (1.6, 1.4, 0.30), (0, 1.10, 1.88), None),
+    ("deck", mat_dark, "box", (1.64, 0.14, 0.34), (0, 0.42, 1.88), None),
     # crane (boom + hook module, rides crane bone; folds over deck on fire)
     # Boom aligns along the crane bone: pivot head (0,-0.45,2.05), direction
     # (0,-0.807,0.597). Rotating the cylinder 54 deg about Blender X keeps it in

@@ -19,7 +19,7 @@ namespace Rts.Game.Ui;
 /// <see cref="ProductionSystem.CheckPlace"/> says Ok. Reads sim state; writes Commands only.</summary>
 public partial class HudBridge : Node
 {
-    public const int PlayerFaction = 0;
+    public int PlayerFaction { get; private set; } = 0;
 
     // Set by Main before AddChild.
     public SimWorld World = null!;
@@ -34,6 +34,8 @@ public partial class HudBridge : Node
     public RenderVisibility? Visibility;
     public Func<IReadOnlyCollection<int>> SelectedIds = () => Array.Empty<int>();
     public Action<Command> Emit = _ => { };
+    /// <summary>Notifies Main when the player picks a faction in FactionPicker.</summary>
+    public Action<int>? LocalFactionChanged;
     /// <summary>UI sound hook ("placed", "train", "ability"); Main wires it to the audio controller.</summary>
     public Action<string>? UiSound;
 
@@ -42,6 +44,7 @@ public partial class HudBridge : Node
     private const double PublishInterval = 0.5;
     private double _sincePublish;
     private bool _factionChosen;
+    private HudFaction _selectedFaction = HudFaction.Coalition;
     private string? _placing;
     private Vector2 _mouse;
     private bool _placementValid;
@@ -54,7 +57,7 @@ public partial class HudBridge : Node
 
     public override void _Ready()
     {
-        Model.FactionChosen += f => _factionChosen = true;
+        Model.FactionChosen += OnFactionChosen;
         Model.BuildingChosen += id => { _placing = id; _catcher.Visible = true; };
         Model.TrainRequested += Train;
         Model.QueueCancelRequested += CancelQueue;
@@ -112,7 +115,7 @@ public partial class HudBridge : Node
                 bp.Cost, prereqOk && credits >= bp.Cost, Power.IsLowPower(PlayerFaction) && bp.Power < 0));
         }
 
-        var queueBuilding = selected.FirstOrDefault(u => u.Building is { Queue.Count: > 0 })
+        var queueBuilding = selected.FirstOrDefault(u => u.Faction == PlayerFaction && u.Building is { Queue.Count: > 0 })
             ?? own.FirstOrDefault(u => u.Building is { Queue.Count: > 0 });
         var queue = new List<HudQueueItem>();
         if (queueBuilding?.Building is { } qb)
@@ -125,18 +128,27 @@ public partial class HudBridge : Node
                 queue.Add(new HudQueueItem(p.Name.Length > 0 ? p.Name : p.Id, progress));
             }
 
-        var trainBuilding = selected.FirstOrDefault(IsOwnProduction) ?? own.FirstOrDefault(IsOwnProduction);
+        var trainBuilding = selected.FirstOrDefault(CanTrain) ?? own.FirstOrDefault(CanTrain);
         var trainable = trainBuilding?.Building is { } tb
             ? UnitCatalog.All.Where(p => UnitCatalog.Builds(tb.Id, p.Id))
-                .Select(p => p.Name.Length > 0 ? p.Name : p.Id).ToList()
-            : new List<string>();
+                .Select(p => new HudTrainOption(
+                    p.Id,
+                    p.Name.Length > 0 ? p.Name : p.Id,
+                    p.Cost,
+                    p.Description))
+                .ToList()
+            : new List<HudTrainOption>();
 
-        var abilities = BuildAbilities(selected, own);
+        var ownSelected = selected.Where(u => u.Faction == PlayerFaction).ToList();
+        var abilities = BuildAbilities(ownSelected, own);
         if (_placing != null) UpdateGhost();
+
+        var survivingUnits = own.Count(u => u.Building == null);
+        var survivingBuildings = own.Count(u => u.Building != null);
 
         return new HudSnapshot
         {
-            SelectedFaction = _factionChosen ? HudFaction.Coalition : null,
+            SelectedFaction = _factionChosen ? _selectedFaction : null,
             Credits = credits,
             CreditDelta = (int)Math.Round(_creditsPerSecond),
             PowerSupply = Power.Supply(PlayerFaction),
@@ -154,11 +166,33 @@ public partial class HudBridge : Node
             ResultVisible = Match.Over,
             ResultTitle = Match.Winner == PlayerFaction ? "VICTORY" : Match.Winner == -1 ? "DRAW" : "DEFEAT",
             MatchDuration = FormatDuration(Match.EndTick),
-            LossSummary = $"Your surviving units: {own.Count(u => u.Building == null)}",
+            LossSummary = $"Surviving: {survivingUnits} units, {survivingBuildings} buildings",
             PlacementActive = _placing != null,
             PlacementValid = _placementValid,
             PlacementBounds = _placementBounds,
         };
+    }
+
+    private void OnFactionChosen(HudFaction faction)
+    {
+        _factionChosen = true;
+        _selectedFaction = faction;
+        PlayerFaction = (int)faction;
+        _placing = null;
+        _catcher.Visible = false;
+        _lastCredits = Econ.Credits(PlayerFaction);
+        _lastCreditsAge = 0;
+        _creditsPerSecond = 0;
+
+        var focus = Units.Units.FirstOrDefault(u => u.Faction == PlayerFaction && u.Hp.Raw > 0 && u.DeploysTo != null)
+            ?? Units.Units.FirstOrDefault(u => u.Faction == PlayerFaction && u.Hp.Raw > 0 && u.Building != null)
+            ?? Units.Units.FirstOrDefault(u => u.Faction == PlayerFaction && u.Hp.Raw > 0);
+        if (focus != null)
+            Camera.JumpTo(UnitRenderer.ToWorld(focus.Position.X, focus.Position.Y));
+
+        LocalFactionChanged?.Invoke(PlayerFaction);
+        _sincePublish = 0;
+        Model.Publish(BuildSnapshot(0));
     }
 
     private List<HudAbilityState> BuildAbilities(List<Unit> selected, List<Unit> own)
@@ -253,8 +287,11 @@ public partial class HudBridge : Node
 
     // --- intents → Commands ---
 
-    private static bool IsOwnProduction(Unit u) =>
+    private bool IsOwnProduction(Unit u) =>
         u.Faction == PlayerFaction && u.Building is { ConstructionRemaining: 0 } && u.Hp.Raw > 0;
+
+    private bool CanTrain(Unit u) =>
+        IsOwnProduction(u) && UnitCatalog.All.Any(p => UnitCatalog.Builds(u.Building!.Id, p.Id));
 
     private void Train(string unitId, int count)
     {
@@ -279,7 +316,8 @@ public partial class HudBridge : Node
 
     private void UseAbility(HudAbility ability)
     {
-        var sel = SelectedIds().Select(id => Units.Find(new EntityId(id))).Where(u => u != null).Select(u => u!).ToList();
+        var sel = SelectedIds().Select(id => Units.Find(new EntityId(id)))
+            .Where(u => u != null && u.Faction == PlayerFaction).Select(u => u!).ToList();
         var tick = World.Tick;
         switch (ability)
         {
