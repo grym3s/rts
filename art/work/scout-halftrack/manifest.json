@@ -1,0 +1,78 @@
+{
+  "schemaVersion": 1,
+  "id": "scout-halftrack",
+  "displayName": "Hegemony Scout Halftrack",
+  "faction": "hegemony",
+  "role": "scout",
+  "status": "animated-prototype",
+  "provenance": {
+    "sourceReferences": [],
+    "generatedBy": "Procedural Blender 5.3.1 authoring via blender --background (build_scout-halftrack.py) on brian-FAEX1-Ubuntu.",
+    "notes": "Cheap mass-produced scout: wheeled front axle (countable: 2 wheels), rear track pods (countable: 2 tracks), open-topped hull with raised driver cab and headlamps, spare wheel on the rear plate, and a single light autocannon on a shielded pintle mount (countable: 1 barrel). 'Turret'/'Barrel' part nodes are found by ModelRegistry.FindPart for runtime aim and recoil. Follows the glaive rig pattern. Fully procedural original geometry. Neutral 'team_accent' material slot reserved for runtime faction tinting."
+  },
+  "sourceFiles": {
+    "blender": "art/work/scout-halftrack/scout-halftrack.blend",
+    "intermediates": [
+      "art/work/scout-halftrack/build_scout-halftrack.py"
+    ]
+  },
+  "exports": {
+    "gltfBinary": "art/export/scout-halftrack/scout-halftrack.glb",
+    "gameCopy": "game/assets/scout-halftrack/scout-halftrack.glb",
+    "drive": "RTS Assets/art/export/HEGEMONY/VEHICLES/scout-halftrack/scout-halftrack.glb"
+  },
+  "rig": {
+    "bones": 1,
+    "names": [
+      "hull"
+    ],
+    "partNodes": [
+      "Turret",
+      "Barrel"
+    ],
+    "convention": "Blender Z-up, origin at ground, authored facing -Y then flipped 180 deg about Z to face +Y; glTF export +Y up maps Blender +Y to glTF -Z: Godot forward = -Z, base y=0. Turret/Barrel are plain Node3D part nodes with their geometry parented under them; the renderer finds them by name for aim and recoil."
+  },
+  "animations": [
+    {
+      "name": "idle",
+      "fps": 24,
+      "loop": true
+    },
+    {
+      "name": "move",
+      "fps": 24,
+      "loop": true
+    },
+    {
+      "name": "fire",
+      "fps": 24,
+      "loop": false,
+      "seconds": 0.5
+    }
+  ],
+  "mesh": {
+    "name": "ScoutHalftrack",
+    "vertices": 1860,
+    "materials": [
+      "autocannon",
+      "equipment_dark",
+      "headlamp",
+      "hegemony_hull",
+      "hegemony_plate",
+      "rubber_track",
+      "team_accent"
+    ],
+    "skinning": "single skinned mesh, whole-part vertex groups"
+  },
+  "review": {
+    "blenderOpened": true,
+    "godotImported": true,
+    "cameraScaleReviewed": false,
+    "notes": [
+      "validate_glb.py PASS with --require-tint-slot --max-fire-seconds 0.55 (fire 0.542 s).",
+      "loop_check.py: idle and move loops true, no pops or hitches (2026-12-12).",
+      "Godot 4.7.2 mono headless import pass (game/assets/scout-halftrack/).",
+      "Visual review at RTS camera scale pending."
+    ]
+  }
+}

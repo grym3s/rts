@@ -1,0 +1,75 @@
+{
+  "schemaVersion": 1,
+  "id": "miner",
+  "displayName": "Hegemony Miner",
+  "faction": "hegemony",
+  "role": "harvester",
+  "status": "animated-prototype",
+  "provenance": {
+    "sourceReferences": [],
+    "generatedBy": "Procedural Blender 5.3.1 authoring via blender --background (build_miner.py) on brian-FAEX1-Ubuntu.",
+    "notes": "Heavy six-wheel armored ore hauler (countable: 3 wheels per side) with a front excavation drum ringed with four tooth bars, a conveyor arch feeding a rear ore bin heaped with three glowing ore chunks, and a bristled armoured cab with dark glass slit. No weapon: 'fire' is the harvest pulse (drum lunge + bin rattle). Follows the glaive hull rig pattern; no Turret/Barrel \u2014 the role has neither. Fully procedural original geometry. Neutral 'team_accent' material slot reserved for runtime faction tinting."
+  },
+  "sourceFiles": {
+    "blender": "art/work/miner/miner.blend",
+    "intermediates": [
+      "art/work/miner/build_miner.py"
+    ]
+  },
+  "exports": {
+    "gltfBinary": "art/export/miner/miner.glb",
+    "gameCopy": "game/assets/miner/miner.glb",
+    "drive": "RTS Assets/art/export/HEGEMONY/VEHICLES/miner/miner.glb"
+  },
+  "rig": {
+    "bones": 1,
+    "names": [
+      "hull"
+    ],
+    "partNodes": [],
+    "convention": "Blender Z-up, origin at ground, authored facing -Y then flipped 180 deg about Z to face +Y; glTF export +Y up maps Blender +Y to glTF -Z: Godot forward = -Z, base y=0. No Turret/Barrel part nodes \u2014 the role has neither."
+  },
+  "animations": [
+    {
+      "name": "idle",
+      "fps": 24,
+      "loop": true
+    },
+    {
+      "name": "move",
+      "fps": 24,
+      "loop": true
+    },
+    {
+      "name": "fire",
+      "fps": 24,
+      "loop": false,
+      "seconds": 0.5
+    }
+  ],
+  "mesh": {
+    "name": "Miner",
+    "vertices": 2064,
+    "materials": [
+      "drum_steel",
+      "equipment_dark",
+      "hegemony_hull",
+      "hegemony_plate",
+      "ore_chunk",
+      "rubber_tire",
+      "team_accent"
+    ],
+    "skinning": "single skinned mesh, whole-part vertex groups"
+  },
+  "review": {
+    "blenderOpened": true,
+    "godotImported": true,
+    "cameraScaleReviewed": false,
+    "notes": [
+      "validate_glb.py PASS with --require-tint-slot --max-fire-seconds 0.55 (fire 0.542 s).",
+      "loop_check.py: idle and move loops true, no pops or hitches (2026-12-12).",
+      "Godot 4.7.2 mono headless import pass (game/assets/miner/).",
+      "Visual review at RTS camera scale pending."
+    ]
+  }
+}
