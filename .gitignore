@@ -41,3 +41,6 @@ art/export/rifleman/
 
 # Local export output
 /build/
+
+# GDSkills agent vision scratch (do not commit)
+.gdskills/
