@@ -30,6 +30,7 @@ fi
 echo "=== [3/4] Godot headless smoke test ==="
 dotnet build game/Game.csproj --nologo -v minimal
 import_log="$(mktemp)"
+smoke_log="$(mktemp)"
 trap 'rm -f "$smoke_log" "$import_log"' EXIT
 import_rc=0
 timeout 60 godot --path game --headless --import --quit >"$import_log" 2>&1 || import_rc=$?
@@ -38,7 +39,6 @@ if [ "$import_rc" -ne 0 ]; then
   tail -n 20 "$import_log" >&2 || true
   exit 1
 fi
-smoke_log="$(mktemp)"
 smoke_rc=0
 timeout 60 godot --path game --headless -- --smoke >"$smoke_log" 2>&1 || smoke_rc=$?
 if [ "$smoke_rc" -eq 124 ]; then
