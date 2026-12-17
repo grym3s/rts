@@ -32,26 +32,11 @@ Important: `.glb` files and Godot `.import` sidecars under `game/assets/` must s
 - From source: `PATH="$HOME/.dotnet:$PATH" godot --path game` (default scenario `tri-point-skirmish`).
 - Scenario override: `RTS_SCENARIO=<id>` env var (scenario ids live under `content/scenarios/`).
 
-### Two-player / two-machine skirmish and `sim-host`
+### Two-player / two-machine skirmish
 
-1. Publish the standalone `sim-host` binaries (Linux and Windows) if testing external or split-host setups:
+The two-machine path runs the **Godot client** on each tester's machine. The Godot client (`game/Main.cs`) owns the simulation in-process: `MatchWorld.FromScenario` builds the `SimWorld`, and `Main` steps it at a fixed rate while driving rendering and overlays. There is no network layer — each machine runs its own complete match in-process, so two-machine testing exercises both sides and both builds on the same revision. It is not a synced net match, and it does not use `sim-host`.
 
-```bash
-PATH="$HOME/.dotnet:$PATH" make host-publish
-```
-
-This writes self-contained binaries to `dist/sim-host-linux-x64/sim-host` and `dist/sim-host-win-x64/sim-host.exe`.
-
-2. Run `sim-host` directly when driving the headless stdio NDJSON sim process (see `tools/sim-host/CONTEXT.md` for protocol v1 requests):
-
-```bash
-# Linux
-./dist/sim-host-linux-x64/sim-host
-# Windows
-dist\sim-host-win-x64\sim-host.exe
-```
-
-3. Launch the Godot client on each tester's machine using the matching platform build or source checkout (same revision and synced `game/assets/`):
+Launch a Godot client on each tester's machine (same revision, synced `game/assets/`):
 
 ```bash
 # Linux export
@@ -63,6 +48,22 @@ PATH="$HOME/.dotnet:$PATH" godot --path game
 ```
 
 Both testers play `tri-point-skirmish` (default), then swap factions on the second match via Play Again so both sides and both machines are exercised on the same revision.
+
+### `sim-host` — standalone headless sim (external engines, benches)
+
+`sim-host` (`tools/sim-host/`) is a separate tool, not the Godot client's play path. It is a stdio newline-delimited-JSON process that exposes the composed `SimWorld` to non-.NET engines (Unreal first), and to headless benches and split-host driving: one `init` / `step` / `reset` / `query` request in, one response out per line (protocol v1; see `tools/sim-host/CONTEXT.md`). It runs the same sim wiring as the scenario runner but has no rendering and no Godot.
+
+Publish and run it only when driving the sim externally:
+
+```bash
+PATH="$HOME/.dotnet:$PATH" make host-publish
+# Linux
+./dist/sim-host-linux-x64/sim-host
+# Windows
+dist\sim-host-win-x64\sim-host.exe
+```
+
+The two-machine skirmish above does not need `sim-host`; each tester's Godot client already runs the match in-process.
 
 ## Controls
 

@@ -29,13 +29,25 @@ fi
 
 echo "=== [3/4] Godot headless smoke test ==="
 dotnet build game/Game.csproj --nologo -v minimal
-timeout 60 godot --path game --headless --import --quit >/dev/null 2>&1 || true
+import_log="$(mktemp)"
+trap 'rm -f "$smoke_log" "$import_log"' EXIT
+import_rc=0
+timeout 60 godot --path game --headless --import --quit >"$import_log" 2>&1 || import_rc=$?
+if [ "$import_rc" -ne 0 ]; then
+  echo "FAIL: godot headless --import exited ${import_rc} (expected 0)" >&2
+  tail -n 20 "$import_log" >&2 || true
+  exit 1
+fi
 smoke_log="$(mktemp)"
-trap 'rm -f "$smoke_log"' EXIT
 smoke_rc=0
 timeout 60 godot --path game --headless -- --smoke >"$smoke_log" 2>&1 || smoke_rc=$?
 if [ "$smoke_rc" -eq 124 ]; then
   echo "FAIL: godot headless --smoke timed out after 60s" >&2
+  tail -n 20 "$smoke_log" >&2 || true
+  exit 1
+fi
+if [ "$smoke_rc" -ne 0 ]; then
+  echo "FAIL: godot headless --smoke exited ${smoke_rc} (expected 0)" >&2
   tail -n 20 "$smoke_log" >&2 || true
   exit 1
 fi
