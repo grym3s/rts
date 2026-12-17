@@ -1,0 +1,79 @@
+{
+ "schemaVersion": 1,
+ "id": "comms-rig",
+ "displayName": "Coalition Comms Rig",
+ "faction": "coalition",
+ "role": "support",
+ "status": "prototype",
+ "provenance": {
+  "sourceReferences": [],
+  "generatedBy": "Procedural Blender 5.0.1 authoring via blender --background (build_comms-rig.py). Pattern: art/work/glaive/build_glaive.py.",
+  "notes": "Original design, no external references. Countable cues: 4-wheel light truck chassis (countable: 4), tall antenna mast (countable: 1), parabolic dish with feed glow (countable: 1), nose sensor glow. No weapon (marks enemies). team_accent slot is neutral PBR; the runtime tints it per faction."
+ },
+ "sourceFiles": {
+  "blender": "art/work/comms-rig/comms-rig.blend",
+  "intermediates": [
+   "art/work/comms-rig/build_comms-rig.py"
+  ]
+ },
+ "exports": {
+  "gltfBinary": "art/export/comms-rig/comms-rig.glb",
+  "driveCopy": "RTS Assets/art/export/comms-rig/comms-rig.glb",
+  "gameCopy": "game/assets/comms-rig/comms-rig.glb"
+ },
+ "rig": {
+  "bones": 2,
+  "names": [
+   "hull",
+   "dish"
+  ],
+  "convention": "Blender Z-up, origin at ground level, facing -Y authored then flipped to +Y. Skinned bones hull + dish (dish child of hull); the pose functions rotate the dish bone as a scan. No part nodes. glTF +Y up: Godot forward -Z, ground y=0."
+ },
+ "animations": [
+  {
+   "name": "fire",
+   "frames": 10,
+   "fps": 24,
+   "loop": true,
+   "seconds": 0.375
+  },
+  {
+   "name": "idle",
+   "frames": 49,
+   "fps": 24,
+   "loop": true,
+   "seconds": 2.0
+  },
+  {
+   "name": "move",
+   "frames": 25,
+   "fps": 24,
+   "loop": true,
+   "seconds": 1.0
+  }
+ ],
+ "mesh": {
+  "name": "CommsRig",
+  "vertices": 1140,
+  "materials": [
+   "coalition_dark",
+   "coalition_glow",
+   "coalition_gun",
+   "coalition_hull",
+   "coalition_plate",
+   "team_accent"
+  ],
+  "skinJoints": 2,
+  "skinning": "single skinned mesh, whole-part vertex groups (asserted weighted == meshverts at build time)"
+ },
+ "review": {
+  "blenderOpened": false,
+  "godotImported": true,
+  "cameraScaleReviewed": false,
+  "notes": [
+   "Fire clip duration 0.375 s (9 intervals @ 24 fps + 1 loop-seam keyframe) <= 0.40 s ship cap (Bastion contract 2026-12-12).",
+   "Binary lives in Drive (RTS Assets/art/export/<id>/); repo tracks manifest + script only.",
+   "cameraScaleReviewed stays false until the Godot gameplay screenshot review (Magnus lane)."
+  ]
+ }
+}

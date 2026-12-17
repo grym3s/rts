@@ -1,0 +1,77 @@
+{
+ "schemaVersion": 1,
+ "id": "hawk",
+ "displayName": "Coalition Hawk",
+ "faction": "coalition",
+ "role": "gunship",
+ "status": "prototype",
+ "provenance": {
+  "sourceReferences": [],
+  "generatedBy": "Procedural Blender 5.0.1 authoring via blender --background (build_hawk.py). Pattern: art/work/wraith/build_wraith.py.",
+  "notes": "Original design, no external references. Countable cues: 3-blade dorsal main rotor (countable: 1 rotor node), chin cannon (Turret/Barrel part nodes), twin stub wings with 2 rocket pods (countable: 2), tail fin, landing skids. team_accent slot is neutral PBR; the runtime tints it per faction."
+ },
+ "sourceFiles": {
+  "blender": "art/work/hawk/hawk.blend",
+  "intermediates": [
+   "art/work/hawk/build_hawk.py"
+  ]
+ },
+ "exports": {
+  "gltfBinary": "art/export/hawk/hawk.glb",
+  "driveCopy": "RTS Assets/art/export/hawk/hawk.glb",
+  "gameCopy": "game/assets/hawk/hawk.glb"
+ },
+ "rig": {
+  "bones": 1,
+  "names": [
+   "hull"
+  ],
+  "convention": "Blender Z-up, origin at ground level, facing -Y authored then flipped to +Y. Hull geometry skinned to a 'hull' bone; Turret/Barrel are plain part nodes (empties) with geometry parented under them, so ModelRegistry.FindPart drives runtime aim/recoil. glTF +Y up: Godot forward -Z, ground y=0."
+ },
+ "animations": [
+  {
+   "name": "fire",
+   "frames": 10,
+   "fps": 24,
+   "loop": true,
+   "seconds": 0.375
+  },
+  {
+   "name": "idle",
+   "frames": 49,
+   "fps": 24,
+   "loop": true,
+   "seconds": 2.0
+  },
+  {
+   "name": "move",
+   "frames": 25,
+   "fps": 24,
+   "loop": true,
+   "seconds": 1.0
+  }
+ ],
+ "mesh": {
+  "name": "Hawk",
+  "vertices": 1248,
+  "materials": [
+   "coalition_dark",
+   "coalition_glow",
+   "coalition_hull",
+   "coalition_plate",
+   "team_accent"
+  ],
+  "skinJoints": 1,
+  "skinning": "single skinned mesh, whole-part vertex groups (asserted weighted == meshverts at build time)"
+ },
+ "review": {
+  "blenderOpened": false,
+  "godotImported": true,
+  "cameraScaleReviewed": false,
+  "notes": [
+   "Fire clip duration 0.375 s (9 intervals @ 24 fps + 1 loop-seam keyframe) <= 0.40 s ship cap (Bastion contract 2026-12-12).",
+   "Binary lives in Drive (RTS Assets/art/export/<id>/); repo tracks manifest + script only.",
+   "cameraScaleReviewed stays false until the Godot gameplay screenshot review (Magnus lane)."
+  ]
+ }
+}

@@ -1,0 +1,77 @@
+{
+ "schemaVersion": 1,
+ "id": "silent",
+ "displayName": "Coalition Silent-class",
+ "faction": "coalition",
+ "role": "submarine",
+ "status": "prototype",
+ "provenance": {
+  "sourceReferences": [],
+  "generatedBy": "Procedural Blender 5.0.1 authoring via blender --background (build_silent.py). Pattern: art/work/vanguard-jet/build_vanguard-jet.py.",
+  "notes": "Original design, no external references. Countable cues: cigar hull with bow/stern tapering (countable: 1 hull), sail with dive planes (countable: 1), stern cruciform fins (countable: 4 fins), bow torpedo-tube glow. team_accent slot is neutral PBR; the runtime tints it per faction."
+ },
+ "sourceFiles": {
+  "blender": "art/work/silent/silent.blend",
+  "intermediates": [
+   "art/work/silent/build_silent.py"
+  ]
+ },
+ "exports": {
+  "gltfBinary": "art/export/silent/silent.glb",
+  "driveCopy": "RTS Assets/art/export/silent/silent.glb",
+  "gameCopy": "game/assets/silent/silent.glb"
+ },
+ "rig": {
+  "bones": 1,
+  "names": [
+   "hull"
+  ],
+  "convention": "Blender Z-up, origin at the waterline, facing -Y authored then flipped to +Y. Single rigid 'hull' bone; sail above z=0, hull below. No part nodes (FindPart null). glTF +Y up: Godot forward -Z, waterline y=0."
+ },
+ "animations": [
+  {
+   "name": "fire",
+   "frames": 10,
+   "fps": 24,
+   "loop": true,
+   "seconds": 0.375
+  },
+  {
+   "name": "idle",
+   "frames": 49,
+   "fps": 24,
+   "loop": true,
+   "seconds": 2.0
+  },
+  {
+   "name": "move",
+   "frames": 25,
+   "fps": 24,
+   "loop": true,
+   "seconds": 1.0
+  }
+ ],
+ "mesh": {
+  "name": "Silent",
+  "vertices": 1068,
+  "materials": [
+   "coalition_dark",
+   "coalition_glow",
+   "sub_hull",
+   "sub_plate",
+   "team_accent"
+  ],
+  "skinJoints": 1,
+  "skinning": "single skinned mesh, whole-part vertex groups (asserted weighted == meshverts at build time)"
+ },
+ "review": {
+  "blenderOpened": false,
+  "godotImported": true,
+  "cameraScaleReviewed": false,
+  "notes": [
+   "Fire clip duration 0.375 s (9 intervals @ 24 fps + 1 loop-seam keyframe) <= 0.40 s ship cap (Bastion contract 2026-12-12).",
+   "Binary lives in Drive (RTS Assets/art/export/<id>/); repo tracks manifest + script only.",
+   "cameraScaleReviewed stays false until the Godot gameplay screenshot review (Magnus lane)."
+  ]
+ }
+}

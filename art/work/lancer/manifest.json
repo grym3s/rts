@@ -1,0 +1,95 @@
+{
+ "schemaVersion": 1,
+ "id": "lancer",
+ "displayName": "Coalition Lancer",
+ "faction": "coalition",
+ "role": "anti-armor",
+ "status": "prototype",
+ "provenance": {
+  "sourceReferences": [],
+  "generatedBy": "Procedural Blender 5.0.1 authoring via blender --background (build_lancer.py). Pattern: art/work/rifleman/build_rifleman.py.",
+  "notes": "Original design, no external references. Countable cues: shoulder-mounted rocket launcher tube (countable: 1) with glow intake, sidearm on the hip. Missile, range 7. team_accent slot is neutral PBR; the runtime tints it per faction."
+ },
+ "sourceFiles": {
+  "blender": "art/work/lancer/lancer.blend",
+  "intermediates": [
+   "art/work/lancer/build_lancer.py"
+  ]
+ },
+ "exports": {
+  "gltfBinary": "art/export/lancer/lancer.glb",
+  "driveCopy": "RTS Assets/art/export/lancer/lancer.glb",
+  "gameCopy": "game/assets/lancer/lancer.glb"
+ },
+ "rig": {
+  "bones": 16,
+  "names": [
+   "root",
+   "hips",
+   "chest",
+   "neck",
+   "head",
+   "arm_l",
+   "fore_l",
+   "arm_r",
+   "fore_r",
+   "rifle",
+   "thigh_l",
+   "shin_l",
+   "foot_l",
+   "thigh_r",
+   "shin_r",
+   "foot_r"
+  ],
+  "convention": "Blender Z-up, origin at feet, facing -Y authored; rest pose rotated 180 deg about Z after bind so Blender +Y is forward -> glTF -Z (Godot forward). Down-limbs rolled -90 so local +Y pitches forward. glTF export +Y up: Godot sees forward -Z, feet y=0. Single skinned mesh; whole-part vertex groups."
+ },
+ "animations": [
+  {
+   "name": "fire",
+   "frames": 10,
+   "fps": 24,
+   "loop": true,
+   "seconds": 0.375
+  },
+  {
+   "name": "idle",
+   "frames": 49,
+   "fps": 24,
+   "loop": true,
+   "seconds": 2.0
+  },
+  {
+   "name": "move",
+   "frames": 25,
+   "fps": 24,
+   "loop": true,
+   "seconds": 1.0
+  }
+ ],
+ "mesh": {
+  "name": "Lancer",
+  "vertices": 1566,
+  "materials": [
+   "coalition_armor",
+   "coalition_fabric",
+   "coalition_plate",
+   "equipment_dark",
+   "launcher_glow",
+   "rifle_body",
+   "team_accent",
+   "visor_glow"
+  ],
+  "skinJoints": 16,
+  "skinning": "single skinned mesh, whole-part vertex groups (asserted weighted == meshverts at build time)"
+ },
+ "review": {
+  "blenderOpened": false,
+  "godotImported": true,
+  "cameraScaleReviewed": false,
+  "notes": [
+   "Fire clip duration 0.375 s (9 intervals @ 24 fps + 1 loop-seam keyframe) <= 0.40 s ship cap (Bastion contract 2026-12-12).",
+   "Binary lives in Drive (RTS Assets/art/export/<id>/); repo tracks manifest + script only.",
+   "cameraScaleReviewed stays false until the Godot gameplay screenshot review (Magnus lane)."
+  ]
+ }
+}

@@ -41,7 +41,7 @@
    "foot_r",
    "rifle"
   ],
-  "convention": "Blender Z-up, origin at feet, facing -Y; down-limbs rolled -90 so local +Y pitches forward. glTF export +Y up: Godot sees forward -Z, feet y=0. Single skinned mesh; weapon geometry on the rifle bone (rifleman pattern)."
+  "convention": "Blender Z-up, origin at feet, facing -Y authored; rest pose rotated 180 deg about Z after bind so Blender +Y is forward -> glTF -Z (Godot forward). Down-limbs rolled -90 so local +Y pitches forward. glTF export +Y up: Godot sees forward -Z, feet y=0. Single skinned mesh; weapon geometry on the rifle bone (rifleman pattern)."
  },
  "animations": [
   {

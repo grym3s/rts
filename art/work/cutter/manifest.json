@@ -1,0 +1,83 @@
+{
+ "schemaVersion": 1,
+ "id": "cutter",
+ "displayName": "Coalition Cutter",
+ "faction": "coalition",
+ "role": "corvette",
+ "status": "prototype",
+ "provenance": {
+  "sourceReferences": [],
+  "generatedBy": "Procedural Blender 5.0.1 authoring via blender --background (build_cutter.py). Pattern: art/work/gunboat/build_gunboat.py.",
+  "notes": "Original design, no external references. Countable cues: slim fast hull with sharp bow, single bow turret (countable: 1 skinned Turret+Barrel), twin stern engine glows (countable: 2), low bridge. team_accent slot is neutral PBR; the runtime tints it per faction."
+ },
+ "sourceFiles": {
+  "blender": "art/work/cutter/cutter.blend",
+  "intermediates": [
+   "art/work/cutter/build_cutter.py"
+  ]
+ },
+ "exports": {
+  "gltfBinary": "art/export/cutter/cutter.glb",
+  "driveCopy": "RTS Assets/art/export/cutter/cutter.glb",
+  "gameCopy": "game/assets/cutter/cutter.glb"
+ },
+ "rig": {
+  "bones": 5,
+  "names": [
+   "root",
+   "hull",
+   "bridge",
+   "turret",
+   "barrel"
+  ],
+  "convention": "Blender Z-up, origin at the waterline, facing -Y authored then flipped to +Y. Skinned bones root/hull/bridge (plus turret/barrel where armed); FindPart locates Turret/Barrel bones by name. glTF +Y up: Godot sees forward -Z, waterline y=0."
+ },
+ "animations": [
+  {
+   "name": "fire",
+   "frames": 10,
+   "fps": 24,
+   "loop": true,
+   "seconds": 0.375
+  },
+  {
+   "name": "idle",
+   "frames": 49,
+   "fps": 24,
+   "loop": true,
+   "seconds": 2.0
+  },
+  {
+   "name": "move",
+   "frames": 25,
+   "fps": 24,
+   "loop": true,
+   "seconds": 1.0
+  }
+ ],
+ "mesh": {
+  "name": "Cutter",
+  "vertices": 1524,
+  "materials": [
+   "coalition_glow",
+   "coalition_hull",
+   "deck_steel",
+   "equipment_dark",
+   "hull_underwater",
+   "team_accent",
+   "turret_steel"
+  ],
+  "skinJoints": 5,
+  "skinning": "single skinned mesh, whole-part vertex groups (asserted weighted == meshverts at build time)"
+ },
+ "review": {
+  "blenderOpened": false,
+  "godotImported": true,
+  "cameraScaleReviewed": false,
+  "notes": [
+   "Fire clip duration 0.375 s (9 intervals @ 24 fps + 1 loop-seam keyframe) <= 0.40 s ship cap (Bastion contract 2026-12-12).",
+   "Binary lives in Drive (RTS Assets/art/export/<id>/); repo tracks manifest + script only.",
+   "cameraScaleReviewed stays false until the Godot gameplay screenshot review (Magnus lane)."
+  ]
+ }
+}

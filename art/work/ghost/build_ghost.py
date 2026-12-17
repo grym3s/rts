@@ -183,6 +183,15 @@ mesh_obj = bpy.context.active_object
 mesh_obj.name = "Ghost"
 mesh_obj.data.name = "Ghost"
 
+# Rotate rest pose 180 deg about Z so Blender +Y is forward -> glTF -Z (Godot forward).
+bpy.ops.object.select_all(action='DESELECT')
+rig.rotation_euler = (0, 0, math.pi)
+mesh_obj.rotation_euler = (0, 0, math.pi)
+mesh_obj.select_set(True)
+rig.select_set(True)
+bpy.context.view_layer.objects.active = rig
+bpy.ops.object.transform_apply(rotation=True)
+
 bpy.ops.object.select_all(action='DESELECT')
 mesh_obj.select_set(True)
 rig.select_set(True)
