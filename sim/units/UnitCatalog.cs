@@ -160,6 +160,7 @@ public sealed class UnitCatalog
             Tunnel = B("tunnel"),
             Teleport = B("teleport"),
             Stealth = B("stealth"),
+            RevealRadius = F("revealRadius"),
             CloakRadius = F("cloakRadius"),
             DetectRadius = F("detectRadius"),
             RadarRadius = F("radarRadius"),

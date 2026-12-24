@@ -67,6 +67,8 @@ public sealed record Abilities
     // ---- stealth and detection (sim/combat Stealth) ----
     /// <summary>Cloaked unless an enemy detector is near (or it fired in the last RevealTicks).</summary>
     public bool Stealth { get; init; }
+    /// <summary>Marksman: a stealth unit that any enemy this close sees without a detector (0 = only detectors do).</summary>
+    public Fix64 RevealRadius { get; init; }
     /// <summary>Mindbender: cloaks friendly units within CloakRadius (and itself).</summary>
     public Fix64 CloakRadius { get; init; }
     /// <summary>Spotlight Bunker / Scout Halftrack: reveals cloaked enemies within DetectRadius.</summary>

@@ -29,6 +29,10 @@ public sealed partial class AiBrain
     /// how many mobile anti-air units a side then wants per 100 strike aircraft: at 40 the aircraft
     /// still beat Ascendant two to one, at 120 an air plan stops working.</summary>
     private const int MassedShare = 50, FlakPer100 = 80;
+    /// <summary>Enemy snipers (infantry that shoots at least SniperRange) from which a side stops
+    /// training the foot soldiers they are worth using on: those that cost DearFoot and die to one shot.</summary>
+    private const int Snipers = 3, DearFoot = 300, OneShotHp = 75;
+    private static readonly Fix64 SniperRange = Fix64.FromInt(12);
     /// <summary>With this much in the bank a side trains anything, whatever its focus.</summary>
     private const int FreeSpending = 3000;
     /// <summary>Dearest infantry worth sitting in a bunker, and dearest worth throwing away on a sortie.</summary>
@@ -42,13 +46,15 @@ public sealed partial class AiBrain
         ^ ((ulong)(uint)Math.Min(_attacked, 255) << 32) ^ ((ulong)(uint)_fleetWaves << 40) ^ ((ulong)(uint)_airWaves << 52);
 
     /// <summary>What the side's money and waves are bent toward right now.</summary>
-    private readonly record struct Aim(bool Late, bool Siege, bool Ships, bool Planes, int Raiders, bool Massed);
+    private readonly record struct Aim(bool Late, bool Siege, bool Ships, bool Planes, int Raiders, bool Massed, bool Sniped, bool Stalked);
 
     private Aim Focus(int tick, MatchWorld m, FixVec2 home, bool oreGone)
     {
         var rival = Target(m, home)?.Faction ?? -1;
         int turrets = 0, ships = 0, planes = 0, raiders = 0; // raiders: aircraft that hit the ground
         long army = 0, air = 0;
+        var snipers = 0;
+        var hidden = false;
         foreach (var u in m.Units.Units)
         {
             if (!Enemy(u)) continue;
@@ -57,6 +63,11 @@ public sealed partial class AiBrain
                 var cost = m.UnitsCatalog.Get(u.TypeId).Cost;
                 army += cost;
                 if (u.Domain == MoveDomain.Air) air += cost;
+                if (u.Armor == ArmorClass.Infantry && u.Range >= SniperRange)
+                {
+                    snipers++;
+                    hidden |= u.Ability.Stealth;
+                }
             }
             if (u.Building != null) { if (u.Faction == rival && u.Damage.Raw > 0) turrets++; }
             else if (u.Domain == MoveDomain.Naval) ships++;
@@ -68,7 +79,8 @@ public sealed partial class AiBrain
         }
         var patient = Plan is { LatePush: > 0 };
         return new(patient && tick >= LateTicks && !oreGone, !patient && turrets >= SiegeTurrets, ships >= NavyShips, planes > 0, raiders,
-            raiders >= RaidStart && air * 100 >= army * MassedShare);
+            raiders >= RaidStart && air * 100 >= army * MassedShare,
+            snipers >= Snipers, snipers >= Snipers && hidden);
     }
 
     private bool Enemy(Unit u) => u.Faction != Faction && u.Faction != Factions.Neutral && u.Hp.Raw > 0;
@@ -96,6 +108,10 @@ public sealed partial class AiBrain
             army.RemoveAll(p => !HitsAircraft(p));
             return true;
         }
+        // its anti-air stays: without it the enemy's aircraft win instead
+        if (aim.Sniped && mine.Any(u => u.Building is { ConstructionRemaining: 0 } b && b.Id != factory.Building!.Id
+                && m.UnitsCatalog.All.Any(p => p.BuiltFrom == b.Id && p.Armor != ArmorClass.Infantry && p.Damage.Raw > 0)))
+            army.RemoveAll(p => p.Armor == ArmorClass.Infantry && p.Cost >= DearFoot && p.Hp <= Fix64.FromInt(OneShotHp) && p.Range < SniperRange && !HitsAircraft(p));
         if (credits >= FreeSpending) return true;
         if (aim.Late) // everything into the finishing push, bar aircraft and a handful for sorties
             army.RemoveAll(p => p.Armor != ArmorClass.Heavy && m.BuildingsCatalog.Get(factory.Building!.Id).Category != "air"
@@ -113,6 +129,11 @@ public sealed partial class AiBrain
         }
         return true;
     }
+
+    /// <summary>Against hidden snipers: the cheapest detector this factory makes, if the side has none on the move.</summary>
+    private static UnitCatalog.SpawnParams? Spotter(List<Unit> mine, List<UnitCatalog.SpawnParams> options, Aim aim) =>
+        aim.Stalked && !mine.Any(u => u.Building == null && u.Ability.DetectRadius.Raw > 0)
+            ? options.Where(p => p.Ability is { DetectRadius.Raw: > 0 } && p.Domain != MoveDomain.Naval).OrderBy(p => p.Cost).FirstOrDefault() : null;
 
     /// <summary>How many of a unit it wants for each one of an ordinary type.</summary>
     private int Share(UnitCatalog.SpawnParams p, Aim aim) =>

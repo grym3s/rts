@@ -84,7 +84,7 @@ A unit spotted by any Coalition sensor (Comms Rig, Spotter Drone, Marksman, Sens
 
 | Unit | Role | Tier | Time | Cost | Built from | Notes |
 |---|---|---|---|---|---|---|
-| Marksman | Sniper **+ detector** | T2 | 16s | 550 | Barracks | kills infantry at extreme range; reveals stealth |
+| Marksman | Sniper **+ detector** | T2 | 16s | 550 | Barracks | kills most infantry in one shot at extreme range, but only every 6 s; hidden until it fires, an enemy comes within 6 cells or a detector finds it; reveals stealth |
 | Ghost | Commando | T3 | 45s | 1375 | Barracks | pop-capped high-value unit |
 | Operative | Infiltrator | T2 | 16s | 700 | Barracks | stealth, sabotage |
 

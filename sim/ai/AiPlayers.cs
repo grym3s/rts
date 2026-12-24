@@ -167,6 +167,12 @@ public sealed partial class AiBrain
                 }
                 continue;
             }
+            if (Spotter(mine, options, focus) is { } eye && eye.Cost + spare <= credits)
+            {
+                cmds.Add(new TrainCommand(tick, Faction, b.Id, eye.Id));
+                credits -= eye.Cost;
+                continue;
+            }
             var army = options.Where(p => (p.Damage.Raw > 0 || p.Ability is { IsCarrier: true } || p.Ability is { ShieldPercent: > 0 } || p.MarkRadius.Raw > 0)
                 && !p.Engineer && p.DeploysTo == null && !p.Harvest && p.Cost > 0 && p.Cost + spare <= credits
                 && !(saving && p.Armor == ArmorClass.Infantry && credits < p.Cost + spare + Plan!.InfantryReserve) && !TooManyMarkers(mine, p)).ToList();
@@ -179,7 +185,7 @@ public sealed partial class AiBrain
 
         // 5. army: defend, else gather and send waves
         var soldiers = mine.Where(u => u.Building == null && u.Inside == EntityId.None && u.CarrierId == EntityId.None
-            && (u.Damage.Raw > 0 || u.Ability.IsCarrier || u.Ability.ShieldPercent > 0 || u.MarkRadius.Raw > 0) && !u.Harvest && u.DeploysTo == null).ToList();
+            && (u.Damage.Raw > 0 || u.Ability.IsCarrier || u.Ability.ShieldPercent > 0 || u.MarkRadius.Raw > 0 || u.Ability.DetectRadius.Raw > 0) && !u.Harvest && u.DeploysTo == null).ToList();
         // ships and an air plan's strike aircraft fight as groups of their own
         Fleet(tick, m, soldiers, cmds);
         Wing(tick, m, home, soldiers, cmds);

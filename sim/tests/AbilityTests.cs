@@ -333,6 +333,27 @@ public class AbilityTests
     }
 
     [Fact]
+    public void A_marksman_is_hidden_until_an_enemy_comes_close_or_it_fires()
+    {
+        var a = new Arena();
+        var mm = a.Unit("marksman", 0, 20.5, 20.5);
+        var foe = a.Unit("bulwark", 1, 36.8, 20.5); // out of its 16 range
+        a.Run(1);
+        Assert.False(Rts.Sim.Combat.Support.CanSee(1, mm, a.W.Tick - 1));
+        foe.Position = new FixVec2(Fix64.FromInt(26), mm.Position.Y); // 5.5 away
+        a.Run(1);
+        Assert.True(Rts.Sim.Combat.Support.CanSee(1, mm, a.W.Tick - 1));
+        foe.Hp = Fix64.Zero;
+        a.Run(100);
+        Assert.False(Rts.Sim.Combat.Support.CanSee(1, mm, a.W.Tick - 1));
+
+        var prey = a.Unit("conscript", 1, 32.5, 20.5); // 12 away: one shot kills it and gives the shooter away
+        a.RunUntil(() => prey.Hp.Raw <= 0, 200);
+        Assert.Single(a.Seen, e => e.Kind == SimEventKind.Shot && e.Target == prey.Id);
+        Assert.True(Rts.Sim.Combat.Support.CanSee(1, mm, a.W.Tick - 1));
+    }
+
+    [Fact]
     public void The_mindbender_hides_units_near_it_but_firing_gives_one_away()
     {
         var a = new Arena();

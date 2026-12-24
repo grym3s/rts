@@ -19,12 +19,14 @@
     "damageType": "small-arms",
     "damage": 50,
     "range": 16.0,
-    "cooldownTicks": 60,
+    "cooldownTicks": 120,
     "targets": [
       "ground"
     ]
   },
   "verbs": {
-    "detectRadius": 8
+    "detectRadius": 8,
+    "stealth": true,
+    "revealRadius": 6
   }
 }

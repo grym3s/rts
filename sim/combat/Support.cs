@@ -60,7 +60,7 @@ public static class Support
         foreach (var u in units.Units)
         {
             if (u.Hp.Raw <= 0) continue;
-            if (u.Ability.Stealth) u.Cloaked = true;
+            if (u.Ability.Stealth) u.Cloaked = !SeenUpClose(u, units);
             if (u.Ability.CloakRadius.Raw <= 0 || u.Inside != EntityId.None) continue;
             u.Cloaked = true; // the Mindbender hides itself too
             var r2 = u.Ability.CloakRadius * u.Ability.CloakRadius;
@@ -83,6 +83,17 @@ public static class Support
     private static bool Active(Unit s, Func<int, bool>? lowPower, int tick) =>
         s.Hp.Raw > 0 && s.Inside == EntityId.None
         && (s.Building == null || (s.Building.ConstructionRemaining == 0 && lowPower?.Invoke(s.Faction) != true && !s.IsSabotaged(tick)));
+
+    /// <summary>A partly hidden unit with an enemy inside its RevealRadius. It is then visible to all sides.</summary>
+    private static bool SeenUpClose(Unit u, UnitStore units)
+    {
+        if (u.Ability.RevealRadius.Raw <= 0) return false;
+        var r2 = u.Ability.RevealRadius * u.Ability.RevealRadius;
+        foreach (var e in units.Units)
+            if (e.Faction != u.Faction && e.Faction != Factions.Neutral && e.Hp.Raw > 0 && e.Inside == EntityId.None
+                && (e.Position - u.Position).LengthSquared <= r2) return true;
+        return false;
+    }
 
     /// <summary>Whether `faction` may target `t`: not cloaked, or detected by that side, or it
     /// fired in the last RevealTicks.</summary>

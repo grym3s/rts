@@ -184,6 +184,27 @@ public class AiTests
     }
 
     [Fact]
+    public void Facing_hidden_snipers_ascendant_brings_a_detector_and_stops_training_dear_foot_soldiers()
+    {
+        var m = Playing(2, AiPlan.Ascendant.First(p => p.Name == "air"));
+        m.Econ.Deposit(2, 8000);
+        Run(m, 5 * 60 * SimWorld.TicksPerSecond);
+        foreach (var u in m.Units.Units) if (u.Faction == 2 && u.Ability.DetectRadius.Raw > 0) u.Hp = Fix64.Zero;
+        for (var i = 0; i < 4; i++) Spawn(m, 0, "marksman", new FixVec2(Fix64.FromInt(125 + 3 * i), Fix64.FromInt(120))); // far from its base
+        Run(m, 30 * SimWorld.TicksPerSecond); // what was queued comes out
+        var before = m.Units.Units.Select(u => u.Id).ToHashSet();
+        m.Econ.Deposit(2, 2000);
+        var detector = false;
+        for (var i = 0; i < 60; i++)
+        {
+            Run(m, SimWorld.TicksPerSecond);
+            detector |= m.Units.Units.Any(u => u.Faction == 2 && u.Building == null && u.Ability.DetectRadius.Raw > 0);
+        }
+        Assert.True(detector, "no detector");
+        Assert.DoesNotContain(m.Units.Units, u => u.Faction == 2 && !before.Contains(u.Id) && u.TypeId is "disruptor" or "resonator" && !before.Contains(u.Id));
+    }
+
+    [Fact]
     public void A_navy_launches_a_fleet_with_a_carrier_that_sails_for_the_enemy()
     {
         var m = Skirmish(0, 1);
