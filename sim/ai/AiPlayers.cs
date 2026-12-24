@@ -103,6 +103,9 @@ public sealed partial class AiBrain
         // 2a. expansion: send a second MCV to fresh ore before home runs dry
         var outpost = Expand(tick, m, mine, home, cmds, ref credits);
 
+        var oreGone = m.Econ.Veins.Sum(v => (long)v.Pool) < NoOre;
+        var focus = Focus(tick, m, home, oreGone);
+
         // 2. build: one at a time (two when rich), power first when the next building would sink it
         if (yard != null && mine.Count(u => u.Building is { ConstructionRemaining: > 0 }) < Sites(credits))
             if (outpost is { } ore && RefineryId(m) is { } rid && m.Power.Net(Faction) + m.BuildingsCatalog.Get(rid).Power >= 0)
@@ -116,6 +119,11 @@ public sealed partial class AiBrain
                 var (gun, gunAt) = post;
                 var cost = m.BuildingsCatalog.Get(gun).Cost;
                 if (credits >= cost && Spot(m, gun, gunAt, true) is { } at) { cmds.Add(new PlaceBuildingCommand(tick, Faction, gun, at)); credits -= cost; }
+            }
+            else if (AirGuard(m, mine, focus) is { } flak)
+            {
+                var cost = m.BuildingsCatalog.Get(flak.Gun).Cost;
+                if (credits >= cost && Spot(m, flak.Gun, flak.At, false) is { } at) { cmds.Add(new PlaceBuildingCommand(tick, Faction, flak.Gun, at)); credits -= cost; }
             }
             else if (NextBuilding(m, mine) is { } next)
             {
@@ -141,9 +149,7 @@ public sealed partial class AiBrain
         var depth = credits >= 3000 ? 4 : 2;
         var harvesters = mine.Count(u => u.Harvest && u.Building == null);
         var refineries = mine.Count(u => u.Building != null && m.UnitsCatalog.IsRefinery(u.Building.Id));
-        var oreGone = m.Econ.Veins.Sum(v => (long)v.Pool) < NoOre;
         // never spend the price of the next harvester on the army: a side without one is out of the game
-        var focus = Focus(tick, m, home, oreGone);
         var spare = refineries > 0 && !oreGone ? m.UnitsCatalog.All.Where(p => p.Harvest && p.Faction == Faction).Select(p => p.Cost).DefaultIfEmpty(0).Min() : 0;
         var saving = Plan is { InfantryReserve: > 0, Favoured: { } fav } && mine.Any(u => u.Building is { ConstructionRemaining: 0 } f && f.Id == fav);
         foreach (var b in mine.OrderBy(u => u.Building != null && u.Building.Id == Plan?.Favoured ? 0 : 1)) // stable: roster order after it

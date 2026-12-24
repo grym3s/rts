@@ -59,8 +59,8 @@ public class AiTests
         Run(m, 8 * 60 * SimWorld.TicksPerSecond);
         foreach (var f in new[] { 0, 1, 2 })
         {
-            // coastal guns belong on the shore, not on the road
-            var mine = m.Units.Units.Where(u => u.Faction == f && u.Hp.Raw > 0 && u.Building != null && !(u.Damage.Raw > 0 && (u.Targets & TargetMask.Sea) != 0))
+            // coastal guns belong on the shore and anti-air by what gets raided, not on the road
+            var mine = m.Units.Units.Where(u => u.Faction == f && u.Hp.Raw > 0 && u.Building != null && (u.Damage.Raw <= 0 || u.Targets == TargetMask.Ground))
                 .Select(u => (u.Position, m.BuildingsCatalog.Get(u.Building!.Id).Category)).ToList();
             var yard = mine.First(b => b.Category == "construction-yard").Position; // the first base; an outpost may stand by now
             mine.RemoveAll(b => (b.Position - yard).Length > Fix64.FromInt(40));
@@ -155,6 +155,32 @@ public class AiTests
         for (var i = 0; i < 8 * 60 && !Has(faction, gun); i++) Run(m, SimWorld.TicksPerSecond);
         Assert.True(Has(0, "coalition-shipyard"));
         Assert.True(Has(faction, gun), "no coastal gun");
+    }
+
+    [Theory]
+    [InlineData(0, "coalition-sam-site")]
+    [InlineData(1, "hegemony-flak-cannon")]
+    [InlineData(2, "ascendant-skyward-spire")]
+    public void A_side_that_faces_massed_aircraft_trains_anti_air_and_puts_a_turret_by_a_refinery(int faction, string gun)
+    {
+        var m = Skirmish(faction);
+        m.Ai.SetPlan(faction, AiPlan.Of(faction)[0]);
+        m.Econ.Deposit(faction, 8000);
+        Run(m, 4 * 60 * SimWorld.TicksPerSecond);
+        int AntiAir() => m.Units.Units.Count(u => u.Faction == faction && u.Building == null && u.Damage.Raw > 0 && (u.Targets & TargetMask.Air) != 0);
+        foreach (var u in m.Units.Units.Where(u => u.Faction == faction && u.Building == null && u.Damage.Raw > 0).ToList()) u.Hp = Fix64.Zero;
+        var foe = faction == 0 ? 1 : 0;
+        for (var i = 0; i < 10; i++) Spawn(m, foe, foe == 0 ? "hawk" : "hind", new FixVec2(Fix64.FromInt(5 + 3 * i), Fix64.FromInt(5))); // far off, parked
+        m.Econ.Deposit(faction, 10_000);
+        var ok = false;
+        for (var i = 0; i < 4 * 60 && !ok; i++)
+        {
+            Run(m, SimWorld.TicksPerSecond);
+            ok = (faction == 1 || AntiAir() >= 4) && // Hegemony's flak hits nothing else: it answers with turrets
+                 m.Units.Units.Any(g => g.Faction == faction && g.Building?.Id == gun
+                && m.Units.Units.Any(r => r.Faction == faction && r.Building != null && m.UnitsCatalog.IsRefinery(r.Building.Id) && (r.Position - g.Position).Length <= Fix64.FromInt(20)));
+        }
+        Assert.True(ok, $"{AntiAir()} anti-air units");
     }
 
     [Fact]

@@ -9,7 +9,7 @@ using Rts.Sim.World;
 namespace Rts.Sim.Ai;
 
 /// <summary>What a computer side does because of its plan or because of what it faces: breaking a
-/// wall of turrets, answering a navy, sending its own fleet and air raids, and playing a fortress
+/// wall of turrets, answering a navy or massed aircraft, sending its own fleet and air raids, and playing a fortress
 /// (bunker crews, sorties, a late finishing push). Integer maths and store order only.</summary>
 public sealed partial class AiBrain
 {
@@ -21,6 +21,14 @@ public sealed partial class AiBrain
     /// shipyard is enough to be buried by the rival's best units (navy then won 1 in 3).</summary>
     private const int NavyShips = 6;
     private const int CoastGuns = 1, Carriers = 1, SortiePool = 15, SortieParty = 5;
+    /// <summary>Strike aircraft from which a side adds anti-air turrets, and how many at most.</summary>
+    private const int RaidStart = 3, FlakTurrets = 2;
+    /// <summary>Aircraft are massed when they make up this share (percent) of the enemy's army by cost: an
+    /// air plan runs near 60, the others at 20 to 35. Counting planes alone, a few helicopters set
+    /// Ascendant to massing Skywards and it beat Hegemony 46 to 2. FlakPer100 is
+    /// how many mobile anti-air units a side then wants per 100 strike aircraft: at 40 the aircraft
+    /// still beat Ascendant two to one, at 120 an air plan stops working.</summary>
+    private const int MassedShare = 50, FlakPer100 = 80;
     /// <summary>With this much in the bank a side trains anything, whatever its focus.</summary>
     private const int FreeSpending = 3000;
     /// <summary>Dearest infantry worth sitting in a bunker, and dearest worth throwing away on a sortie.</summary>
@@ -34,21 +42,33 @@ public sealed partial class AiBrain
         ^ ((ulong)(uint)Math.Min(_attacked, 255) << 32) ^ ((ulong)(uint)_fleetWaves << 40) ^ ((ulong)(uint)_airWaves << 52);
 
     /// <summary>What the side's money and waves are bent toward right now.</summary>
-    private readonly record struct Aim(bool Late, bool Siege, bool Ships, bool Planes);
+    private readonly record struct Aim(bool Late, bool Siege, bool Ships, bool Planes, int Raiders, bool Massed);
 
     private Aim Focus(int tick, MatchWorld m, FixVec2 home, bool oreGone)
     {
         var rival = Target(m, home)?.Faction ?? -1;
-        int turrets = 0, ships = 0, planes = 0;
+        int turrets = 0, ships = 0, planes = 0, raiders = 0; // raiders: aircraft that hit the ground
+        long army = 0, air = 0;
         foreach (var u in m.Units.Units)
         {
             if (!Enemy(u)) continue;
+            if (u.Building == null && u.Damage.Raw > 0 && u.CarrierId == EntityId.None && u.TypeId != null)
+            {
+                var cost = m.UnitsCatalog.Get(u.TypeId).Cost;
+                army += cost;
+                if (u.Domain == MoveDomain.Air) air += cost;
+            }
             if (u.Building != null) { if (u.Faction == rival && u.Damage.Raw > 0) turrets++; }
             else if (u.Domain == MoveDomain.Naval) ships++;
-            else if (u.Domain == MoveDomain.Air && u.Damage.Raw > 0) planes++;
+            else if (u.Domain == MoveDomain.Air && u.Damage.Raw > 0)
+            {
+                planes++;
+                if ((u.Targets & TargetMask.Ground) != 0) raiders++;
+            }
         }
         var patient = Plan is { LatePush: > 0 };
-        return new(patient && tick >= LateTicks && !oreGone, !patient && turrets >= SiegeTurrets, ships >= NavyShips, planes > 0);
+        return new(patient && tick >= LateTicks && !oreGone, !patient && turrets >= SiegeTurrets, ships >= NavyShips, planes > 0, raiders,
+            raiders >= RaidStart && air * 100 >= army * MassedShare);
     }
 
     private bool Enemy(Unit u) => u.Faction != Faction && u.Faction != Factions.Neutral && u.Hp.Raw > 0;
@@ -68,6 +88,12 @@ public sealed partial class AiBrain
         {
             if (carrier.Cost + spare > credits) return false;
             army.RemoveAll(p => p.Id != carrier.Id);
+            return true;
+        }
+        if (aim.Massed && army.Any(HitsAircraft)
+            && mine.Count(u => u.Building == null && u.Domain != MoveDomain.Naval && u.Damage.Raw > 0 && (u.Targets & TargetMask.Air) != 0) * 100 < aim.Raiders * FlakPer100)
+        {
+            army.RemoveAll(p => !HitsAircraft(p));
             return true;
         }
         if (credits >= FreeSpending) return true;
@@ -96,6 +122,11 @@ public sealed partial class AiBrain
     /// <summary>What gets through a wall of turrets: guns that outrange them and strike aircraft.</summary>
     private static bool Breaks(UnitCatalog.SpawnParams p) =>
         p.Range >= Fix64.FromInt(14) || (p.Domain == MoveDomain.Air && (p.Targets & TargetMask.Ground) != 0 && p.Damage.Raw > 0);
+
+    /// <summary>Anti-air that can also fight on the ground. Units that hit nothing but aircraft are left out:
+    /// buying those in number lost Hegemony its ground war (2 wins in 23 against Ascendant); it relies on turrets.</summary>
+    private static bool HitsAircraft(UnitCatalog.SpawnParams p) =>
+        p.Damage.Raw > 0 && (p.Targets & TargetMask.Air) != 0 && (p.Targets & TargetMask.Ground) != 0 && p.Domain != MoveDomain.Naval;
 
     private static bool SinksShips(UnitCatalog.SpawnParams p) =>
         p.Damage.Raw > 0 && (p.Targets & TargetMask.Sea) != 0 && p.Domain != MoveDomain.Naval;
@@ -237,6 +268,27 @@ public sealed partial class AiBrain
                 && !mine.Any(u => u.Building != null && m.BuildingsCatalog.Get(u.Building.Id).Category == "defense" && (u.Position - y.Position).Length <= Fix64.FromInt(20)))
                 return (gun, y.Position);
         return null;
+    }
+
+    /// <summary>Against massed aircraft: an anti-air turret by the refinery that has none near it
+    /// (raids go for the refineries), a second one once there are more raiders.</summary>
+    private (string Gun, FixVec2 At)? AirGuard(MatchWorld m, List<Unit> mine, Aim aim)
+    {
+        if (aim.Raiders < RaidStart) return null;
+        var gun = m.BuildingsCatalog.All.FirstOrDefault(b => b.Faction == Faction && b.Category == "defense" && b.Gun is { } g && (g.Targets & TargetMask.Air) != 0);
+        if (gun == null || mine.Count(u => u.Building?.Id == gun.Id) >= Math.Min(FlakTurrets, 1 + aim.Raiders / 6)) return null;
+        if (!ProductionRules.PrereqSatisfied(m.BuildingsCatalog, gun.Id, req => mine.Any(u => u.Building?.Id == req)) || m.Power.Net(Faction) + gun.Power < 0) return null;
+        Unit? best = null;
+        var bestD = Fix64.Zero;
+        foreach (var r in mine)
+        {
+            if (r.Building == null || !m.UnitsCatalog.IsRefinery(r.Building.Id)) continue;
+            var d = Fix64.FromInt(100);
+            foreach (var g in mine)
+                if (g.Building?.Id == gun.Id) d = Fix64.Min(d, (g.Position - r.Position).Length);
+            if (best == null || d > bestD) { best = r; bestD = d; }
+        }
+        return best == null ? null : (gun.Id, best.Position);
     }
 
     /// <summary>Against a navy: a yard of its own (the gun needs one), then a coastal gun that outranges the ships.</summary>
