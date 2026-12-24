@@ -40,7 +40,7 @@ public class RosterTests
         Assert.Equal(Fix64.FromDouble(121.55), UnitsCat.Get("wraith").Hp); // canon: 143 -> -15%
     }
 
-    /// <summary>canon: Phase reduces declared damage by 15% — Glaive 18 -> 15.3, Oracle 30 ->
+    /// <summary>canon: Phase reduces declared damage by 15% — Glaive 32 -> 27.2, Oracle 54 ->
     /// 45.9, Seer 90 -> 76.5. A dps tax touches only damage: HP stays declared.</summary>
     [Fact]
     public void PhaseUnit_phaseDpsTax_appliedAtCatalogLoad()
