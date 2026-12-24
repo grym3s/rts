@@ -11,11 +11,14 @@ namespace Rts.Tests;
 /// <summary>sim/ai: computer players on the real Tri-Point skirmish, scripted commands removed.</summary>
 public class AiTests
 {
-    private static MatchWorld Skirmish(params int[] ai)
+    private static MatchWorld Skirmish(params int[] ai) => Skirmish(5, ai);
+
+    private static MatchWorld Skirmish(ulong seed, params int[] ai)
     {
         var path = Path.Combine(Arena.RepoRoot(), "content", "scenarios", "tri-point-skirmish.json");
         var root = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
         root["commands"] = new JsonArray();
+        root["seed"] = seed;
         root["ai"] = new JsonArray(ai.Select(f => (JsonNode)f).ToArray());
         return MatchWorld.FromScenario(JsonDocument.Parse(root.ToJsonString()).RootElement, Arena.RepoRoot());
     }
@@ -66,6 +69,35 @@ public class AiTests
             Assert.All(defenses, b => Assert.True((b.Position - front).Length < toYard, $"faction {f}: defense at {b.Position}"));
             var behind = mine.Count(b => b.Category is "power" or "economy" or "production" or "tech" && (b.Position - front).Length > toYard);
             Assert.True(behind >= 3, $"faction {f}: {behind} buildings behind the yard");
+        }
+    }
+
+    [Fact]
+    public void Each_side_plays_its_own_plan_and_ascendant_draws_one_from_the_seed()
+    {
+        string Draw(ulong seed)
+        {
+            var m = Skirmish(seed, 0, 1, 2);
+            Run(m, SimWorld.TicksPerSecond);
+            Assert.Equal("balanced", m.Ai.PlanOf(0));
+            Assert.Equal("tanks", m.Ai.PlanOf(1));
+            return m.Ai.PlanOf(2);
+        }
+        var drawn = Enumerable.Range(1, 40).Select(i => Draw((ulong)i * 1_000_003)).ToList();
+        Assert.Equal(AiPlan.Ascendant.Select(p => p.Name).Order(), drawn.Distinct().Order()); // all four turn up
+        Assert.Equal(drawn[0], Draw(1_000_003)); // same seed, same plan
+    }
+
+    [Fact]
+    public void Every_plan_builds_only_its_own_sides_buildings_and_starts_with_power_and_a_refinery()
+    {
+        var m = Skirmish();
+        foreach (var (plan, faction) in AiPlan.Ascendant.Select(p => (p, 2)).Append((AiPlan.Coalition, 0)).Append((AiPlan.Hegemony, 1)))
+        {
+            Assert.All(plan.BuildOrder, id => Assert.Equal(faction, m.BuildingsCatalog.Get(id).Faction));
+            Assert.True(m.BuildingsCatalog.Get(plan.BuildOrder[0]).Power > 0);
+            Assert.True(m.UnitsCatalog.IsRefinery(plan.BuildOrder[1]));
+            if (plan.Favoured is { } f) Assert.Contains(f, plan.BuildOrder);
         }
     }
 

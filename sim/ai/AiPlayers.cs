@@ -30,16 +30,19 @@ public sealed class AiPlayers
         return cmds;
     }
 
-    /// <summary>The brains' memory (waves sent) is state that decides commands: hash it.</summary>
+    /// <summary>The plan a side drew ("" before it first thinks, or without a computer player).</summary>
+    public string PlanOf(int faction) => _brains.FirstOrDefault(b => b.Faction == faction)?.Plan?.Name ?? "";
+
+    /// <summary>The brains' memory (waves sent, Ascendant's plan) is state that decides commands: hash it.</summary>
     public ulong Hash(ulong h)
     {
-        foreach (var b in _brains) h = (h ^ (ulong)(uint)(b.Faction * 1000 + b.Waves) ^ 0xA1UL) * 1099511628211UL;
+        foreach (var b in _brains) h = (h ^ (ulong)(uint)(b.Faction * 1000 + b.Waves + 100_000 * (Array.IndexOf(AiPlan.Ascendant, b.Plan) + 1)) ^ 0xA1UL) * 1099511628211UL;
         return h;
     }
 }
 
 /// <summary>One computer side. Once a second it: deploys its MCV; places the next building of
-/// its faction's build order (power first whenever the next one would sink it) on a lattice
+/// its plan's build order (AiPlan) (power first whenever the next one would sink it) on a lattice
 /// around its yard; keeps every production building training (the least-fielded armed unit it
 /// can afford) and its refineries at two harvesters; gathers idle army at a rally point toward
 /// its way out and, once the wave is big enough, attack-moves it at the nearest enemy
@@ -60,28 +63,10 @@ public sealed class AiBrain
         Phase = (faction * 7 + 3) % ThinkTicks;
     }
 
-    private static readonly Dictionary<int, string[]> BuildOrder = new()
-    {
-        [0] = new[] { "coalition-reactor", "coalition-refinery", "coalition-barracks", "coalition-reactor", "coalition-vehicle-bay",
-            "coalition-refinery", "coalition-guard-turret", "coalition-reactor", "coalition-sensor-command", "coalition-guard-turret",
-            "coalition-reactor", "coalition-airbase", "coalition-reactor", "coalition-aerospace-command", "coalition-reactor",
-            "coalition-reactor", "coalition-orbital-lance", "coalition-precision-turret", "coalition-sam-site", "coalition-reactor",
-            "coalition-vehicle-bay", "coalition-barracks" },
-        [1] = new[] { "hegemony-furnace", "hegemony-refinery", "hegemony-conscription-hall", "hegemony-furnace", "hegemony-war-factory",
-            "hegemony-refinery", "hegemony-bunker", "hegemony-furnace", "hegemony-industrial-works", "hegemony-cannon-tower",
-            "hegemony-furnace", "hegemony-helipad", "hegemony-furnace", "hegemony-war-academy", "hegemony-furnace",
-            "hegemony-furnace", "hegemony-siege-cannon", "hegemony-flak-cannon", "hegemony-spotlight-bunker", "hegemony-artillery-tower", "hegemony-furnace",
-            "hegemony-war-factory", "hegemony-conscription-hall" },
-        [2] = new[] { "ascendant-conduit", "ascendant-wellspring", "ascendant-manifold", "ascendant-conduit", "ascendant-forge",
-            "ascendant-wellspring", "ascendant-phase-turret", "ascendant-conduit", "ascendant-nexus", "ascendant-rift-node",
-            "ascendant-conduit", "ascendant-aerie", "ascendant-conduit", "ascendant-ascendancy", "ascendant-conduit",
-            "ascendant-conduit", "ascendant-rift", "ascendant-skyward-spire", "ascendant-teleport-node", "ascendant-conduit",
-            "ascendant-forge", "ascendant-manifold" },
-    };
-
-    /// <summary>Units the army waits for before the first attack; each later wave asks for 3 more, up to 24.</summary>
-    public const int FirstWave = 6;
-    public int WaveSize => Math.Min(24, FirstWave + 3 * Waves);
+    /// <summary>How it plays this match (AiPlan), settled the first time it thinks.</summary>
+    public AiPlan? Plan { get; private set; }
+    /// <summary>Units the army waits for before an attack: the plan's first wave, 3 more each time, up to 24.</summary>
+    public int WaveSize => Math.Min(24, (Plan?.FirstWave ?? 6) + 3 * Waves);
     /// <summary>Enemies this close to any of its buildings pull the army home.</summary>
     public static readonly Fix64 DefendRadius = Fix64.FromInt(16);
 
@@ -90,6 +75,7 @@ public sealed class AiBrain
         var units = m.Units;
         var mine = units.Units.Where(u => u.Faction == Faction && u.Hp.Raw > 0).ToList();
         if (mine.Count == 0) return;
+        Plan ??= AiPlan.For(Faction, m.World.Rng);
         var yard = mine.FirstOrDefault(u => u.Building is { } b && m.BuildingsCatalog.Get(b.Id).Category == "construction-yard");
         var credits = m.Econ.Credits(Faction);
 
@@ -133,7 +119,8 @@ public sealed class AiBrain
         var depth = credits >= 3000 ? 4 : 2;
         var harvesters = mine.Count(u => u.Harvest && u.Building == null);
         var refineries = mine.Count(u => u.Building != null && m.UnitsCatalog.IsRefinery(u.Building.Id));
-        foreach (var b in mine)
+        var saving = Plan is { InfantryReserve: > 0, Favoured: { } fav } && mine.Any(u => u.Building is { ConstructionRemaining: 0 } f && f.Id == fav);
+        foreach (var b in mine.OrderBy(u => u.Building != null && u.Building.Id == Plan?.Favoured ? 0 : 1)) // stable: roster order after it
         {
             if (b.Building is not { ConstructionRemaining: 0 } bs || bs.Queue.Count >= depth) continue;
             var options = m.UnitsCatalog.All.Where(p => p.BuiltFrom == bs.Id).ToList();
@@ -149,9 +136,10 @@ public sealed class AiBrain
                 continue;
             }
             var army = options.Where(p => (p.Damage.Raw > 0 || p.Ability is { IsCarrier: true } || p.Ability is { ShieldPercent: > 0 } || p.MarkRadius.Raw > 0)
-                && !p.Engineer && p.DeploysTo == null && !p.Harvest && p.Cost > 0 && p.Cost <= credits).ToList();
+                && !p.Engineer && p.DeploysTo == null && !p.Harvest && p.Cost > 0 && p.Cost <= credits
+                && !(saving && p.Armor == ArmorClass.Infantry && credits < p.Cost + Plan!.InfantryReserve) && !TooManyMarkers(mine, p)).ToList();
             if (army.Count == 0) continue;
-            var pick = army.OrderBy(p => mine.Count(u => u.TypeId == p.Id)).ThenBy(p => p.Id, StringComparer.Ordinal).First();
+            var pick = army.OrderBy(p => mine.Count(u => u.TypeId == p.Id) * 12 / (p.Armor == ArmorClass.Heavy ? Plan?.HeavyShare ?? 1 : 1)).ThenBy(p => p.Id, StringComparer.Ordinal).First();
             cmds.Add(new TrainCommand(tick, Faction, b.Id, pick.Id));
             credits -= pick.Cost;
         }
@@ -185,6 +173,14 @@ public sealed class AiBrain
                 cmds.Add(new FireCommand(tick, Faction, sw.Id, t.Position));
     }
 
+    /// <summary>The plan's limit on unarmed Marking units (Comms Rig, Spotter Drone) is reached.</summary>
+    private bool TooManyMarkers(List<Unit> mine, Rts.Sim.Units.UnitCatalog.SpawnParams p)
+    {
+        if (Plan is not { ArmyPerMarker: > 0 } plan || p.Damage.Raw != 0 || p.MarkRadius.Raw <= 0) return false;
+        var army = mine.Where(u => u.Building == null && !u.Harvest && u.DeploysTo == null && u.TypeId != null).ToList();
+        return plan.ArmyPerMarker * army.Count(u => u.Damage.Raw == 0 && u.MarkRadius.Raw > 0) >= army.Count;
+    }
+
     /// <summary>The live vein nearest `at` (list order breaks ties).</summary>
     private static Rts.Sim.Economy.EconomyStore.Vein? NearestVein(MatchWorld m, FixVec2 at)
     {
@@ -206,7 +202,7 @@ public sealed class AiBrain
     private string? NextBuilding(MatchWorld m, List<Unit> mine)
     {
         var next = OrderedBuilding(m, mine);
-        if (next != null || m.Econ.Credits(Faction) < RichCredits || !BuildOrder.TryGetValue(Faction, out var order)) return next;
+        if (next != null || m.Econ.Credits(Faction) < RichCredits || Plan?.BuildOrder is not { } order) return next;
         // past the order and rich: another unit-producing building (the cheapest kind it has fewest of)
         var factories = order.Distinct().Where(id => m.UnitsCatalog.All.Any(p => p.BuiltFrom == id && !p.Harvest && p.Cost > 0)).ToList();
         var extra = mine.Count(u => u.Building is { } b && factories.Contains(b.Id)) - factories.Sum(id => order.Count(o => o == id));
@@ -219,7 +215,7 @@ public sealed class AiBrain
 
     private string? OrderedBuilding(MatchWorld m, List<Unit> mine)
     {
-        if (!BuildOrder.TryGetValue(Faction, out var order)) return null;
+        if (Plan?.BuildOrder is not { } order) return null;
         var have = new Dictionary<string, int>();
         foreach (var u in mine)
             if (u.Building is { } b) have[b.Id] = have.GetValueOrDefault(b.Id) + 1;
