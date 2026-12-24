@@ -1,4 +1,5 @@
 using Rts.Sim.Core;
+using Rts.Sim.Navigation;
 using Rts.Sim.Production;
 using Rts.Sim.Setup;
 using Rts.Sim.Superweapons;
@@ -41,7 +42,7 @@ public sealed class AiPlayers
 /// its faction's build order (power first whenever the next one would sink it) on a lattice
 /// around its yard; keeps every production building training (the least-fielded armed unit it
 /// can afford) and its refineries at two harvesters; gathers idle army at a rally point toward
-/// the map centre and, once the wave is big enough, attack-moves it at the nearest enemy
+/// its way out and, once the wave is big enough, attack-moves it at the nearest enemy
 /// building; pulls the army home when enemies come near its base; fires a charged superweapon
 /// at the costliest enemy building. Integer maths and store order only.</summary>
 public sealed class AiBrain
@@ -51,6 +52,7 @@ public sealed class AiBrain
     public int Phase { get; }
     public int Waves { get; private set; }
     private int _deployTries;
+    private (FixVec2 Home, FixVec2 Front)? _wayOut;
 
     public AiBrain(int faction)
     {
@@ -165,7 +167,7 @@ public sealed class AiBrain
         }
         else
         {
-            var rally = Toward(home, Centre(m), 10);
+            var rally = Toward(home, WayOut(m, home), 10);
             var idle = soldiers.Where(u => !m.Orders.ContainsKey(u.Id) && u.TargetId == EntityId.None && !u.Guarding).ToList();
             var away = idle.Where(u => (u.Position - rally).Length > Fix64.FromInt(6)).Select(u => u.Id).ToArray();
             if (away.Length > 0) cmds.Add(new MoveCommand(tick, Faction, away, rally, false));
@@ -235,14 +237,20 @@ public sealed class AiBrain
         return null;
     }
 
-    /// <summary>The first cell on a 4-cell lattice around `home` (rings outward, scan order) where
-    /// the placement rules say yes; defenses look on the side facing the map centre first.</summary>
+    /// <summary>The nearest ring of a 4-cell lattice around `home` with a cell where the placement
+    /// rules say yes: on it, the cell farthest from the base's way out (the safe back), or for a
+    /// defense the nearest to it. Never plain scan order: that favoured whoever starts at the top
+    /// of the map.</summary>
     private FixVec2? Spot(MatchWorld m, string id, FixVec2 home, bool forward)
     {
-        var centre = forward ? Toward(home, Centre(m), 8) : home;
+        var centre = forward ? Toward(home, WayOut(m, home), 8) : home;
         var cx = GameMap.CellOf(centre.X);
         var cy = GameMap.CellOf(centre.Y);
+        var front = WayOut(m, home);
         for (var r = 1; r <= 5; r++)
+        {
+            FixVec2? best = null;
+            var bestD = Fix64.Zero;
             for (var dy = -r; dy <= r; dy++)
                 for (var dx = -r; dx <= r; dx++)
                 {
@@ -250,9 +258,13 @@ public sealed class AiBrain
                     var (x, y) = (cx + dx * 4, cy + dy * 4);
                     if (!m.Map.InBounds(x, y)) continue;
                     var at = GameMap.CellCenter(x, y);
+                    var d = (at - front).LengthSquared;
+                    if (best != null && (forward ? d >= bestD : d <= bestD)) continue;
                     var v = ProductionSystem.CheckPlace(m.BuildingsCatalog, m.Units, m.Map, Faction, id, at, int.MaxValue);
-                    if (v.Verdict == ProductionSystem.PlaceVerdict.Ok) return at;
+                    if (v.Verdict == ProductionSystem.PlaceVerdict.Ok) { best = at; bestD = d; }
                 }
+            if (best != null) return best;
+        }
         return null;
     }
 
@@ -299,6 +311,30 @@ public sealed class AiBrain
             if (cost > bestCost) { best = e; bestCost = cost; }
         }
         return best;
+    }
+
+    /// <summary>Steps along the road out of a base to the point it treats as its front.</summary>
+    public const int WayOutSteps = 18;
+
+    /// <summary>Where the road from the map centre comes into the base at `home`: the front, which can
+    /// be well off the straight line to the centre when cliffs ring the base. No road: the centre.</summary>
+    public static FixVec2 FindWayOut(MatchWorld m, FixVec2 home)
+    {
+        var centre = Centre(m);
+        var from = (GameMap.CellOf(centre.X), GameMap.CellOf(centre.Y));
+        var to = (GameMap.CellOf(home.X), GameMap.CellOf(home.Y));
+        if (!m.Map.IsWalkable(from.Item1, from.Item2, MoveDomain.Land)) from = Pathfinding.NearestOpenCell(m.Map, from, to, MoveDomain.Land);
+        var road = Pathfinding.FindPath(m.Map, from, to);
+        return road is { Count: > WayOutSteps } ? road[^WayOutSteps] : centre;
+    }
+
+    /// <summary>FindWayOut, kept until the base moves (it is a search over the whole map).</summary>
+    private FixVec2 WayOut(MatchWorld m, FixVec2 home)
+    {
+        if (_wayOut is { } known && known.Home == home) return known.Front;
+        var front = FindWayOut(m, home);
+        _wayOut = (home, front);
+        return front;
     }
 
     private static FixVec2 Centre(MatchWorld m) => new(Fix64.FromInt(m.Map.Width / 2), Fix64.FromInt(m.Map.Height / 2));
