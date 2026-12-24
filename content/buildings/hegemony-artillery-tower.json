@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "id": "hegemony-artillery-tower",
+  "name": "Artillery Tower",
+  "description": "Long-range splash shells; blind up close",
+  "faction": "hegemony",
+  "category": "defense",
+  "tier": 2,
+  "prereq": "hegemony-industrial-works",
+  "cost": 1200,
+  "buildTimeSeconds": 35,
+  "power": -50,
+  "produces": [
+    "long-range-defense",
+    "splash-damage"
+  ],
+  "stats": {
+    "hp": 3000
+  },
+  "weapon": {
+    "damageType": "explosive",
+    "damage": 80,
+    "range": 15.0,
+    "cooldownTicks": 100,
+    "targets": [
+      "ground"
+    ]
+  },
+  "verbs": {
+    "splashRadius": 2.5,
+    "minRange": 5
+  }
+}

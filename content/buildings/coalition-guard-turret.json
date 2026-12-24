@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "coalition-guard-turret",
   "name": "Guard Turret",
-  "description": "Anti-ground turret",
+  "description": "Rapid-fire anti-infantry turret",
   "faction": "coalition",
   "category": "defense",
   "tier": 1,
@@ -11,16 +11,16 @@
   "buildTimeSeconds": 15,
   "power": -20,
   "produces": [
-    "static-defense-ap"
+    "static-defense-small-arms"
   ],
   "stats": {
     "hp": 1000
   },
   "weapon": {
-    "damageType": "ap",
-    "damage": 30,
+    "damageType": "small-arms",
+    "damage": 10,
     "range": 9.0,
-    "cooldownTicks": 36,
+    "cooldownTicks": 8,
     "targets": [
       "ground"
     ]

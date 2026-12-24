@@ -36,7 +36,7 @@ A unit spotted by any Coalition sensor (Comms Rig, Spotter Drone, Marksman, Sens
 | Airbase | T2 | Sensor Command | 40s | 800 | med | − | aircraft (rearm/repair pads) |
 | Aerospace Command | T3 | Sensor Command | 75s | 2500 | high | −− | T3 units, Superweapon |
 | Orbital Lance (superweapon) | T3 | Aerospace Command | 120s | 3000 | high | −−− | targeted orbital strike (charge power) |
-| Guard Turret | T1 | Barracks | 15s | 500 | med | − | static defense (AP) |
+| Guard Turret | T1 | Barracks | 15s | 500 | med | − | rapid-fire static defense (Small arms); the best turret against infantry, weak against tanks (Precision Turret answers those) |
 | SAM Site | T2 | Sensor Command | 20s | 800 | med | − | anti-air |
 | Precision Turret | T2 | Sensor Command | 30s | 1000 | med | −− | long-range static defense (marks) |
 | Shipyard | T1* | Yard + shore | 45s | 1000 | med | − | naval units |

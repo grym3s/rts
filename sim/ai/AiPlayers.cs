@@ -68,7 +68,7 @@ public sealed class AiBrain
         [1] = new[] { "hegemony-furnace", "hegemony-refinery", "hegemony-conscription-hall", "hegemony-furnace", "hegemony-war-factory",
             "hegemony-refinery", "hegemony-bunker", "hegemony-furnace", "hegemony-industrial-works", "hegemony-cannon-tower",
             "hegemony-furnace", "hegemony-helipad", "hegemony-furnace", "hegemony-war-academy", "hegemony-furnace",
-            "hegemony-furnace", "hegemony-siege-cannon", "hegemony-flak-cannon", "hegemony-spotlight-bunker", "hegemony-furnace",
+            "hegemony-furnace", "hegemony-siege-cannon", "hegemony-flak-cannon", "hegemony-spotlight-bunker", "hegemony-artillery-tower", "hegemony-furnace",
             "hegemony-war-factory", "hegemony-conscription-hall" },
         [2] = new[] { "ascendant-conduit", "ascendant-wellspring", "ascendant-manifold", "ascendant-conduit", "ascendant-forge",
             "ascendant-wellspring", "ascendant-phase-turret", "ascendant-conduit", "ascendant-nexus", "ascendant-rift-node",

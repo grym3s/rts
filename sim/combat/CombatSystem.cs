@@ -52,6 +52,7 @@ public static class CombatSystem
             }
 
             var dist = (target.Position - u.Position).Length;
+            if (dist < u.Ability.MinRange) { u.TargetId = EntityId.None; continue; } // under its guns: look again next tick
             var fireRange = u.Range + u.Radius + target.Radius;
             if (dist <= fireRange)
             {
@@ -64,6 +65,7 @@ public static class CombatSystem
                     // means chip, never bounce (ADR 0005); floor decided in the reference model.
                     Hit(u, target, u.Damage, tick, events);
                     if (u.Ability.LineDamage) LineHits(u, target, fireRange, units, tick, events);
+                    if (u.Ability.SplashRadius.Raw > 0) SplashHits(u, target, units, tick, events);
                     u.CooldownRemaining = u.CooldownTicks;
                     if (u.Cloaked) u.RevealedUntilTick = tick + Support.RevealTicks; // firing gives a cloaked unit away
                     // Phase Turret: blinks out between shots (half its cooldown)
@@ -157,6 +159,24 @@ public static class CombatSystem
         }
     }
 
+    /// <summary>A shell bursts on its target: every other enemy within SplashRadius of the target's
+    /// centre (measured to the victim's edge; a building counts as one cell wider, as for
+    /// superweapon strikes) takes the hit too, full damage at the centre falling evenly to half at
+    /// the edge. Never the shooter's own side.</summary>
+    private static void SplashHits(Unit u, Unit primary, UnitStore units, int tick, SimWorld? events)
+    {
+        var r = u.Ability.SplashRadius;
+        foreach (var e in units.Units)
+        {
+            if (e == primary || e.Faction == u.Faction || e.Hp.Raw <= 0 || e.Inside != EntityId.None) continue;
+            if (!CanHit(u, e) || e.IsPhased(tick) || !Support.CanSee(u.Faction, e, tick)) continue;
+            var d = (e.Position - primary.Position).Length - e.Radius - (e.Building != null ? Fix64.One : Fix64.Zero);
+            if (d > r) continue;
+            if (d.Raw < 0) d = Fix64.Zero;
+            Hit(u, e, u.Damage * (Fix64.One - d / (r + r)), tick, events);
+        }
+    }
+
     /// <summary>Leash: a guard gives up a chase once it is this many sight ranges from its anchor.</summary>
     private static readonly Fix64 LeashSights = Fix64.Ratio(3, 2);
 
@@ -236,7 +256,7 @@ public static class CombatSystem
             if (e.Faction == u.Faction || e.Hp.Raw <= 0 || !CanHit(u, e) || e.IsPhased(tick)) continue; // T29: phased = untargetable
             if (e.Inside != EntityId.None || !Support.CanSee(u.Faction, e, tick)) continue; // carried, or cloaked and undetected
             var d = (e.Position - u.Position).LengthSquared;
-            if (d > u.Sight * u.Sight) continue;
+            if (d > u.Sight * u.Sight || d < u.Ability.MinRange * u.Ability.MinRange) continue;
             if (best == EntityId.None || d < bestD)
             {
                 best = e.Id;

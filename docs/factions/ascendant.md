@@ -42,9 +42,9 @@ The Ascendant builds **Teleport Nodes** as its transport answer. Any friendly un
 | Ascendancy | T3 | Nexus | 53s | 2500 | med | −− | T3 units, Superweapon |
 | Rift (superweapon) | T3 | Ascendancy | 84s | 3000 | med | −−− | singularity strike (charge power) |
 | **Teleport Node** | T1 | Core | 14s | 600 | very low | − | instant travel between nodes (replaces transports) |
-| Phase Turret | T1 | Manifold | 11s | 500 | low | − | static defense (phases between shots) |
+| Phase Turret | T1 | Manifold | 11s | 500 | low | − | static defense (phases between shots); slow, hard-hitting shots |
 | Skyward Spire | T2 | Nexus | 14s | 800 | low | − | anti-air |
-| Rift Node | T2 | Nexus | 21s | 1000 | low | −− | long-range static defense (line damage) |
+| Rift Node | T2 | Nexus | 21s | 1000 | low | −− | long-range static defense (line damage); slow, hard-hitting shots |
 | Tidal Forge (Shipyard) | T1* | Core + shore | 32s | 1000 | low | − | naval units |
 | Anchor Spire (coastal battery) | T3 | Tidal Forge | 28s | 1200 | med | −− | outranges bombardment ships (range 28) |
 | Drift Platform (Sea Platform) | T2 | Tidal Forge | 18s | 800 | low | − | offshore power/defense/expansion |

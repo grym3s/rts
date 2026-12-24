@@ -16,6 +16,12 @@ public sealed record Abilities
     /// <summary>Rift Node / Lance / Hull: each shot also hits every enemy on the line out to full range.</summary>
     public bool LineDamage { get; init; }
 
+    /// <summary>Shell weapons (Cannon Tower, Artillery Tower): each shot also hurts enemies within this
+    /// many cells of the target, full at the centre down to half at the edge.</summary>
+    public Fix64 SplashRadius { get; init; }
+    /// <summary>Artillery Tower: can't fire at anything closer than this.</summary>
+    public Fix64 MinRange { get; init; }
+
     // ---- economy (sim/economy) ----
     /// <summary>Cultivator (Wellspring): what it harvests is never taken from the field.</summary>
     public bool NeverDepletes { get; init; }

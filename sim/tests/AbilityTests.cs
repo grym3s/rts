@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Rts.Sim.Combat;
 using Rts.Sim.Core;
 using Rts.Sim.Production;
 using Rts.Sim.Setup;
@@ -99,6 +100,57 @@ public class AbilityTests
         Assert.True(near.Hp < near.MaxHp);
         Assert.True(far.Hp < far.MaxHp);
         Assert.Equal(aside.MaxHp, aside.Hp);
+    }
+
+    [Fact]
+    public void A_cannon_tower_shell_splashes_enemies_near_the_target_less_with_distance_and_spares_its_own_side()
+    {
+        var a = new Arena();
+        var tower = a.Building("hegemony-cannon-tower", 1, 20, 20);
+        a.Building("hegemony-furnace", 1, 10, 10);
+        var hit = a.Unit("engineer", 0, 25.5, 20.5);
+        var near = a.Unit("engineer", 0, 26.0, 20.5);
+        var edge = a.Unit("engineer", 0, 26.6, 20.5);
+        var clear = a.Unit("engineer", 0, 28.0, 20.5);
+        var own = a.Unit("engineer", 1, 25.5, 21.0);
+        foreach (var u in new[] { hit, near, edge, clear, own }) u.Hp = Fix64.FromInt(1000);
+        a.RunUntil(() => a.Seen.Any(e => e.Kind == SimEventKind.Shot && e.Subject == tower.Id), 200);
+        var full = Fix64.FromInt(1000);
+        Assert.True(hit.Hp < near.Hp, $"{hit.Hp} {near.Hp}");
+        Assert.True(near.Hp < edge.Hp, $"{near.Hp} {edge.Hp}");
+        Assert.True(edge.Hp < full);
+        Assert.True(full - edge.Hp >= (full - hit.Hp) / Fix64.FromInt(2) - Fix64.Ratio(1, 100)); // never below half
+        Assert.Equal(full, clear.Hp);
+        Assert.Equal(full, own.Hp);
+    }
+
+    [Fact]
+    public void The_artillery_tower_reaches_far_but_cannot_hit_what_is_close()
+    {
+        var a = new Arena();
+        var tower = a.Building("hegemony-artillery-tower", 1, 20, 20);
+        a.Building("hegemony-furnace", 1, 10, 10);
+        var close = a.Unit("engineer", 0, 23.5, 20.5);
+        a.Run(150);
+        Assert.Equal(close.MaxHp, close.Hp);
+        var far = a.Unit("engineer", 0, 34.0, 20.5); // the close one doesn't distract it
+        a.RunUntil(() => a.Seen.Any(e => e.Kind == SimEventKind.Shot && e.Subject == tower.Id), 200);
+        Assert.True(far.Hp < far.MaxHp);
+        Assert.Equal(close.MaxHp, close.Hp);
+    }
+
+    [Fact]
+    public void Each_sides_turrets_fight_their_own_way()
+    {
+        var b = new Arena().M.BuildingsCatalog;
+        // damage a tick to one target, through the counter matrix
+        Fix64 Dps(string id, ArmorClass armor) =>
+            b.Get(id).Gun!.Damage * DamageMatrix.Get(b.Get(id).Gun!.DamageType, armor) / Fix64.FromInt(b.Get(id).Gun!.CooldownTicks);
+        var ground = b.All.Where(p => p.Category == "defense" && !p.RequiresShore && p.Gun is { } g && (g.Targets & TargetMask.Ground) != 0).ToList();
+        Assert.Equal("coalition-guard-turret", ground.OrderByDescending(p => Dps(p.Id, ArmorClass.Infantry)).First().Id);
+        Assert.True(Dps("coalition-precision-turret", ArmorClass.Heavy) > Dps("coalition-guard-turret", ArmorClass.Heavy)); // still an anti-tank answer
+        Assert.All(new[] { "hegemony-cannon-tower", "hegemony-artillery-tower" }, id => Assert.True(b.Get(id).Ability!.SplashRadius.Raw > 0));
+        Assert.True(ground.Where(p => p.Faction == 2).Max(p => p.Hp) < ground.Where(p => p.Faction != 2).Min(p => p.Hp));
     }
 
     [Theory]

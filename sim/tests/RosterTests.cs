@@ -56,7 +56,7 @@ public class RosterTests
     [Fact]
     public void PhaseBuilding_phaseHpTax_appliedAtCatalogLoad()
     {
-        Assert.Equal(Fix64.FromDouble(425), BuildingsCat.Get("ascendant-phase-turret").Hp);
+        Assert.Equal(Fix64.FromDouble(340), BuildingsCat.Get("ascendant-phase-turret").Hp);
     }
 
     /// <summary>The tax is per-unit, not faction-wide: a non-Phase unit keeps its declared
@@ -297,14 +297,14 @@ public class RosterTests
     }
 
     /// <summary>T29 roster completeness: content/units has all 85 canon units (82 buildable +
-    /// 3 carrier-launched) and content/buildings has all 51 buildings (48 faction + 3 neutral).</summary>
+    /// 3 carrier-launched) and content/buildings has all 52 buildings (49 faction + 3 neutral).</summary>
     [Fact]
-    public void RosterCount_matchesCanon85UnitsAnd51Buildings()
+    public void RosterCount_matchesCanon85UnitsAnd52Buildings()
     {
         var units = UnitsCat.All.ToList();
         var buildings = BuildingsCat.All.ToList();
         Assert.Equal(85, units.Count);
-        Assert.Equal(51, buildings.Count);
+        Assert.Equal(52, buildings.Count);
 
         var buildable = units.Where(p => Exists(BuildingsCat, p.BuiltFrom)).ToList();
         var carrierCraft = units.Where(p => !Exists(BuildingsCat, p.BuiltFrom)).ToList();
@@ -314,9 +314,9 @@ public class RosterTests
 
         var factionBuildings = buildings.Where(b => b.Faction != Factions.Neutral).ToList();
         var neutralBuildings = buildings.Where(b => b.Faction == Factions.Neutral).ToList();
-        Assert.Equal(48, factionBuildings.Count);
+        Assert.Equal(49, factionBuildings.Count);
         Assert.Equal(15, factionBuildings.Count(b => b.Faction == 0));
-        Assert.Equal(17, factionBuildings.Count(b => b.Faction == 1));
+        Assert.Equal(18, factionBuildings.Count(b => b.Faction == 1));
         Assert.Equal(16, factionBuildings.Count(b => b.Faction == 2));
         Assert.Equal(3, neutralBuildings.Count);
     }
@@ -494,7 +494,7 @@ public class RosterTests
     /// <summary>T29 full construction tree: each faction's MCV deploys into its construction yard
     /// and finishes construction; then every faction building in BuildingCatalog with valid prereqs
     /// is placed via PlaceBuildingCommand and constructed to completion. Also verifies neutral
-    /// map structures spawn cleanly, accounting for all 51 buildings.</summary>
+    /// map structures spawn cleanly, accounting for all 52 buildings.</summary>
     [Theory]
     [InlineData(0)] // Coalition
     [InlineData(1)] // Hegemony

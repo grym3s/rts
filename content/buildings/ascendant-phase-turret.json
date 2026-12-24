@@ -14,13 +14,13 @@
     "static-defense"
   ],
   "stats": {
-    "hp": 500
+    "hp": 400
   },
   "weapon": {
     "damageType": "energy",
-    "damage": 20,
+    "damage": 40,
     "range": 8.0,
-    "cooldownTicks": 24,
+    "cooldownTicks": 36,
     "targets": [
       "ground"
     ]

@@ -138,6 +138,8 @@ public sealed class UnitCatalog
         {
             PhasesBetweenShots = B("phasesBetweenShots"),
             LineDamage = B("lineDamage"),
+            SplashRadius = F("splashRadius"),
+            MinRange = F("minRange"),
             NeverDepletes = B("neverDepletes"),
             HarvestLoad = I("harvestLoad"),
             HarvestRate = I("harvestRate"),

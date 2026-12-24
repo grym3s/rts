@@ -32,10 +32,10 @@ ADR `0005-answers-not-holes` targets ~even matchups with no capability gaps, whi
 
 | Type | Owns (strong) | Soft against | Carried by (examples) |
 |---|---|---|---|
-| **Small arms** | Infantry | Heavy, Structure, Air (—) | Rifleman, Conscript |
+| **Small arms** | Infantry | Heavy, Structure, Air (—) | Rifleman, Conscript, Guard Turret |
 | **Autocannon** | Light, Air | Heavy | Flak, Skimmer, gatling defenses |
-| **AP** | Heavy, Light | Infantry, Air (—) | MBTs, Bulwark, Guard Turret |
-| **Explosive** | Infantry, Structure | Heavy, Air (—) | artillery, grenadiers, bombers |
+| **AP** | Heavy, Light | Infantry, Air (—) | MBTs, Bulwark, Cannon Tower, Precision Turret |
+| **Explosive** | Infantry, Structure | Heavy, Air (—) | artillery, grenadiers, bombers, Artillery Tower |
 | **Missile** | Air, Heavy | Infantry | AT/AA infantry, SAM Rover, gunships |
 | **Energy** | *nothing — flat* | Structure | Ascendant (Glaive, Adept, Rift) |
 
