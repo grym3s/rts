@@ -19,6 +19,9 @@ public sealed record Abilities
     // ---- economy (sim/economy) ----
     /// <summary>Cultivator (Wellspring): what it harvests is never taken from the field.</summary>
     public bool NeverDepletes { get; init; }
+    /// <summary>Harvester: credits per full load and per tick at the field (0 = the baseline in EconomySystem).</summary>
+    public int HarvestLoad { get; init; }
+    public int HarvestRate { get; init; }
 
     // ---- support (sim/combat Support) ----
     /// <summary>Anchor / Warden: allies within ShieldRadius take ShieldPercent less damage (no stacking).

@@ -15,6 +15,11 @@ public static class EconomySystem
     public const int FillTicks = 140;       // ~7s at 20 tps
     public const int Rate = Capacity / FillTicks; // 5 cr/t; canon requires exact division
 
+    /// <summary>This harvester's full load and fill speed: its content `verbs` (`harvestLoad`,
+    /// `harvestRate`; the Cultivator is smaller and slower), else the baseline above.</summary>
+    public static int CapacityOf(Unit u) => u.Ability.HarvestLoad > 0 ? u.Ability.HarvestLoad : Capacity;
+    public static int RateOf(Unit u) => u.Ability.HarvestRate > 0 ? u.Ability.HarvestRate : Rate;
+
     // engagement radii (tuning values until content grows them)
     public static readonly Fix64 FillRadius = Fix64.Ratio(3, 2);    // 1.5 cells of a vein
     public static readonly Fix64 DepositRadius = Fix64.FromInt(2);      // 2 cells of a refinery
@@ -54,14 +59,14 @@ public static class EconomySystem
             if (vein == null)
             {
                 // full but not carrying yet, with no vein in reach: start the trip
-                if (u.Load >= Capacity) u.Carrying = true;
+                if (u.Load >= CapacityOf(u)) u.Carrying = true;
                 continue;
             }
             u.HomeVein = vein.Id;
-            var take = Math.Min(Rate, Math.Min(Capacity - u.Load, vein.Pool));
+            var take = Math.Min(RateOf(u), Math.Min(CapacityOf(u) - u.Load, vein.Pool));
             u.Load += take;
             if (!u.Ability.NeverDepletes) vein.Pool -= take; // Wellspring Cultivator: the field never runs down
-            if (u.Load >= Capacity) u.Carrying = true;
+            if (u.Load >= CapacityOf(u)) u.Carrying = true;
         }
     }
 
@@ -100,7 +105,7 @@ public static class EconomySystem
             var vein = NearestLiveVein(store, u);
             if (vein == null)
             {
-                if (u.Load >= Capacity) { u.Carrying = true; continue; }
+                if (u.Load >= CapacityOf(u)) { u.Carrying = true; continue; }
                 if (map != null && !orders.ContainsKey(u.Id)) SeekVein(store, u, orders, tick);
                 continue;
             }
@@ -109,10 +114,10 @@ public static class EconomySystem
             if (vein.Id != u.HomeVein && store.FindVein(u.HomeVein) is { Pool: > 0 } homeVein
                 && orders.TryGetValue(u.Id, out var going) && going.Target == homeVein.Position) continue;
             u.HomeVein = vein.Id;
-            var take = Math.Min(Rate, Math.Min(Capacity - u.Load, vein.Pool));
+            var take = Math.Min(RateOf(u), Math.Min(CapacityOf(u) - u.Load, vein.Pool));
             u.Load += take;
             if (!u.Ability.NeverDepletes) vein.Pool -= take; // Wellspring Cultivator: the field never runs down
-            if (u.Load >= Capacity) u.Carrying = true;
+            if (u.Load >= CapacityOf(u)) u.Carrying = true;
         }
     }
 

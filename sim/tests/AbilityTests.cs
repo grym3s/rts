@@ -101,6 +101,23 @@ public class AbilityTests
         Assert.Equal(aside.MaxHp, aside.Hp);
     }
 
+    [Theory]
+    [InlineData("cultivator", 2, 550, 2)]
+    [InlineData("collector", 0, 700, 5)]
+    [InlineData("miner", 1, 700, 5)]
+    public void Each_harvester_fills_to_its_own_load_at_its_own_speed(string id, int faction, int load, int rate)
+    {
+        var a = new Arena(extra: ""","veins":[{"at":[10.5,10.5],"pool":5000}]""");
+        var h = a.Unit(id, faction, 10.5, 10.5);
+        a.Run(10);
+        Assert.Equal(10 * rate, h.Load);
+        a.Run(load / rate - 11);
+        Assert.False(h.Carrying);
+        a.Run(1);
+        Assert.Equal(load, h.Load);
+        Assert.True(h.Carrying);
+    }
+
     [Fact]
     public void A_cultivator_never_drains_its_field()
     {

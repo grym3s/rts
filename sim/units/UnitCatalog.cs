@@ -139,6 +139,8 @@ public sealed class UnitCatalog
             PhasesBetweenShots = B("phasesBetweenShots"),
             LineDamage = B("lineDamage"),
             NeverDepletes = B("neverDepletes"),
+            HarvestLoad = I("harvestLoad"),
+            HarvestRate = I("harvestRate"),
             ShieldRadius = F("shieldRadius"),
             ShieldPercent = I("shieldPercent"),
             ShieldNavalOnly = B("shieldNavalOnly"),

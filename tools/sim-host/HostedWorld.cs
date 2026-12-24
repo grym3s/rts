@@ -207,7 +207,7 @@ public sealed class HostedWorld
                 u.Building is { } bf ? BuildingsCatalog.Get(bf.Id).FootprintW : 0,
                 u.Building is { } bh ? BuildingsCatalog.Get(bh.Id).FootprintH : 0,
                 u.Building?.Rally is { } rp ? new[] { rp.X.Raw, rp.Y.Raw } : null,
-                u.Harvest ? Rts.Sim.Economy.EconomySystem.Capacity : 0,
+                u.Harvest ? Rts.Sim.Economy.EconomySystem.CapacityOf(u) : 0,
                 u.Domain == Rts.Sim.World.MoveDomain.Land ? null : Rts.Sim.World.Domains.Name(u.Domain),
                 u.Engineer ? true : null,
                 u.TypeId,

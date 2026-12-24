@@ -16,6 +16,8 @@
     "sight": 6.0
   },
   "verbs": {
-    "neverDepletes": true
+    "neverDepletes": true,
+    "harvestLoad": 550,
+    "harvestRate": 2
   }
 }
