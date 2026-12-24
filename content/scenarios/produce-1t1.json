@@ -11,5 +11,5 @@
     { "tick": 202, "faction": 0, "type": "place", "building": "coalition-refinery", "at": [9, 9] },
     { "tick": 805, "faction": 0, "type": "train", "building": 1, "unit": "collector" }
   ],
-  "assert": { "buildingCountIs": { "count": 2 }, "creditIs": { "faction": 0, "value": 1600 } }
+  "assert": { "buildingCountIs": { "count": 2 }, "creditIs": { "faction": 0, "value": 1775 } }
 }

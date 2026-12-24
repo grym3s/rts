@@ -65,7 +65,7 @@ public class RosterTests
     public void NonPhaseUnit_keepsDeclaredStats()
     {
         Assert.False(UnitsCat.Get("rifleman").Phases);
-        Assert.Equal(Fix64.FromInt(60), UnitsCat.Get("rifleman").Hp);
+        Assert.Equal(Fix64.FromInt(73), UnitsCat.Get("rifleman").Hp);
     }
 
     /// <summary>Roster coverage for the Phase tax. Presence and value range are checked

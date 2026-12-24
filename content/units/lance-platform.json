@@ -7,7 +7,7 @@
   "role": "light-at",
   "tier": 2,
   "builtFrom": "ascendant-forge",
-  "cost": 725,
+  "cost": 825,
   "buildTimeSeconds": 14,
   "armor": "light",
   "stats": {

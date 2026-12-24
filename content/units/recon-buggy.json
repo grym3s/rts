@@ -7,18 +7,18 @@
   "role": "scout",
   "tier": 1,
   "builtFrom": "coalition-vehicle-bay",
-  "cost": 575,
+  "cost": 450,
   "buildTimeSeconds": 12,
   "armor": "light",
   "stats": {
-    "hp": 90,
+    "hp": 110,
     "speed": 5.0,
     "sight": 12.0
   },
   "weapon": {
     "damageType": "autocannon",
     "damage": 6,
-    "range": 5.0,
+    "range": 7.0,
     "cooldownTicks": 10,
     "targets": [
       "ground"

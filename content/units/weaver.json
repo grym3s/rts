@@ -7,7 +7,7 @@
   "role": "engineer",
   "tier": 1,
   "builtFrom": "ascendant-manifold",
-  "cost": 600,
+  "cost": 700,
   "buildTimeSeconds": 12,
   "armor": "infantry",
   "stats": {

@@ -7,11 +7,11 @@
   "role": "support",
   "tier": 2,
   "builtFrom": "coalition-vehicle-bay",
-  "cost": 1050,
+  "cost": 825,
   "buildTimeSeconds": 22,
   "armor": "light",
   "stats": {
-    "hp": 117,
+    "hp": 143,
     "speed": 2.6,
     "sight": 9.0
   },

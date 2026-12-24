@@ -7,7 +7,7 @@
   "role": "scout",
   "tier": 1,
   "builtFrom": "ascendant-forge",
-  "cost": 600,
+  "cost": 700,
   "buildTimeSeconds": 10,
   "armor": "light",
   "domain": "hover",

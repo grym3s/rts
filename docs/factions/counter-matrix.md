@@ -39,7 +39,7 @@ ADR `0005-answers-not-holes` targets ~even matchups with no capability gaps, whi
 | **Missile** | Air, Heavy | Infantry | AT/AA infantry, SAM Rover, gunships |
 | **Energy** | *nothing — flat* | Structure | Ascendant (Glaive, Adept, Rift) |
 
-**Energy is the exotic flat profile (ADR 0005 identity, not a hole).** It ignores armor class — never a bonus, never a penalty (except weak siege) — so the Ascendant's damage is *reliable* where everyone else's is *situational*. It pays for that reliability in HP and cost (the Ascendant global −20% HP, ×1.2 cost) and in never landing the 1.5–1.75 spike a specialist gets. This is why the Disruptor "drains vehicles" and the Anchor "shields" rather than out-damaging: the Ascendant's edge is utility and mobility, not the multiplier.
+**Energy is the exotic flat profile (ADR 0005 identity, not a hole).** It ignores armor class — never a bonus, never a penalty (except weak siege) — so the Ascendant's damage is *reliable* where everyone else's is *situational*. It pays for that reliability in HP and cost (the Ascendant global −20% HP, ×1.4 cost) and in never landing the 1.5–1.75 spike a specialist gets. This is why the Disruptor "drains vehicles" and the Anchor "shields" rather than out-damaging: the Ascendant's edge is utility and mobility, not the multiplier.
 
 ## The matrix
 

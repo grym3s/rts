@@ -146,7 +146,7 @@ public sealed class AiBrain
                 }
                 continue;
             }
-            var army = options.Where(p => (p.Damage.Raw > 0 || p.Ability is { IsCarrier: true } || p.Ability is { ShieldPercent: > 0 })
+            var army = options.Where(p => (p.Damage.Raw > 0 || p.Ability is { IsCarrier: true } || p.Ability is { ShieldPercent: > 0 } || p.MarkRadius.Raw > 0)
                 && !p.Engineer && p.DeploysTo == null && !p.Harvest && p.Cost > 0 && p.Cost <= credits).ToList();
             if (army.Count == 0) continue;
             var pick = army.OrderBy(p => mine.Count(u => u.TypeId == p.Id)).ThenBy(p => p.Id, StringComparer.Ordinal).First();
@@ -156,7 +156,7 @@ public sealed class AiBrain
 
         // 5. army: defend, else gather and send waves
         var soldiers = mine.Where(u => u.Building == null && u.Inside == EntityId.None && u.CarrierId == EntityId.None
-            && (u.Damage.Raw > 0 || u.Ability.IsCarrier || u.Ability.ShieldPercent > 0) && !u.Harvest && u.DeploysTo == null).ToList();
+            && (u.Damage.Raw > 0 || u.Ability.IsCarrier || u.Ability.ShieldPercent > 0 || u.MarkRadius.Raw > 0) && !u.Harvest && u.DeploysTo == null).ToList();
         var threat = Threat(m, mine);
         if (threat != null)
         {

@@ -7,7 +7,7 @@
   "role": "corvette",
   "tier": 1,
   "builtFrom": "ascendant-tidal-forge",
-  "cost": 725,
+  "cost": 825,
   "buildTimeSeconds": 17,
   "armor": "light-naval",
   "domain": "hover",

@@ -108,7 +108,7 @@ public class ProductionTests
 
         var before = x.Units.Units.Count;
         x.Step(new[] { new TrainCommand(x.Sim.Tick, 0, barracks.Id, "rifleman") }); // 6s = 120t, 125cr
-        Assert.Equal(5000 - 2500 - 400 - 125, x.Econ.Credits(0)); // spent immediately
+        Assert.Equal(5000 - 2500 - 400 - 100, x.Econ.Credits(0)); // spent immediately
         Assert.Equal(before, x.Units.Units.Count); // nothing yet
 
         for (var i = 0; i < 119; i++) x.Step();
@@ -140,7 +140,7 @@ public class ProductionTests
         for (var i = 0; i < 5; i++)
             x.Step(new[] { new TrainCommand(x.Sim.Tick, 0, barracks.Id, "rifleman") });
         Assert.Equal(5, barracks.Building!.Queue.Count);
-        Assert.Equal(2100 - 5 * 125, x.Econ.Credits(0));
+        Assert.Equal(2100 - 5 * 100, x.Econ.Credits(0));
         var before = x.Econ.Credits(0);
         x.Step(new[] { new TrainCommand(x.Sim.Tick, 0, barracks.Id, "rifleman") });
         Assert.Equal(5, barracks.Building!.Queue.Count);
@@ -155,10 +155,10 @@ public class ProductionTests
         var barracks = BarracksUp(x);
         for (var i = 0; i < 2; i++)
             x.Step(new[] { new TrainCommand(x.Sim.Tick, 0, barracks.Id, "rifleman") });
-        Assert.Equal(2100 - 250, x.Econ.Credits(0));
+        Assert.Equal(2100 - 2 * 100, x.Econ.Credits(0));
         x.Step(new[] { new CancelProductionCommand(x.Sim.Tick, 0, barracks.Id, 1) });
         Assert.Single(barracks.Building!.Queue);
-        Assert.Equal(2100 - 125, x.Econ.Credits(0));
+        Assert.Equal(2100 - 100, x.Econ.Credits(0));
     }
 
     [Fact]
@@ -173,9 +173,9 @@ public class ProductionTests
 
         barracks.Hp = Fix64.Zero; // raid!
         x.Step();
-        Assert.Equal(afterTrains + 3 * 125, x.Econ.Credits(0)); // all three back
+        Assert.Equal(afterTrains + 3 * 100, x.Econ.Credits(0)); // all three back
         x.Step();
-        Assert.Equal(afterTrains + 3 * 125, x.Econ.Credits(0)); // no double refund after cleanup
+        Assert.Equal(afterTrains + 3 * 100, x.Econ.Credits(0)); // no double refund after cleanup
         Assert.DoesNotContain(x.Units.Units, u => u.Building?.Id == "coalition-barracks");
     }
 

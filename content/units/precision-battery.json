@@ -7,11 +7,11 @@
   "role": "artillery",
   "tier": 3,
   "builtFrom": "coalition-vehicle-bay",
-  "cost": 1150,
+  "cost": 900,
   "buildTimeSeconds": 30,
   "armor": "light",
   "stats": {
-    "hp": 86,
+    "hp": 105,
     "speed": 2.0,
     "sight": 8.0
   },

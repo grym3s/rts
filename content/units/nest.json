@@ -7,7 +7,7 @@
   "role": "carrier",
   "tier": 3,
   "builtFrom": "ascendant-tidal-forge",
-  "cost": 2650,
+  "cost": 3050,
   "buildTimeSeconds": 60,
   "armor": "heavy-naval",
   "stats": {

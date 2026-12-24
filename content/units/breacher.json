@@ -7,18 +7,18 @@
   "role": "heavy-infantry",
   "tier": 2,
   "builtFrom": "coalition-barracks",
-  "cost": 450,
+  "cost": 350,
   "buildTimeSeconds": 11,
   "armor": "infantry",
   "stats": {
-    "hp": 99,
+    "hp": 121,
     "speed": 1.4,
     "sight": 8.0
   },
   "weapon": {
     "damageType": "small-arms",
     "damage": 8,
-    "range": 4.0,
+    "range": 6.0,
     "cooldownTicks": 12,
     "targets": [
       "ground"

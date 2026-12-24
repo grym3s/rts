@@ -87,9 +87,9 @@ The global cost/production/HP dials live at the top of each faction file; collec
 
 | Faction | Cost | Production | Build / structure HP | Distinctive mechanic |
 |---|---|---|---|---|
-| **Coalition** | ×1.15 | ×1.0 | ×1.0 | **Intel** meter (below) |
+| **Coalition** | ×0.9 | ×1.0 | ×1.0 | **Intel** meter (below) |
 | **Hegemony** | ×0.8 | vehicles/air ×1.1, basic infantry fast | ×1.1 / HP +25% | **Conscription income** (`owned-verbs.md`) |
-| **Ascendant** | ×1.2 | ×0.85 | ×0.7 / HP −25% | **never-depleting fields** (below) |
+| **Ascendant** | ×1.4 | ×0.85 | ×0.7 / HP −25% | **never-depleting fields** (below) |
 
 ### Intel — Coalition (post-slice)
 

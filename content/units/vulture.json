@@ -7,18 +7,18 @@
   "role": "bomber",
   "tier": 3,
   "builtFrom": "coalition-airbase",
-  "cost": 1850,
+  "cost": 1450,
   "buildTimeSeconds": 40,
   "armor": "air",
   "stats": {
-    "hp": 166,
+    "hp": 203,
     "speed": 6.0,
-    "sight": 9.0
+    "sight": 10.0
   },
   "weapon": {
     "damageType": "explosive",
     "damage": 60,
-    "range": 8.0,
+    "range": 10.0,
     "cooldownTicks": 100,
     "targets": [
       "ground"

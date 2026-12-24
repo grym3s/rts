@@ -7,7 +7,7 @@
   "role": "gunship",
   "tier": 2,
   "builtFrom": "ascendant-aerie",
-  "cost": 1450,
+  "cost": 1675,
   "buildTimeSeconds": 24,
   "armor": "air",
   "stats": {

@@ -7,7 +7,7 @@
   "role": "aa-cruiser",
   "tier": 2,
   "builtFrom": "ascendant-tidal-forge",
-  "cost": 1325,
+  "cost": 1525,
   "buildTimeSeconds": 32,
   "armor": "heavy-naval",
   "stats": {

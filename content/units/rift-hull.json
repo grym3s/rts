@@ -7,7 +7,7 @@
   "role": "bombardment",
   "tier": 3,
   "builtFrom": "ascendant-tidal-forge",
-  "cost": 2150,
+  "cost": 2475,
   "buildTimeSeconds": 43,
   "armor": "heavy-naval",
   "stats": {

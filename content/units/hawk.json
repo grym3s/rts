@@ -7,18 +7,18 @@
   "role": "gunship",
   "tier": 2,
   "builtFrom": "coalition-airbase",
-  "cost": 1400,
+  "cost": 1100,
   "buildTimeSeconds": 28,
   "armor": "air",
   "stats": {
-    "hp": 189,
+    "hp": 231,
     "speed": 6.0,
-    "sight": 10.0
+    "sight": 11.0
   },
   "weapon": {
     "damageType": "ap",
     "damage": 26,
-    "range": 9.0,
+    "range": 11.0,
     "cooldownTicks": 24,
     "targets": [
       "ground"

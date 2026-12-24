@@ -7,11 +7,11 @@
   "role": "corvette",
   "tier": 1,
   "builtFrom": "coalition-shipyard",
-  "cost": 700,
+  "cost": 550,
   "buildTimeSeconds": 20,
   "armor": "light-naval",
   "stats": {
-    "hp": 270,
+    "hp": 330,
     "speed": 4.0,
     "sight": 10.0
   },

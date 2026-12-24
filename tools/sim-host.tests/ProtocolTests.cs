@@ -329,16 +329,16 @@ public class ProtocolTests
     /// Hashes pinned from CI (.github/workflows/ci.yml) and confirmed against a live
     /// scenario-runner run.</summary>
     [Theory]
-    [InlineData("chokepoint-30.json", "339a084b65dabed5")] // GRY-924 re-pin: multi-unit move arrives in formation slots + distance-aware arrival cap + closing-rate separation damping + per-layer slot reservation (was 1727e6d2adb5efb8)
+    [InlineData("chokepoint-30.json", "9dc94f5d65dabed5")] // GRY-924 re-pin: multi-unit move arrives in formation slots + distance-aware arrival cap + closing-rate separation damping + per-layer slot reservation (was 1727e6d2adb5efb8); balance re-pin: 339a084b65dabed5 -> 9dc94f5d65dabed5 (Coalition price, HP and range)
     // T29 re-pin (Rifleman marks on hit), then GRY-924 re-pin (formation slots + review fixes): skirmish-10v10, tri-point-30, counters-6v4, guard-hold, match-end
-    [InlineData("skirmish-10v10.json", "447548e13b4795ee")] // re-pinned for T05 guard -> T29 mark -> GRY-924 formation slots & review fixes (was b379d768bf134db0)
-    [InlineData("tri-point-30.json", "b65eebe44154217c")] // re-pinned for T34 fields -> T29 mark -> T28 derrick/huts/piers -> T39 2x -> Seam Radars -> GRY-924 formation slots & review fixes (was c824228e5f815702)
+    [InlineData("skirmish-10v10.json", "af8d0ef4f3ce61ab")] // re-pinned for T05 guard -> T29 mark -> GRY-924 formation slots & review fixes (was b379d768bf134db0); balance re-pin: 447548e13b4795ee -> af8d0ef4f3ce61ab (Coalition price, HP and range)
+    [InlineData("tri-point-30.json", "63f12c9839f4a603")] // re-pinned for T34 fields -> T29 mark -> T28 derrick/huts/piers -> T39 2x -> Seam Radars -> GRY-924 formation slots & review fixes (was c824228e5f815702); balance re-pin: b65eebe44154217c -> 63f12c9839f4a603 (Coalition price, HP and range)
     [InlineData("tri-point-skirmish.json", "be1b2938e81c256c")] // T36 skirmish start (MCV deploy + reactor); T27 re-pin: Ascendant seated, 1v1v1; T28: oil derrick, bridge huts; T28 widened piers; T39 map at 2x; Seam Radars
-    [InlineData("counters-6v4.json", "4606e8c4b1a70701")] // re-pinned for T05 guard -> T29 mark -> GRY-924 formation slots & review fixes (was d2343b13b00b679f)
-    [InlineData("guard-hold.json", "7db463f3eee66f16")] // T29 mark -> GRY-924 formation slots (was 26db13b0d757bcea)
-    [InlineData("match-end.json", "4ed77e6e18ec4dd1")] // T29 mark -> GRY-924 formation slots (was 3c7502ae4d9d4698)
-    [InlineData("economy-2h.json", "05829563b6901d19")]
-    [InlineData("produce-1t1.json", "5752e0ece297f09b")] // re-pinned for T33: 2cb5e49325482ab9 -> 5752e0ece297f09b (refinery building ships a harvester; spawns at cell centres)
+    [InlineData("counters-6v4.json", "b384b985f6f72132")] // re-pinned for T05 guard -> T29 mark -> GRY-924 formation slots & review fixes (was d2343b13b00b679f); balance re-pin: 4606e8c4b1a70701 -> b384b985f6f72132 (Coalition price, HP and range)
+    [InlineData("guard-hold.json", "7e651683b2b8b4db")] // T29 mark -> GRY-924 formation slots (was 26db13b0d757bcea); balance re-pin: 7db463f3eee66f16 -> 7e651683b2b8b4db (Coalition price, HP and range)
+    [InlineData("match-end.json", "f39573f118ec4dd1")] // T29 mark -> GRY-924 formation slots (was 3c7502ae4d9d4698); balance re-pin: 4ed77e6e18ec4dd1 -> f39573f118ec4dd1 (Coalition price, HP and range)
+    [InlineData("economy-2h.json", "851e84e5b6901d19")] // balance re-pin: 05829563b6901d19 -> 851e84e5b6901d19 (Coalition price, HP and range)
+    [InlineData("produce-1t1.json", "48ab0680c06805a4")] // re-pinned for T33: 2cb5e49325482ab9 -> 5752e0ece297f09b (refinery building ships a harvester; spawns at cell centres); balance re-pin: 5752e0ece297f09b -> 48ab0680c06805a4 (Coalition price, HP and range)
     public void Host_replay_matches_scenario_runner_golden_hash(string scenarioFile, string expectedHex)
     {
         Assert.Equal(expectedHex, ReplayThroughHost(scenarioFile).ToString("x16"));

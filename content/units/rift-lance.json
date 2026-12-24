@@ -7,7 +7,7 @@
   "role": "artillery",
   "tier": 3,
   "builtFrom": "ascendant-forge",
-  "cost": 1200,
+  "cost": 1375,
   "buildTimeSeconds": 26,
   "armor": "light",
   "stats": {

@@ -7,7 +7,7 @@
   "role": "mbt",
   "tier": 1,
   "builtFrom": "ascendant-forge",
-  "cost": 1075,
+  "cost": 1225,
   "buildTimeSeconds": 17,
   "armor": "light",
   "stats": {

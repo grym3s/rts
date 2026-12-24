@@ -7,7 +7,7 @@
   "role": "bomber",
   "tier": 3,
   "builtFrom": "ascendant-aerie",
-  "cost": 1925,
+  "cost": 2225,
   "buildTimeSeconds": 34,
   "armor": "air",
   "stats": {

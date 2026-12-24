@@ -8,7 +8,7 @@ The Ascendant trade durability for movement and trickery. Everything phases in f
 
 | Dial | Ascendant | Effect |
 |---|---|---|
-| Unit cost | **×1.2** | the most expensive army; every unit is a commitment |
+| Unit cost | **×1.4** | the most expensive army; every unit is a commitment |
 | Unit HP | **−20%** | glass — loses straight fights, wins by not being in them |
 | Speed | **fast** | best repositioning in the game |
 | Production time | **×0.85** | phases units in quickly |
@@ -55,11 +55,11 @@ The Ascendant builds **Teleport Nodes** as its transport answer. Any friendly un
 
 | Unit | Role | Tier | Time | Cost | Armor / Attack | Notes |
 |---|---|---|---|---|---|---|
-| Adept | Basic body | T1 | 5s | 125 | Infantry / Energy | short range; **phases** to close or escape |
-| Disruptor | Anti-armor | T2 | 8s | 350 | Infantry / Energy | **drains vehicles** (slows/disables) rather than raw AP |
-| Skyward | AA **+ anti-infantry** | T2 | 8s | 350 | Infantry / Autocannon | dual-role air denial |
-| Weaver | Engineer | T1 | 12s | 600 | Infantry / — | rebuilds structures; **cannot capture** |
-| Resonator | AoE / garrison-clear | T2 | 9s | 425 | Infantry / Explosive | resonance burst |
+| Adept | Basic body | T1 | 5s | 150 | Infantry / Energy | short range; **phases** to close or escape |
+| Disruptor | Anti-armor | T2 | 8s | 400 | Infantry / Energy | **drains vehicles** (slows/disables) rather than raw AP |
+| Skyward | AA **+ anti-infantry** | T2 | 8s | 400 | Infantry / Autocannon | dual-role air denial |
+| Weaver | Engineer | T1 | 12s | 700 | Infantry / — | rebuilds structures; **cannot capture** |
+| Resonator | AoE / garrison-clear | T2 | 9s | 500 | Infantry / Explosive | resonance burst |
 
 *Frontline answer — phase, not soak.* The Ascendant fields no heavy-infantry tank; it holds ground by phasing and kiting (plus the Anchor's shields) rather than standing still. A real weakness in a forced stand-up fight, never an inability to contest ground.
 
@@ -68,12 +68,12 @@ The Ascendant builds **Teleport Nodes** as its transport answer. Any friendly un
 | Unit | Role | Tier | Time | Cost | Armor / Attack | Notes |
 |---|---|---|---|---|---|---|
 | Cultivator | Harvester | T1 | 10s | 850 | Light / — | **field never depletes** — the Ascendant economy |
-| Skimmer | Scout | T1 | 10s | 600 | Light / Autocannon | **hovers over terrain**; fast raids |
-| **Glaive** | Main battle tank | T1 | 17s | 1075 | Light / Energy | fast, **phases**, low HP — the Ascendant baseline; also handles air |
-| Lance Platform | Light AT | T2 | 14s | 725 | Light / Energy | glass cannon vs Heavy |
-| Rift Lance | Artillery | T3 | 26s | 1200 | Light / Energy | **line damage** (pierces a row), range 14 |
-| Anchor | Support | T2 | 19s | 1075 | Light / — | **shields allies** in radius |
-| **Monolith** | Superheavy | T3 | 47s | 3000 | Heavy / Energy | the statement piece; slow exception to the fast rule |
+| Skimmer | Scout | T1 | 10s | 700 | Light / Autocannon | **hovers over terrain**; fast raids |
+| **Glaive** | Main battle tank | T1 | 17s | 1225 | Light / Energy | fast, **phases**, low HP — the Ascendant baseline; also handles air |
+| Lance Platform | Light AT | T2 | 14s | 825 | Light / Energy | glass cannon vs Heavy |
+| Rift Lance | Artillery | T3 | 26s | 1375 | Light / Energy | **line damage** (pierces a row), range 14 |
+| Anchor | Support | T2 | 19s | 1225 | Light / — | **shields allies** in radius |
+| **Monolith** | Superheavy | T3 | 47s | 3450 | Heavy / Energy | the statement piece; slow exception to the fast rule |
 
 *AA answer — the Glaive (its MBT also shoots air) + Skyward, so no dedicated mobile-AA vehicle. Transport answer — the Teleport Network, so no APC.*
 
@@ -81,9 +81,9 @@ The Ascendant builds **Teleport Nodes** as its transport answer. Any friendly un
 
 | Unit | Role | Tier | Time | Cost | Armor / Attack | Notes |
 |---|---|---|---|---|---|---|
-| Eye | Scout / detector | T2 | 13s | 475 | Air / — | cheap vision |
-| Wraith | Gunship | T2 | 24s | 1450 | Air / Energy | anti-ground; phases |
-| Singularity | Bomber (AoE) | T3 | 34s | 1925 | Air / Explosive | area implosion, base-breaker |
+| Eye | Scout / detector | T2 | 13s | 550 | Air / — | cheap vision |
+| Wraith | Gunship | T2 | 24s | 1675 | Air / Energy | anti-ground; phases |
+| Singularity | Bomber (AoE) | T3 | 34s | 2225 | Air / Explosive | area implosion, base-breaker |
 
 *Air-superiority answer — Glaive + Skyward.* The Ascendant fields no dedicated interceptor, so it downs aircraft with its MBT and AA infantry — less cost-efficient against committed mass air, never unable to answer it. (Air transport: the Teleport Network.)
 
@@ -91,9 +91,9 @@ The Ascendant builds **Teleport Nodes** as its transport answer. Any friendly un
 
 | Unit | Role | Tier | Time | Cost | Built from | Notes |
 |---|---|---|---|---|---|---|
-| Seer | Sniper (+ detector) | T2 | 14s | 725 | Manifold | phasing energy marksman — long range, low HP, blinks out after firing; also reveals stealth |
-| Oracle | Commando | T3 | 38s | 1800 | Manifold | pop-capped high-value unit; phases |
-| Mindbender | Infiltrator (+ area cloak) | T2 | 14s | 950 | Manifold | mind-control / subversion; **cloaks nearby friendly units** |
+| Seer | Sniper (+ detector) | T2 | 14s | 825 | Manifold | phasing energy marksman — long range, low HP, blinks out after firing; also reveals stealth |
+| Oracle | Commando | T3 | 38s | 2075 | Manifold | pop-capped high-value unit; phases |
+| Mindbender | Infiltrator (+ area cloak) | T2 | 14s | 1100 | Manifold | mind-control / subversion; **cloaks nearby friendly units** |
 
 The Ascendant sniper is the Seer: an energy marksman that phases out of retaliation, doubling as a detector — precision *and* concealment in one exotic package.
 
@@ -101,11 +101,11 @@ The Ascendant sniper is the Seer: an energy marksman that phases out of retaliat
 
 | Unit | Role | Tier | Time | Cost | Armor / Attack | Notes |
 |---|---|---|---|---|---|---|
-| Ripple | Corvette | T1 | 17s | 725 | Light naval / Autocannon | **hovers over shallows**; spots |
-| Sever-class | Destroyer | T2 | 34s | 1450 | Light naval / Naval gun | **walks ashore** (amphibious); low armor — pays for the trick (reference Part 6.5) |
-| Warden | AA cruiser | T2 | 32s | 1325 | Heavy naval / — | **shields the fleet** instead of shooting air down |
-| Rift Hull | Bombardment | T3 | 43s | 2150 | Heavy naval / Energy | line damage; range 22 via spotters |
-| Nest | Carrier | T3 | 60s | 2650 | Heavy naval / — | **spawns drones, no rearm needed** — a different carrier verb |
+| Ripple | Corvette | T1 | 17s | 825 | Light naval / Autocannon | **hovers over shallows**; spots |
+| Sever-class | Destroyer | T2 | 34s | 1675 | Light naval / Naval gun | **walks ashore** (amphibious); low armor — pays for the trick (reference Part 6.5) |
+| Warden | AA cruiser | T2 | 32s | 1525 | Heavy naval / — | **shields the fleet** instead of shooting air down |
+| Rift Hull | Bombardment | T3 | 43s | 2475 | Heavy naval / Energy | line damage; range 22 via spotters |
+| Nest | Carrier | T3 | 60s | 3050 | Heavy naval / — | **spawns drones, no rearm needed** — a different carrier verb |
 
 *Naval-ambush answer — cloaked surface hulls* (the Ascendant's take on the submarine; countered by detection like any sub). *Naval logistics — the Teleport Network* (so no sea transport).
 

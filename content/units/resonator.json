@@ -7,7 +7,7 @@
   "role": "aoe-infantry",
   "tier": 2,
   "builtFrom": "ascendant-manifold",
-  "cost": 425,
+  "cost": 500,
   "buildTimeSeconds": 9,
   "armor": "infantry",
   "stats": {

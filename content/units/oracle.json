@@ -7,7 +7,7 @@
   "role": "commando",
   "tier": 3,
   "builtFrom": "ascendant-manifold",
-  "cost": 1800,
+  "cost": 2075,
   "buildTimeSeconds": 38,
   "armor": "infantry",
   "stats": {
