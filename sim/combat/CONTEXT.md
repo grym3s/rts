@@ -24,6 +24,10 @@ Targeting (T25): `CanHit` = the weapon's `targets` (unit file `weapon.targets`: 
 weapon without the field is ground-only) include the target's domain — air needs `air`, naval needs
 `sea`, hover is hit by `ground` or `sea`, land units and buildings need `ground`. Acquire skips what
 it can't hit; an explicit attack on one is dropped. Hand-built test profiles hit everything.
+Spotted fire: a weapon that shoots further than its owner sees also acquires what any friend sees, inside its
+range (`FiresOnSpotted`): mobile guns at anything, turrets only at ships. So artillery needs a scout to outrange a
+turret, and a coastal gun needs one to use its reach. On an attack-move such a gun halts while its target is in
+range (`../navigation` `StandsToFire`) instead of driving into the turrets it outranges.
 Bridges (T26, `BridgeSystem.Step`, right after CombatSystem in step 7): bridges live in
 `../world` `BridgeStore`, not the roster — no faction, never auto-acquired, never counted by the
 match. A unit with `BridgeTarget` (set by a `bridge` command) and no unit target works on it:

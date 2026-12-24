@@ -4,9 +4,8 @@ using Rts.Sim.Units;
 namespace Rts.Sim.Ai;
 
 /// <summary>How a computer player plays its side: what it builds in which order, how many units
-/// it gathers before the first attack, and where its money goes first. Hegemony leans on tanks,
-/// Coalition attacks in larger mixed groups, Ascendant draws one of four plans per match from the
-/// world's seeded Rng (so a replay draws the same one). All numbers are tuning.</summary>
+/// it gathers before the first attack, and where its money goes first. Each side draws one of its
+/// plans per match from the world's seeded Rng (so a replay draws the same one). All numbers are tuning.</summary>
 public sealed record AiPlan(string Name, string[] BuildOrder)
 {
     /// <summary>Units gathered before the first attack; each later wave asks for 3 more, up to 24.</summary>
@@ -20,6 +19,18 @@ public sealed record AiPlan(string Name, string[] BuildOrder)
     public int HeavyShare { get; init; } = 1;
     /// <summary>At most one unarmed Marking unit per this many army units (0 = no limit).</summary>
     public int ArmyPerMarker { get; init; }
+    /// <summary>Plays behind its walls: crews its bunkers, meets attackers on its own line, sends cheap
+    /// infantry out at guns that outrange the turrets, and puts a turret beside each outpost.</summary>
+    public bool Fortress { get; init; }
+    /// <summary>Once an attack on the base is beaten, strike back with at least this many (0 = don't).</summary>
+    public int CounterAt { get; init; }
+    /// <summary>Late in the match: heavy vehicles gathered before the finishing push, or behind the
+    /// superweapon's shot when that comes first (0 = no late phase).</summary>
+    public int LatePush { get; init; }
+    /// <summary>Strike aircraft gathered before they raid on their own (0 = they go with the army).</summary>
+    public int AirWave { get; init; }
+    /// <summary>Ships gathered before the fleet sails (0 = not a naval plan; any ships guard the coast).</summary>
+    public int FleetWave { get; init; }
 
     public static readonly AiPlan Coalition = new("balanced", new[]
         {
@@ -40,7 +51,36 @@ public sealed record AiPlan(string Name, string[] BuildOrder)
         })
     { Favoured = "hegemony-war-factory", InfantryReserve = 300, HeavyShare = 3 };
 
-    /// <summary>Ascendant's plans, drawn at random.</summary>
+    /// <summary>Walls first, then one finishing blow. Loses to artillery with a spotter and to massed aircraft.</summary>
+    public static readonly AiPlan HegemonyTurtle = new("turtle", new[]
+        {
+            "hegemony-furnace", "hegemony-refinery", "hegemony-conscription-hall", "hegemony-furnace", "hegemony-war-factory", "hegemony-refinery",
+            "hegemony-bunker", "hegemony-furnace", "hegemony-industrial-works", "hegemony-artillery-tower", "hegemony-furnace", "hegemony-cannon-tower",
+            "hegemony-flak-cannon", "hegemony-furnace", "hegemony-helipad", "hegemony-bunker", "hegemony-furnace", "hegemony-artillery-tower", "hegemony-war-academy",
+            "hegemony-furnace", "hegemony-flak-cannon", "hegemony-furnace", "hegemony-siege-cannon", "hegemony-cannon-tower", "hegemony-furnace", "hegemony-artillery-tower",
+            "hegemony-spotlight-bunker", "hegemony-furnace", "hegemony-war-factory", "hegemony-conscription-hall",
+        })
+    { Favoured = "hegemony-war-factory", InfantryReserve = 300, HeavyShare = 3, Fortress = true, CounterAt = 10, LatePush = 12, FirstWave = 24 };
+
+    public static readonly AiPlan CoalitionAir = new("airforce", new[]
+        {
+            "coalition-reactor", "coalition-refinery", "coalition-barracks", "coalition-vehicle-bay", "coalition-reactor", "coalition-refinery",
+            "coalition-guard-turret", "coalition-reactor", "coalition-sensor-command", "coalition-reactor", "coalition-airbase", "coalition-airbase",
+            "coalition-sam-site", "coalition-reactor", "coalition-guard-turret", "coalition-aerospace-command", "coalition-reactor", "coalition-airbase",
+            "coalition-reactor", "coalition-reactor", "coalition-orbital-lance", "coalition-precision-turret", "coalition-reactor", "coalition-airbase",
+        })
+    { FirstWave = 12, ArmyPerMarker = 8, Favoured = "coalition-airbase", InfantryReserve = 600, AirWave = 8 };
+
+    public static readonly AiPlan CoalitionNavy = new("navy", new[]
+        {
+            "coalition-reactor", "coalition-refinery", "coalition-barracks", "coalition-reactor", "coalition-vehicle-bay", "coalition-refinery",
+            "coalition-shipyard", "coalition-guard-turret", "coalition-reactor", "coalition-sensor-command", "coalition-reactor", "coalition-guard-turret",
+            "coalition-aerospace-command", "coalition-shipyard", "coalition-reactor", "coalition-sam-site", "coalition-precision-turret", "coalition-reactor", "coalition-reactor",
+            "coalition-orbital-lance", "coalition-airbase", "coalition-reactor", "coalition-barracks",
+        })
+    { FirstWave = 12, ArmyPerMarker = 8, Favoured = "coalition-shipyard", InfantryReserve = 600, FleetWave = 4 };
+
+    /// <summary>Ascendant's plans.</summary>
     public static readonly AiPlan[] Ascendant =
     {
         new("armour", new[]
@@ -74,12 +114,15 @@ public sealed record AiPlan(string Name, string[] BuildOrder)
         }) { Favoured = "ascendant-aerie" },
     };
 
-    /// <summary>The plan a side plays this match; null for a side without one.</summary>
-    public static AiPlan? For(int faction, Rng rng) => faction switch
+    /// <summary>The plans a side draws from; empty for a side without any.</summary>
+    public static AiPlan[] Of(int faction) => faction switch
     {
-        0 => Coalition,
-        1 => Hegemony,
-        2 => Ascendant[rng.NextInt(Ascendant.Length)],
-        _ => null,
+        0 => new[] { Coalition, CoalitionAir, CoalitionNavy },
+        1 => new[] { Hegemony, HegemonyTurtle },
+        2 => Ascendant,
+        _ => Array.Empty<AiPlan>(),
     };
+
+    /// <summary>The plan a side plays this match; null for a side without one.</summary>
+    public static AiPlan? For(int faction, Rng rng) => Of(faction) is { Length: > 0 } plans ? plans[rng.NextInt(plans.Length)] : null;
 }

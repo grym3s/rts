@@ -216,6 +216,15 @@ public static class NavigationSystem
 {
     public const int PlanBudgetPerTick = 25; // cells explored? no: full A* runs per tick, round-robin; bench will tell
 
+    /// <summary>A gun that shoots further than it sees halts on an attack-move while its target is in range,
+    /// instead of driving on into the turrets it outranges.</summary>
+    private static bool StandsToFire(Unit u, UnitStore units)
+    {
+        if (!u.AttackMoving || u.TargetId == EntityId.None || u.Range <= u.Sight || units.Find(u.TargetId) is not { Hp.Raw: > 0 } t) return false;
+        var reach = u.Range + u.Radius + t.Radius;
+        return (t.Position - u.Position).LengthSquared <= reach * reach;
+    }
+
     /// <summary>Advance orders → movement for one tick. Deterministic: units iterated in store order (spawn order).</summary>
     public static void Step(GameMap map, UnitStore units, Dictionary<EntityId, MoveOrder> orders, int planBudget = PlanBudgetPerTick)
     {
@@ -263,6 +272,7 @@ public static class NavigationSystem
         foreach (var u in units.Units)
         {
             u.Velocity = FixVec2.Zero;
+            if (StandsToFire(u, units)) continue;
             if (!orders.TryGetValue(u.Id, out var o)) continue;
             if (o.Path.Count == 0) continue; // awaiting path (plan budget); not an arrival
             var wp = o.CurrentWaypoint;

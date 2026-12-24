@@ -59,7 +59,8 @@ public class AiTests
         Run(m, 8 * 60 * SimWorld.TicksPerSecond);
         foreach (var f in new[] { 0, 1, 2 })
         {
-            var mine = m.Units.Units.Where(u => u.Faction == f && u.Hp.Raw > 0 && u.Building != null)
+            // coastal guns belong on the shore, not on the road
+            var mine = m.Units.Units.Where(u => u.Faction == f && u.Hp.Raw > 0 && u.Building != null && !(u.Damage.Raw > 0 && (u.Targets & TargetMask.Sea) != 0))
                 .Select(u => (u.Position, m.BuildingsCatalog.Get(u.Building!.Id).Category)).ToList();
             var yard = mine.First(b => b.Category == "construction-yard").Position; // the first base; an outpost may stand by now
             mine.RemoveAll(b => (b.Position - yard).Length > Fix64.FromInt(40));
@@ -92,26 +93,112 @@ public class AiTests
     }
 
     [Fact]
-    public void Each_side_plays_its_own_plan_and_ascendant_draws_one_from_the_seed()
+    public void Each_side_draws_one_of_its_own_plans_from_the_seed()
     {
-        string Draw(ulong seed)
+        string[] Draw(ulong seed)
         {
             var m = Skirmish(seed, 0, 1, 2);
             Run(m, SimWorld.TicksPerSecond);
-            Assert.Equal("balanced", m.Ai.PlanOf(0));
-            Assert.Equal("tanks", m.Ai.PlanOf(1));
-            return m.Ai.PlanOf(2);
+            return new[] { m.Ai.PlanOf(0), m.Ai.PlanOf(1), m.Ai.PlanOf(2) };
         }
         var drawn = Enumerable.Range(1, 40).Select(i => Draw((ulong)i * 1_000_003)).ToList();
-        Assert.Equal(AiPlan.Ascendant.Select(p => p.Name).Order(), drawn.Distinct().Order()); // all four turn up
-        Assert.Equal(drawn[0], Draw(1_000_003)); // same seed, same plan
+        for (var f = 0; f < 3; f++)
+            Assert.Equal(AiPlan.Of(f).Select(p => p.Name).Order(), drawn.Select(d => d[f]).Distinct().Order()); // all of them turn up
+        Assert.Equal(drawn[0], Draw(1_000_003)); // same seed, same plans
+    }
+
+    [Fact]
+    public void A_side_without_harvesters_buys_one_before_saving_for_an_outpost()
+    {
+        var m = Playing(0, AiPlan.Coalition);
+        Run(m, SimWorld.TicksPerSecond * 120);
+        var home = Home(m, 0);
+        foreach (var v in m.Econ.Veins) if ((v.Position - home).Length <= Fix64.FromInt(48)) v.Pool = Math.Min(v.Pool, 5000); // low: it wants to move
+        foreach (var u in m.Units.Units) if (u.Faction == 0 && u.Harvest && u.Building == null) u.Hp = Fix64.Zero;
+        m.Econ.Deposit(0, Math.Max(0, 1200 - m.Econ.Credits(0))); // enough for a harvester, not for an MCV
+        Run(m, SimWorld.TicksPerSecond * 60);
+        Assert.Contains(m.Units.Units, u => u.Faction == 0 && u.Harvest && u.Building == null);
+    }
+
+    [Fact]
+    public void A_turtle_crews_its_bunkers_and_rushes_artillery_that_sets_up_outside()
+    {
+        var m = Playing(1, AiPlan.HegemonyTurtle);
+        m.Econ.Deposit(1, 10_000);
+        Unit? Bunker() => m.Units.Units.FirstOrDefault(u => u.Faction == 1 && u.Building is { ConstructionRemaining: 0 } && u.Ability.Garrison);
+        for (var i = 0; i < 6 * 60 && !(Bunker() is { } b && Rts.Sim.Transport.TransportSystem.Used(b, m.Units) > 0); i++) Run(m, SimWorld.TicksPerSecond);
+        Assert.True(Bunker() is { } manned && Rts.Sim.Transport.TransportSystem.Used(manned, m.Units) > 0, "no bunker was crewed");
+
+        for (var i = 0; i < 3; i++) Spawn(m, 1, "conscript", Home(m, 1) + new FixVec2(Fix64.FromInt(3 + i), Fix64.FromInt(3)));
+        var tower = Bunker()!;
+        var gun = Spawn(m, 0, "precision-battery", tower.Position + (AiBrain.FindWayOut(m, Home(m, 1)) - Home(m, 1)).Normalized() * Fix64.FromInt(15));
+        var rushed = false;
+        for (var i = 0; i < 30 * SimWorld.TicksPerSecond && !rushed; i++)
+        {
+            Run(m, 1);
+            rushed = m.Units.Units.Any(u => u.Faction == 1 && u.TypeId == "conscript" && u.TargetId == gun.Id && (u.Position - gun.Position).Length > u.Sight);
+        }
+        Assert.True(rushed, "nobody was sent at the gun");
+    }
+
+    [Theory]
+    [InlineData(1, "hegemony-shore-gun")]
+    [InlineData(2, "ascendant-anchor-spire")]
+    public void A_rival_that_faces_a_shipyard_builds_a_coastal_gun(int faction, string gun)
+    {
+        var m = Skirmish(0, faction);
+        m.Ai.SetPlan(0, AiPlan.CoalitionNavy);
+        m.Ai.SetPlan(faction, AiPlan.Of(faction)[0]);
+        m.Econ.Deposit(0, 5000);
+        m.Econ.Deposit(faction, 10_000);
+        bool Has(int f, string id) => m.Units.Units.Any(u => u.Faction == f && u.Building?.Id == id);
+        for (var i = 0; i < 8 * 60 && !Has(faction, gun); i++) Run(m, SimWorld.TicksPerSecond);
+        Assert.True(Has(0, "coalition-shipyard"));
+        Assert.True(Has(faction, gun), "no coastal gun");
+    }
+
+    [Fact]
+    public void A_navy_launches_a_fleet_with_a_carrier_that_sails_for_the_enemy()
+    {
+        var m = Skirmish(0, 1);
+        m.Ai.SetPlan(0, AiPlan.CoalitionNavy);
+        m.Ai.SetPlan(1, AiPlan.Hegemony);
+        m.Econ.Deposit(0, 30_000);
+        var yard = FixVec2.Zero;
+        bool carrier = false, sailed = false;
+        for (var i = 0; i < 12 * 60 && !(carrier && sailed) && !m.Match.Over; i++)
+        {
+            Run(m, SimWorld.TicksPerSecond);
+            if (yard == FixVec2.Zero && m.Units.Units.FirstOrDefault(u => u.Building?.Id == "coalition-shipyard") is { } s) yard = s.Position;
+            var ships = m.Units.Units.Where(u => u.Faction == 0 && u.Building == null && u.Domain == MoveDomain.Naval).ToList();
+            carrier |= ships.Any(u => u.Ability.IsCarrier);
+            sailed |= ships.Any(u => u.AttackMoving && (u.Position - yard).Length > Fix64.FromInt(20));
+        }
+        Assert.True(carrier, "no carrier");
+        Assert.True(sailed, "the fleet stayed home");
+    }
+
+    private static MatchWorld Playing(int faction, AiPlan plan)
+    {
+        var m = Skirmish(faction);
+        m.Ai.SetPlan(faction, plan);
+        return m;
+    }
+
+    private static FixVec2 Home(MatchWorld m, int faction) =>
+        m.Units.Units.First(u => u.Faction == faction && u.Building != null && m.BuildingsCatalog.Get(u.Building.Id).Category == "construction-yard").Position;
+
+    private static Unit Spawn(MatchWorld m, int faction, string type, FixVec2 at)
+    {
+        var p = m.UnitsCatalog.Get(type);
+        return m.Units.Spawn(m.World.Ids.Next(), at, p.Speed, p.Radius, p.Profile() with { Faction = faction });
     }
 
     [Fact]
     public void Every_plan_builds_only_its_own_sides_buildings_and_starts_with_power_and_a_refinery()
     {
         var m = Skirmish();
-        foreach (var (plan, faction) in AiPlan.Ascendant.Select(p => (p, 2)).Append((AiPlan.Coalition, 0)).Append((AiPlan.Hegemony, 1)))
+        foreach (var (plan, faction) in Enumerable.Range(0, 3).SelectMany(f => AiPlan.Of(f).Select(p => (p, f))))
         {
             Assert.All(plan.BuildOrder, id => Assert.Equal(faction, m.BuildingsCatalog.Get(id).Faction));
             Assert.True(m.BuildingsCatalog.Get(plan.BuildOrder[0]).Power > 0);

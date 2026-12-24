@@ -21,7 +21,7 @@
     "range": 9.0,
     "cooldownTicks": 24,
     "targets": [
-      "ground"
+      "ground", "sea"
     ]
   },
   "verbs": {

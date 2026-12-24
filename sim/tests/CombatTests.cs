@@ -63,6 +63,40 @@ public class CombatTests
     }
 
     [Fact]
+    public void A_long_gun_needs_a_spotter_to_fire_beyond_its_own_sight_and_a_turret_only_does_so_at_ships()
+    {
+        Fix64 Hurt(bool spotter, bool turret, MoveDomain target)
+        {
+            var (w, units, _) = World();
+            var gun = units.Spawn(w.Ids.Next(), new FixVec2(Fix64.FromInt(4), Fix64.FromInt(4)), Fix64.One, Fix64.Half,
+                Profile(0, range: 14, sight: 8) with { Targets = TargetMask.Ground | TargetMask.Sea });
+            if (turret) gun.Building = new Rts.Sim.Production.BuildingState { Id = "turret" };
+            var prey = units.Spawn(w.Ids.Next(), new FixVec2(Fix64.FromInt(16), Fix64.FromInt(4)), Fix64.Zero, Fix64.Half,
+                Profile(1, dmg: 0, sight: 0) with { Domain = target });
+            if (spotter) units.Spawn(w.Ids.Next(), new FixVec2(Fix64.FromInt(12), Fix64.FromInt(4)), Fix64.Zero, Fix64.Half, Profile(0, dmg: 0, sight: 6));
+            for (var i = 0; i < 5; i++) w.Step(Array.Empty<Command>());
+            return Fix64.FromInt(60) - prey.Hp;
+        }
+        Assert.Equal(Fix64.Zero, Hurt(spotter: false, turret: false, MoveDomain.Land));
+        Assert.True(Hurt(spotter: true, turret: false, MoveDomain.Land).Raw > 0);
+        Assert.Equal(Fix64.Zero, Hurt(spotter: true, turret: true, MoveDomain.Land)); // turrets keep to their own eyes ...
+        Assert.True(Hurt(spotter: true, turret: true, MoveDomain.Naval).Raw > 0);     // ... except against ships
+    }
+
+    [Fact]
+    public void A_long_gun_on_an_attack_move_stops_to_fire_instead_of_driving_in()
+    {
+        var (w, units, _) = World();
+        var gun = units.Spawn(w.Ids.Next(), new FixVec2(Fix64.FromInt(2), Fix64.FromInt(4)), Fix64.FromInt(2), Fix64.Half, Profile(0, range: 14, sight: 8));
+        var prey = units.Spawn(w.Ids.Next(), new FixVec2(Fix64.FromInt(20), Fix64.FromInt(4)), Fix64.Zero, Fix64.Half, Profile(1, hp: 500, dmg: 0, sight: 0));
+        units.Spawn(w.Ids.Next(), new FixVec2(Fix64.FromInt(16), Fix64.FromInt(4)), Fix64.Zero, Fix64.Half, Profile(0, dmg: 0, sight: 6));
+        w.Step(new Command[] { new AttackMoveCommand(w.Tick, 0, new[] { gun.Id }, prey.Position, false) });
+        for (var i = 0; i < 300; i++) w.Step(Array.Empty<Command>());
+        Assert.True(prey.Hp < Fix64.FromInt(500));
+        Assert.True((prey.Position - gun.Position).Length > Fix64.FromInt(12), $"drove in to {gun.Position}");
+    }
+
+    [Fact]
     public void IdleUnitHoldsWhenNothingInSight()
     {
         var (w, units, orders) = World();

@@ -30,13 +30,20 @@ public sealed class AiPlayers
         return cmds;
     }
 
+    /// <summary>Makes a side play a given plan instead of drawing one (call before the match starts).</summary>
+    public void SetPlan(int faction, AiPlan plan)
+    {
+        foreach (var b in _brains)
+            if (b.Faction == faction) b.Plan = plan;
+    }
+
     /// <summary>The plan a side drew ("" before it first thinks, or without a computer player).</summary>
     public string PlanOf(int faction) => _brains.FirstOrDefault(b => b.Faction == faction)?.Plan?.Name ?? "";
 
-    /// <summary>The brains' memory (waves sent, Ascendant's plan) is state that decides commands: hash it.</summary>
+    /// <summary>The brains' memory (waves sent, plan, how long it has been under attack) is state that decides commands: hash it.</summary>
     public ulong Hash(ulong h)
     {
-        foreach (var b in _brains) h = (h ^ (ulong)(uint)(b.Faction * 1000 + b.Waves + 100_000 * (Array.IndexOf(AiPlan.Ascendant, b.Plan) + 1)) ^ 0xA1UL) * 1099511628211UL;
+        foreach (var b in _brains) h = (h ^ b.Memory ^ 0xA1UL) * 1099511628211UL;
         return h;
     }
 }
@@ -48,7 +55,7 @@ public sealed class AiPlayers
 /// its way out and, once the wave is big enough, attack-moves it at the nearest enemy
 /// building; pulls the army home when enemies come near its base; fires a charged superweapon
 /// at the costliest enemy building. Integer maths and store order only.</summary>
-public sealed class AiBrain
+public sealed partial class AiBrain
 {
     public const int ThinkTicks = SimWorld.TicksPerSecond;
     public int Faction { get; }
@@ -64,7 +71,7 @@ public sealed class AiBrain
     }
 
     /// <summary>How it plays this match (AiPlan), settled the first time it thinks.</summary>
-    public AiPlan? Plan { get; private set; }
+    public AiPlan? Plan { get; internal set; }
     /// <summary>Units the army waits for before an attack: the plan's first wave, 3 more each time, up to 24.</summary>
     public int WaveSize => Math.Min(24, (Plan?.FirstWave ?? 6) + 3 * Waves);
     /// <summary>Enemies this close to any of its buildings pull the army home.</summary>
@@ -97,12 +104,18 @@ public sealed class AiBrain
         var outpost = Expand(tick, m, mine, home, cmds, ref credits);
 
         // 2. build: one at a time (two when rich), power first when the next building would sink it
-        if (yard != null && mine.Count(u => u.Building is { ConstructionRemaining: > 0 }) < (credits >= TwoSitesCredits ? 2 : 1))
+        if (yard != null && mine.Count(u => u.Building is { ConstructionRemaining: > 0 }) < Sites(credits))
             if (outpost is { } ore && RefineryId(m) is { } rid && m.Power.Net(Faction) + m.BuildingsCatalog.Get(rid).Power >= 0)
             {
                 var cost = m.BuildingsCatalog.Get(rid).Cost;
                 if (credits >= cost && Spot(m, rid, ore, false) is { } at) cmds.Add(new PlaceBuildingCommand(tick, Faction, rid, at));
                 credits -= cost; // saved for it until it stands
+            }
+            else if (OutpostGuard(m, mine, home) is { } post && m.Power.Net(Faction) >= 50)
+            {
+                var (gun, gunAt) = post;
+                var cost = m.BuildingsCatalog.Get(gun).Cost;
+                if (credits >= cost && Spot(m, gun, gunAt, true) is { } at) { cmds.Add(new PlaceBuildingCommand(tick, Faction, gun, at)); credits -= cost; }
             }
             else if (NextBuilding(m, mine) is { } next)
             {
@@ -130,6 +143,7 @@ public sealed class AiBrain
         var refineries = mine.Count(u => u.Building != null && m.UnitsCatalog.IsRefinery(u.Building.Id));
         var oreGone = m.Econ.Veins.Sum(v => (long)v.Pool) < NoOre;
         // never spend the price of the next harvester on the army: a side without one is out of the game
+        var focus = Focus(tick, m, home, oreGone);
         var spare = refineries > 0 && !oreGone ? m.UnitsCatalog.All.Where(p => p.Harvest && p.Faction == Faction).Select(p => p.Cost).DefaultIfEmpty(0).Min() : 0;
         var saving = Plan is { InfantryReserve: > 0, Favoured: { } fav } && mine.Any(u => u.Building is { ConstructionRemaining: 0 } f && f.Id == fav);
         foreach (var b in mine.OrderBy(u => u.Building != null && u.Building.Id == Plan?.Favoured ? 0 : 1)) // stable: roster order after it
@@ -150,8 +164,9 @@ public sealed class AiBrain
             var army = options.Where(p => (p.Damage.Raw > 0 || p.Ability is { IsCarrier: true } || p.Ability is { ShieldPercent: > 0 } || p.MarkRadius.Raw > 0)
                 && !p.Engineer && p.DeploysTo == null && !p.Harvest && p.Cost > 0 && p.Cost + spare <= credits
                 && !(saving && p.Armor == ArmorClass.Infantry && credits < p.Cost + spare + Plan!.InfantryReserve) && !TooManyMarkers(mine, p)).ToList();
+            if (!Narrow(m, mine, b, options, army, focus, credits, spare)) continue; // saving for something bigger
             if (army.Count == 0) continue;
-            var pick = army.OrderBy(p => mine.Count(u => u.TypeId == p.Id) * 12 / (p.Armor == ArmorClass.Heavy ? Plan?.HeavyShare ?? 1 : 1)).ThenBy(p => p.Id, StringComparer.Ordinal).First();
+            var pick = army.OrderBy(p => mine.Count(u => u.TypeId == p.Id) * 12 / Share(p, focus)).ThenBy(p => p.Id, StringComparer.Ordinal).First();
             cmds.Add(new TrainCommand(tick, Faction, b.Id, pick.Id));
             credits -= pick.Cost;
         }
@@ -159,11 +174,23 @@ public sealed class AiBrain
         // 5. army: defend, else gather and send waves
         var soldiers = mine.Where(u => u.Building == null && u.Inside == EntityId.None && u.CarrierId == EntityId.None
             && (u.Damage.Raw > 0 || u.Ability.IsCarrier || u.Ability.ShieldPercent > 0 || u.MarkRadius.Raw > 0) && !u.Harvest && u.DeploysTo == null).ToList();
+        // ships and an air plan's strike aircraft fight as groups of their own
+        Fleet(tick, m, soldiers, cmds);
+        Wing(tick, m, home, soldiers, cmds);
         var threat = Threat(m, mine);
+        if (Plan is { Fortress: true })
+        {
+            CrewBunkers(tick, m, mine, soldiers, oreGone && credits < 1000 && threat == null && !mine.Any(u => u.Building is { Queue.Count: > 0 }), cmds);
+            Sortie(tick, m, mine, home, soldiers, cmds);
+        }
+        var broke = threat == null && _attacked >= 4;
+        _attacked = threat != null ? _attacked + 1 : 0;
         if (threat != null)
         {
-            var idle = soldiers.Where(u => !u.AttackMoving && u.TargetId == EntityId.None).Select(u => u.Id).ToArray();
-            if (idle.Length > 0) cmds.Add(new AttackMoveCommand(tick, Faction, idle, threat.Position, false));
+            var line = Toward(home, WayOut(m, home), 10);
+            var hold = Plan is { Fortress: true } && (threat.Position - line).Length > Fix64.FromInt(14) && (threat.Position - home).Length <= HomeOre;
+            var idle = soldiers.Where(u => !u.AttackMoving && u.TargetId == EntityId.None && !(hold && (u.Position - line).Length <= Fix64.FromInt(6))).Select(u => u.Id).ToArray();
+            if (idle.Length > 0) cmds.Add(new AttackMoveCommand(tick, Faction, idle, hold ? line : threat.Position, false));
         }
         else
         {
@@ -174,7 +201,8 @@ public sealed class AiBrain
             var gathered = soldiers.Count(u => (u.Position - rally).Length <= Fix64.FromInt(8));
             // no more money is coming: waiting for a full wave would be waiting for ever
             var lastPush = gathered > 0 && oreGone && credits < 1000 && !mine.Any(u => u.Building is { Queue.Count: > 0 });
-            if ((gathered >= WaveSize || lastPush) && Target(m, home) is { } target)
+            var full = WaveReady(m, mine, soldiers, rally, gathered, focus);
+            if ((full || lastPush || broke && Plan is { CounterAt: > 0 } p && gathered >= p.CounterAt) && Target(m, home) is { } target)
             {
                 cmds.Add(new AttackMoveCommand(tick, Faction, soldiers.Select(u => u.Id).ToArray(), target.Position, false));
                 Waves++;
@@ -183,8 +211,15 @@ public sealed class AiBrain
 
         // 6. superweapons
         foreach (var sw in mine)
-            if (SuperweaponSystem.Ready(sw, tick) && Costliest(m) is { } t)
+            if (SuperweaponSystem.Ready(sw, tick) && (Plan is { LatePush: > 0 } ? Target(m, home) : Costliest(m)) is { } t)
+            {
                 cmds.Add(new FireCommand(tick, Faction, sw.Id, t.Position));
+                if (Plan is { LatePush: > 0 } && soldiers.Count >= 8)
+                {
+                    cmds.Add(new AttackMoveCommand(tick, Faction, soldiers.Select(u => u.Id).ToArray(), t.Position, false)); // in behind the shot
+                    Waves++;
+                }
+            }
     }
 
     /// <summary>Credits at which it builds two buildings at once.</summary>
@@ -244,6 +279,7 @@ public sealed class AiBrain
         long ore = 0;
         foreach (var v in m.Econ.Veins) if (yards.Any(y => (y.Position - v.Position).Length <= HomeOre)) ore += v.Pool;
         if (field == null || ore >= LowOre || yards.Count >= MaxYards) return null;
+        if (mine.Count(u => u.Harvest && u.Building == null) < 2) return null; // harvesters first: saving for an MCV with nothing earning never ends
         if (m.UnitsCatalog.All.FirstOrDefault(p => p.DeploysTo != null && p.Faction == Faction) is not { } kind) return null;
         if (mine.Any(u => u.Building is { } b && b.Queue.Contains(kind.Id))) return null;
         var factory = mine.FirstOrDefault(u => u.Building is { ConstructionRemaining: 0 } b && b.Id == kind.BuiltFrom);
@@ -281,6 +317,7 @@ public sealed class AiBrain
 
     private string? NextBuilding(MatchWorld m, List<Unit> mine)
     {
+        if (CoastBuilding(m, mine) is { } coast) return coast;
         var next = OrderedBuilding(m, mine);
         if (next != null || m.Econ.Credits(Faction) < RichCredits || Plan?.BuildOrder is not { } order) return next;
         // past the order and rich: another unit-producing building (the cheapest kind it has fewest of)
@@ -323,7 +360,8 @@ public sealed class AiBrain
         var cx = GameMap.CellOf(centre.X);
         var cy = GameMap.CellOf(centre.Y);
         var front = WayOut(m, home);
-        for (var r = 1; r <= 5; r++)
+        var reach = m.BuildingsCatalog.Get(id).OnWater ? 9 : 5; // the shore can be a walk from the yard
+        for (var r = 1; r <= reach; r++)
         {
             FixVec2? best = null;
             var bestD = Fix64.Zero;

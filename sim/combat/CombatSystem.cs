@@ -245,8 +245,20 @@ public static class CombatSystem
     public static bool CanHit(Unit u, Unit target) =>
         target.Faction != Factions.Neutral && Domains.CanEngage(u.Targets, target.Domain); // T28: neutrals are untouchable
 
-    /// <summary>Nearest enemy strictly inside sight range that the weapon can engage; store order
-    /// breaks distance ties.</summary>
+    /// <summary>A gun that shoots further than it sees can use a friend's eyes: mobile guns at
+    /// anything, turrets only at ships (coastal guns; other turrets are outranged by artillery on purpose).</summary>
+    private static bool FiresOnSpotted(Unit u, Unit target) =>
+        u.Range > u.Sight && (u.Building == null || target.Domain == MoveDomain.Naval);
+
+    private static bool Spotted(int faction, Unit e, UnitStore units)
+    {
+        foreach (var s in units.Units)
+            if (s.Faction == faction && s.Hp.Raw > 0 && s.Inside == EntityId.None && (s.Position - e.Position).LengthSquared <= s.Sight * s.Sight) return true;
+        return false;
+    }
+
+    /// <summary>Nearest enemy inside sight range, or inside weapon range and spotted by a friend, that
+    /// the weapon can engage; store order breaks distance ties.</summary>
     private static EntityId Acquire(Unit u, UnitStore units, int tick)
     {
         var best = EntityId.None;
@@ -256,7 +268,8 @@ public static class CombatSystem
             if (e.Faction == u.Faction || e.Hp.Raw <= 0 || !CanHit(u, e) || e.IsPhased(tick)) continue; // T29: phased = untargetable
             if (e.Inside != EntityId.None || !Support.CanSee(u.Faction, e, tick)) continue; // carried, or cloaked and undetected
             var d = (e.Position - u.Position).LengthSquared;
-            if (d > u.Sight * u.Sight || d < u.Ability.MinRange * u.Ability.MinRange) continue;
+            if (d < u.Ability.MinRange * u.Ability.MinRange) continue;
+            if (d > u.Sight * u.Sight && !((best == EntityId.None || d < bestD) && FiresOnSpotted(u, e) && d <= u.Range * u.Range && Spotted(u.Faction, e, units))) continue;
             if (best == EntityId.None || d < bestD)
             {
                 best = e.Id;
