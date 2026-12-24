@@ -205,6 +205,40 @@ public class AiTests
     }
 
     [Fact]
+    public void Against_a_wall_coalition_buys_artillery_not_snipers_and_sends_its_spy_in_with_the_army()
+    {
+        var m = Skirmish(0, 1);
+        m.Ai.SetPlan(0, AiPlan.Coalition);
+        m.Ai.SetPlan(1, AiPlan.HegemonyTurtle);
+        var seen = new HashSet<EntityId>();
+        int guns = 0, snipers = 0;
+        for (var i = 0; i < 9 * 60; i++)
+        {
+            Run(m, SimWorld.TicksPerSecond);
+            var walled = m.Units.Units.Count(u => u.Faction == 1 && u.Building != null && u.Damage.Raw > 0) >= 6;
+            foreach (var u in m.Units.Units)
+                if (u.Faction == 0 && u.Building == null && seen.Add(u.Id) && walled && m.Econ.Credits(0) < 3000)
+                {
+                    if (u.TypeId == "precision-battery") guns++;
+                    if (u.TypeId == "marksman") snipers++;
+                }
+        }
+        Assert.True(guns > snipers, $"{guns} guns, {snipers} snipers");
+
+        var at = Home(m, 1) + (AiBrain.FindWayOut(m, Home(m, 1)) - Home(m, 1)).Normalized() * Fix64.FromInt(14);
+        for (var i = 0; i < 8; i++) Spawn(m, 0, "lancer-mbt", at + new FixVec2(Fix64.FromInt(i % 4), Fix64.FromInt(i / 4))).Hp = Fix64.FromInt(20_000);
+        var spy = Spawn(m, 0, "operative", at);
+        spy.Hp = Fix64.FromInt(20_000);
+        var struck = false;
+        for (var t = 0; t < 40 * SimWorld.TicksPerSecond && !struck; t++)
+        {
+            Run(m, 1);
+            struck = m.World.Events.Any(e => e.Kind == SimEventKind.Sabotaged && e.Target == spy.Id && m.Units.Find(e.Subject)?.Faction == 1);
+        }
+        Assert.True(struck, "the spy shut nothing down");
+    }
+
+    [Fact]
     public void A_navy_launches_a_fleet_with_a_carrier_that_sails_for_the_enemy()
     {
         var m = Skirmish(0, 1);

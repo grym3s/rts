@@ -1,3 +1,4 @@
+using Rts.Sim.Combat;
 using Rts.Sim.Core;
 using Rts.Sim.Navigation;
 using Rts.Sim.Production;
@@ -33,6 +34,12 @@ public sealed partial class AiBrain
     /// training the foot soldiers they are worth using on: those that cost DearFoot and die to one shot.</summary>
     private const int Snipers = 3, DearFoot = 300, OneShotHp = 75;
     private static readonly Fix64 SniperRange = Fix64.FromInt(12);
+    /// <summary>Against a wall: with EscortFrom siege units and EscortStart enemy aircraft it wants an
+    /// anti-air unit per armed enemy aircraft; and it keeps this many saboteurs.</summary>
+    private const int EscortStart = 3, EscortFrom = 4, Saboteurs = 2;
+    /// <summary>Saboteurs wait hidden SpyStand short of the target and go in once SpyParty of the army are within SpyReach of it.</summary>
+    private const int SpyParty = 6, SpyStand = 28;
+    private static readonly Fix64 SpyReach = Fix64.FromInt(26);
     /// <summary>With this much in the bank a side trains anything, whatever its focus.</summary>
     private const int FreeSpending = 3000;
     /// <summary>Dearest infantry worth sitting in a bunker, and dearest worth throwing away on a sortie.</summary>
@@ -46,12 +53,12 @@ public sealed partial class AiBrain
         ^ ((ulong)(uint)Math.Min(_attacked, 255) << 32) ^ ((ulong)(uint)_fleetWaves << 40) ^ ((ulong)(uint)_airWaves << 52);
 
     /// <summary>What the side's money and waves are bent toward right now.</summary>
-    private readonly record struct Aim(bool Late, bool Siege, bool Ships, bool Planes, int Raiders, bool Massed, bool Sniped, bool Stalked);
+    private readonly record struct Aim(bool Late, bool Siege, bool Ships, bool Planes, int Raiders, bool Massed, bool Sniped, bool Stalked, int Flyers);
 
     private Aim Focus(int tick, MatchWorld m, FixVec2 home, bool oreGone)
     {
         var rival = Target(m, home)?.Faction ?? -1;
-        int turrets = 0, ships = 0, planes = 0, raiders = 0; // raiders: aircraft that hit the ground
+        int turrets = 0, ships = 0, planes = 0, raiders = 0, flyers = 0; // raiders: aircraft that hit the ground; flyers: any armed aircraft
         long army = 0, air = 0;
         var snipers = 0;
         var hidden = false;
@@ -69,6 +76,7 @@ public sealed partial class AiBrain
                     hidden |= u.Ability.Stealth;
                 }
             }
+            if (u.Domain == MoveDomain.Air && u.Damage.Raw > 0) flyers++;
             if (u.Building != null) { if (u.Faction == rival && u.Damage.Raw > 0) turrets++; }
             else if (u.Domain == MoveDomain.Naval) ships++;
             else if (u.Domain == MoveDomain.Air && u.Damage.Raw > 0)
@@ -80,7 +88,7 @@ public sealed partial class AiBrain
         var patient = Plan is { LatePush: > 0 };
         return new(patient && tick >= LateTicks && !oreGone, !patient && turrets >= SiegeTurrets, ships >= NavyShips, planes > 0, raiders,
             raiders >= RaidStart && air * 100 >= army * MassedShare,
-            snipers >= Snipers, snipers >= Snipers && hidden);
+            snipers >= Snipers, snipers >= Snipers && hidden, flyers);
     }
 
     private bool Enemy(Unit u) => u.Faction != Faction && u.Faction != Factions.Neutral && u.Hp.Raw > 0;
@@ -103,7 +111,7 @@ public sealed partial class AiBrain
             return true;
         }
         if (aim.Massed && army.Any(HitsAircraft)
-            && mine.Count(u => u.Building == null && u.Domain != MoveDomain.Naval && u.Damage.Raw > 0 && (u.Targets & TargetMask.Air) != 0) * 100 < aim.Raiders * FlakPer100)
+            && AntiAir(mine) * 100 < aim.Raiders * FlakPer100)
         {
             army.RemoveAll(p => !HitsAircraft(p));
             return true;
@@ -118,7 +126,10 @@ public sealed partial class AiBrain
                 && !(p.Cost <= SortieCost && Have(p) < SortiePool));
         if (aim.Siege)
         {
-            if (army.Any(Breaks)) army.RemoveAll(p => !Breaks(p) && !(p.Damage.Raw == 0 && p.MarkRadius.Raw > 0));
+            if (Plan is { Escort: true } && aim.Flyers >= EscortStart && army.Any(HitsAircraft) && AntiAir(mine) < aim.Flyers
+                && mine.Count(u => u.Building == null && u.TypeId != null && Breaks(m.UnitsCatalog.Get(u.TypeId))) >= EscortFrom)
+                army.RemoveAll(p => !HitsAircraft(p));
+            else if (army.Any(Breaks)) army.RemoveAll(p => !Breaks(p) && !(p.Damage.Raw == 0 && p.MarkRadius.Raw > 0));
             else army.RemoveAll(p => credits < p.Cost + spare + 1000); // the money goes to what gets through
         }
         else if (aim.Ships && Plan is { FleetWave: 0 } && options.Any(SinksShips)
@@ -140,9 +151,13 @@ public sealed partial class AiBrain
         (p.Armor == ArmorClass.Heavy ? Plan?.HeavyShare ?? 1 : 1) * (aim.Siege && Breaks(p) ? 6 : 1)
         * (aim.Planes && Plan is { FleetWave: > 0 } && p.Domain == MoveDomain.Naval && p.Targets == TargetMask.Air ? 4 : 1);
 
-    /// <summary>What gets through a wall of turrets: guns that outrange them and strike aircraft.</summary>
+    private static int AntiAir(List<Unit> mine) =>
+        mine.Count(u => u.Building == null && u.Domain != MoveDomain.Naval && u.Damage.Raw > 0 && (u.Targets & TargetMask.Air) != 0);
+
+    /// <summary>What gets through a wall of turrets: guns that outrange them and hurt buildings (not a
+    /// sniper's rifle) and strike aircraft.</summary>
     private static bool Breaks(UnitCatalog.SpawnParams p) =>
-        p.Range >= Fix64.FromInt(14) || (p.Domain == MoveDomain.Air && (p.Targets & TargetMask.Ground) != 0 && p.Damage.Raw > 0);
+        (p.Range >= Fix64.FromInt(14) && DamageMatrix.Get(p.DamageType, ArmorClass.Structure) > Fix64.Half) || (p.Domain == MoveDomain.Air && (p.Targets & TargetMask.Ground) != 0 && p.Damage.Raw > 0);
 
     /// <summary>Anti-air that can also fight on the ground. Units that hit nothing but aircraft are left out:
     /// buying those in number lost Hegemony its ground war (2 wins in 23 against Ascendant); it relies on turrets.</summary>
@@ -151,6 +166,39 @@ public sealed partial class AiBrain
 
     private static bool SinksShips(UnitCatalog.SpawnParams p) =>
         p.Damage.Raw > 0 && (p.Targets & TargetMask.Sea) != 0 && p.Domain != MoveDomain.Naval;
+
+    /// <summary>Against a wall: a saboteur (Operative), if this factory makes one and the side has too few.</summary>
+    private static UnitCatalog.SpawnParams? Saboteur(List<Unit> mine, List<UnitCatalog.SpawnParams> options, Aim aim) =>
+        aim.Siege && options.FirstOrDefault(p => p.Ability is { Sabotages: true }) is { } spy
+            && mine.Count(u => u.Ability.Sabotages) + mine.Sum(u => u.Building?.Queue.Count(q => q == spy.Id) ?? 0) < Saboteurs ? spy : null;
+
+    /// <summary>Saboteurs follow the army hidden, wait outside the base and slip in when the fight starts.
+    /// First choice is a power plant the enemy can't spare: without power every turret stops. Else the
+    /// nearest plant or turret.</summary>
+    private void Spies(int tick, MatchWorld m, List<Unit> mine, FixVec2 home, List<Unit> soldiers, List<Command> cmds)
+    {
+        var spies = mine.Where(u => u.Ability.Sabotages).ToList();
+        if (spies.Count == 0 || Target(m, home) is not { } goal) return;
+        var fighting = soldiers.Count(u => (u.Position - goal.Position).Length <= SpyReach) >= SpyParty;
+        var marching = soldiers.Count(u => u.AttackMoving) >= SpyParty;
+        var taken = spies.Select(u => u.CaptureTarget).ToHashSet();
+        foreach (var s in spies)
+        {
+            if (s.CaptureTarget != EntityId.None) continue;
+            if (fighting)
+            {
+                int Power(Unit e) => m.BuildingsCatalog.Get(e.Building!.Id).Power;
+                var way = m.Units.Units.Where(e => e.Building is { ConstructionRemaining: 0 } && e.Faction == goal.Faction && e.Hp.Raw > 0
+                        && !e.IsSabotaged(tick) && !taken.Contains(e.Id) && (Power(e) > 0 || (e.Damage.Raw > 0 && e.Range > Fix64.FromInt(8))))
+                    .OrderBy(e => Power(e) > m.Power.Net(goal.Faction) ? 0 : 1).ThenBy(e => (e.Position - s.Position).LengthSquared).FirstOrDefault();
+                if (way == null) continue;
+                cmds.Add(new CaptureCommand(tick, Faction, new[] { s.Id }, way.Id));
+                taken.Add(way.Id);
+            }
+            else if (marching && !m.Orders.ContainsKey(s.Id) && (s.Position - goal.Position).Length > Fix64.FromInt(SpyStand + 4))
+                cmds.Add(new MoveCommand(tick, Faction, new[] { s.Id }, Toward(goal.Position, s.Position, SpyStand), false));
+        }
+    }
 
     /// <summary>Whether the gathered army should go now.</summary>
     private bool WaveReady(MatchWorld m, List<Unit> mine, List<Unit> soldiers, FixVec2 rally, int gathered, Aim aim)

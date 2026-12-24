@@ -167,7 +167,7 @@ public sealed partial class AiBrain
                 }
                 continue;
             }
-            if (Spotter(mine, options, focus) is { } eye && eye.Cost + spare <= credits)
+            if ((Saboteur(mine, options, focus) ?? Spotter(mine, options, focus)) is { } eye && eye.Cost + spare <= credits)
             {
                 cmds.Add(new TrainCommand(tick, Faction, b.Id, eye.Id));
                 credits -= eye.Cost;
@@ -189,6 +189,7 @@ public sealed partial class AiBrain
         // ships and an air plan's strike aircraft fight as groups of their own
         Fleet(tick, m, soldiers, cmds);
         Wing(tick, m, home, soldiers, cmds);
+        Spies(tick, m, mine, home, soldiers, cmds);
         var threat = Threat(m, mine);
         if (Plan is { Fortress: true })
         {

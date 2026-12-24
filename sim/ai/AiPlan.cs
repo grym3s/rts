@@ -27,6 +27,9 @@ public sealed record AiPlan(string Name, string[] BuildOrder)
     /// <summary>Late in the match: heavy vehicles gathered before the finishing push, or behind the
     /// superweapon's shot when that comes first (0 = no late phase).</summary>
     public int LatePush { get; init; }
+    /// <summary>Sends anti-air along with its siege units, one per armed enemy aircraft. Coalition only: when
+    /// Ascendant did it too it beat Hegemony 48-7.</summary>
+    public bool Escort { get; init; }
     /// <summary>Strike aircraft gathered before they raid on their own (0 = they go with the army).</summary>
     public int AirWave { get; init; }
     /// <summary>Ships gathered before the fleet sails (0 = not a naval plan; any ships guard the coast).</summary>
@@ -40,7 +43,7 @@ public sealed record AiPlan(string Name, string[] BuildOrder)
             "coalition-orbital-lance", "coalition-precision-turret", "coalition-sam-site", "coalition-reactor", "coalition-vehicle-bay",
             "coalition-barracks",
         })
-    { FirstWave = 12, ArmyPerMarker = 8 };
+    { FirstWave = 12, ArmyPerMarker = 8, Escort = true };
 
     public static readonly AiPlan Hegemony = new("tanks", new[]
         {
@@ -69,7 +72,7 @@ public sealed record AiPlan(string Name, string[] BuildOrder)
             "coalition-sam-site", "coalition-reactor", "coalition-guard-turret", "coalition-aerospace-command", "coalition-reactor", "coalition-airbase",
             "coalition-reactor", "coalition-reactor", "coalition-orbital-lance", "coalition-precision-turret", "coalition-reactor", "coalition-airbase",
         })
-    { FirstWave = 12, ArmyPerMarker = 8, Favoured = "coalition-airbase", InfantryReserve = 600, AirWave = 8 };
+    { FirstWave = 12, ArmyPerMarker = 8, Escort = true, Favoured = "coalition-airbase", InfantryReserve = 600, AirWave = 8 };
 
     public static readonly AiPlan CoalitionNavy = new("navy", new[]
         {
@@ -78,7 +81,7 @@ public sealed record AiPlan(string Name, string[] BuildOrder)
             "coalition-aerospace-command", "coalition-shipyard", "coalition-reactor", "coalition-sam-site", "coalition-precision-turret", "coalition-reactor", "coalition-reactor",
             "coalition-orbital-lance", "coalition-airbase", "coalition-reactor", "coalition-barracks",
         })
-    { FirstWave = 12, ArmyPerMarker = 8, Favoured = "coalition-shipyard", InfantryReserve = 600, FleetWave = 4 };
+    { FirstWave = 12, ArmyPerMarker = 8, Escort = true, Favoured = "coalition-shipyard", InfantryReserve = 600, FleetWave = 4 };
 
     /// <summary>Ascendant's plans.</summary>
     public static readonly AiPlan[] Ascendant =
