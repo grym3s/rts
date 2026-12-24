@@ -63,9 +63,7 @@ public static class EconomySystem
                 continue;
             }
             u.HomeVein = vein.Id;
-            var take = Math.Min(RateOf(u), Math.Min(CapacityOf(u) - u.Load, vein.Pool));
-            u.Load += take;
-            if (!u.Ability.NeverDepletes) vein.Pool -= take; // Wellspring Cultivator: the field never runs down
+            Fill(u, vein, tick);
             if (u.Load >= CapacityOf(u)) u.Carrying = true;
         }
     }
@@ -114,9 +112,7 @@ public static class EconomySystem
             if (vein.Id != u.HomeVein && store.FindVein(u.HomeVein) is { Pool: > 0 } homeVein
                 && orders.TryGetValue(u.Id, out var going) && going.Target == homeVein.Position) continue;
             u.HomeVein = vein.Id;
-            var take = Math.Min(RateOf(u), Math.Min(CapacityOf(u) - u.Load, vein.Pool));
-            u.Load += take;
-            if (!u.Ability.NeverDepletes) vein.Pool -= take; // Wellspring Cultivator: the field never runs down
+            Fill(u, vein, tick);
             if (u.Load >= CapacityOf(u)) u.Carrying = true;
         }
     }
@@ -252,6 +248,25 @@ public static class EconomySystem
             if (best == null || d < bestD) { best = r; bestD = d; }
         }
         return best;
+    }
+
+    /// <summary>A Cultivator's field never runs dry: it stops at a pool of 1, and from then on is
+    /// worn: the Cultivator loses one tick in this many.</summary>
+    public const int WornFieldRest = 10;
+
+    private static void Fill(Unit u, EconomyStore.Vein vein, int tick)
+    {
+        var room = Math.Min(RateOf(u), CapacityOf(u) - u.Load);
+        if (u.Ability.NeverDepletes)
+        {
+            if (vein.Pool > 1) vein.Pool = Math.Max(1, vein.Pool - room);
+            else if (tick % WornFieldRest == 0) return;
+            u.Load += room;
+            return;
+        }
+        var take = Math.Min(room, vein.Pool);
+        u.Load += take;
+        vein.Pool -= take;
     }
 
     private static EconomyStore.Vein? NearestLiveVein(EconomyStore store, Unit u)

@@ -171,15 +171,17 @@ public class AbilityTests
     }
 
     [Fact]
-    public void A_cultivator_never_drains_its_field()
+    public void A_cultivator_wears_its_field_down_but_never_dry()
     {
         var a = new Arena(extra: ""","veins":[{"at":[10.5,10.5],"pool":5000}]""");
         var c = a.Unit("cultivator", 2, 10.5, 10.5);
-        var miner = a.Unit("miner", 1, 10.5, 11.5);
         a.Run(40);
-        Assert.True(c.Load > 0);
-        Assert.True(miner.Load > 0);
-        Assert.Equal(5000 - miner.Load, a.M.Econ.Veins[0].Pool); // only the miner's share is gone
+        Assert.Equal(5000 - c.Load, a.M.Econ.Veins[0].Pool);
+        var fresh = c.Load;
+        a.M.Econ.Veins[0].Pool = 1;
+        a.Run(40);
+        Assert.Equal(1, a.M.Econ.Veins[0].Pool);          // still there
+        Assert.Equal(fresh * 9 / 10, c.Load - fresh);     // but a tenth slower
     }
 
     // ---- shields, field repair, infiltrators

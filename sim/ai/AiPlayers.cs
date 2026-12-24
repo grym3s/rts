@@ -93,9 +93,18 @@ public sealed class AiBrain
         }
         var home = yard?.Position ?? mine.FirstOrDefault(u => u.Building != null)?.Position ?? mine[0].Position;
 
-        // 2. build: one at a time, power first when the next building would sink it
-        if (yard != null && !mine.Any(u => u.Building is { ConstructionRemaining: > 0 }))
-            if (NextBuilding(m, mine) is { } next)
+        // 2a. expansion: send a second MCV to fresh ore before home runs dry
+        var outpost = Expand(tick, m, mine, home, cmds, ref credits);
+
+        // 2. build: one at a time (two when rich), power first when the next building would sink it
+        if (yard != null && mine.Count(u => u.Building is { ConstructionRemaining: > 0 }) < (credits >= TwoSitesCredits ? 2 : 1))
+            if (outpost is { } ore && RefineryId(m) is { } rid && m.Power.Net(Faction) + m.BuildingsCatalog.Get(rid).Power >= 0)
+            {
+                var cost = m.BuildingsCatalog.Get(rid).Cost;
+                if (credits >= cost && Spot(m, rid, ore, false) is { } at) cmds.Add(new PlaceBuildingCommand(tick, Faction, rid, at));
+                credits -= cost; // saved for it until it stands
+            }
+            else if (NextBuilding(m, mine) is { } next)
             {
                 var bp = m.BuildingsCatalog.Get(next);
                 var near = m.UnitsCatalog.IsRefinery(next) && NearestVein(m, home) is { } v && (v.Position - home).Length <= Fix64.FromInt(48)
@@ -119,6 +128,9 @@ public sealed class AiBrain
         var depth = credits >= 3000 ? 4 : 2;
         var harvesters = mine.Count(u => u.Harvest && u.Building == null);
         var refineries = mine.Count(u => u.Building != null && m.UnitsCatalog.IsRefinery(u.Building.Id));
+        var oreGone = m.Econ.Veins.Sum(v => (long)v.Pool) < NoOre;
+        // never spend the price of the next harvester on the army: a side without one is out of the game
+        var spare = refineries > 0 && !oreGone ? m.UnitsCatalog.All.Where(p => p.Harvest && p.Faction == Faction).Select(p => p.Cost).DefaultIfEmpty(0).Min() : 0;
         var saving = Plan is { InfantryReserve: > 0, Favoured: { } fav } && mine.Any(u => u.Building is { ConstructionRemaining: 0 } f && f.Id == fav);
         foreach (var b in mine.OrderBy(u => u.Building != null && u.Building.Id == Plan?.Favoured ? 0 : 1)) // stable: roster order after it
         {
@@ -127,7 +139,7 @@ public sealed class AiBrain
             if (options.Count == 0) continue;
             if (options.FirstOrDefault(p => p.Harvest) is { } hv)
             {
-                if (harvesters < refineries * 2 && credits >= hv.Cost + 300)
+                if (harvesters < refineries * 2 && credits >= hv.Cost + (harvesters < 2 ? 0 : 300))
                 {
                     cmds.Add(new TrainCommand(tick, Faction, b.Id, hv.Id));
                     credits -= hv.Cost;
@@ -136,8 +148,8 @@ public sealed class AiBrain
                 continue;
             }
             var army = options.Where(p => (p.Damage.Raw > 0 || p.Ability is { IsCarrier: true } || p.Ability is { ShieldPercent: > 0 } || p.MarkRadius.Raw > 0)
-                && !p.Engineer && p.DeploysTo == null && !p.Harvest && p.Cost > 0 && p.Cost <= credits
-                && !(saving && p.Armor == ArmorClass.Infantry && credits < p.Cost + Plan!.InfantryReserve) && !TooManyMarkers(mine, p)).ToList();
+                && !p.Engineer && p.DeploysTo == null && !p.Harvest && p.Cost > 0 && p.Cost + spare <= credits
+                && !(saving && p.Armor == ArmorClass.Infantry && credits < p.Cost + spare + Plan!.InfantryReserve) && !TooManyMarkers(mine, p)).ToList();
             if (army.Count == 0) continue;
             var pick = army.OrderBy(p => mine.Count(u => u.TypeId == p.Id) * 12 / (p.Armor == ArmorClass.Heavy ? Plan?.HeavyShare ?? 1 : 1)).ThenBy(p => p.Id, StringComparer.Ordinal).First();
             cmds.Add(new TrainCommand(tick, Faction, b.Id, pick.Id));
@@ -160,7 +172,9 @@ public sealed class AiBrain
             var away = idle.Where(u => (u.Position - rally).Length > Fix64.FromInt(6)).Select(u => u.Id).ToArray();
             if (away.Length > 0) cmds.Add(new MoveCommand(tick, Faction, away, rally, false));
             var gathered = soldiers.Count(u => (u.Position - rally).Length <= Fix64.FromInt(8));
-            if (gathered >= WaveSize && Target(m, home) is { } target)
+            // no more money is coming: waiting for a full wave would be waiting for ever
+            var lastPush = gathered > 0 && oreGone && credits < 1000 && !mine.Any(u => u.Building is { Queue.Count: > 0 });
+            if ((gathered >= WaveSize || lastPush) && Target(m, home) is { } target)
             {
                 cmds.Add(new AttackMoveCommand(tick, Faction, soldiers.Select(u => u.Id).ToArray(), target.Position, false));
                 Waves++;
@@ -171,6 +185,72 @@ public sealed class AiBrain
         foreach (var sw in mine)
             if (SuperweaponSystem.Ready(sw, tick) && Costliest(m) is { } t)
                 cmds.Add(new FireCommand(tick, Faction, sw.Id, t.Position));
+    }
+
+    /// <summary>Credits at which it builds two buildings at once.</summary>
+    public const int TwoSitesCredits = 5000;
+    /// <summary>Ore on the whole map under which it counts as gone.</summary>
+    public const int NoOre = 3000;
+    /// <summary>Ore within HomeOre of its yards under which it looks for a new field.</summary>
+    public const int LowOre = 30_000;
+    /// <summary>What a field must still hold to be worth an MCV and a refinery.</summary>
+    public const int WorthOre = 12_000;
+    public const int MaxYards = 3;
+    private static readonly Fix64 HomeOre = Fix64.FromInt(48);
+    private static readonly Fix64 OutpostOre = Fix64.FromInt(16);
+
+    private static long OreAround(MatchWorld m, FixVec2 at, Fix64 reach) =>
+        m.Econ.Veins.Where(v => (v.Position - at).Length <= reach).Sum(v => (long)v.Pool);
+
+    private string? RefineryId(MatchWorld m) => Plan?.BuildOrder.FirstOrDefault(m.UnitsCatalog.IsRefinery);
+
+    /// <summary>Expansion, one step a think: train an MCV when the ore near its yards runs low, walk it
+    /// to the nearest free field and deploy it there. Returns the ore an outpost yard still needs a
+    /// refinery for. A side whose fields never run dry stays home.</summary>
+    private FixVec2? Expand(int tick, MatchWorld m, List<Unit> mine, FixVec2 home, List<Command> cmds, ref int credits)
+    {
+        if (m.UnitsCatalog.All.Any(p => p.Harvest && p.Faction == Faction && p.Ability is { NeverDepletes: true })) return null;
+        var yards = mine.Where(u => u.Building is { } b && m.BuildingsCatalog.Get(b.Id).Category == "construction-yard").ToList();
+        if (yards.Count == 0) return null;
+        foreach (var y in yards)
+        {
+            if (y.Building!.ConstructionRemaining > 0 || NearestVein(m, y.Position) is not { } v || (v.Position - y.Position).Length > OutpostOre) continue;
+            if (!mine.Any(u => u.Building is { } b && m.UnitsCatalog.IsRefinery(b.Id) && (u.Position - v.Position).Length <= OutpostOre)) return v.Position;
+        }
+        var mcvOut = mine.FirstOrDefault(u => u.Building == null && u.DeploysTo != null && u.Inside == EntityId.None);
+        FixVec2? field = null;
+        var bestD = Fix64.Zero;
+        foreach (var v in m.Econ.Veins)
+        {
+            if (v.Pool <= 1000 || yards.Any(y => (y.Position - v.Position).Length <= HomeOre)) continue;
+            if (m.Units.Units.Any(e => e.Building != null && e.Hp.Raw > 0 && e.Faction != Faction && e.Faction != Factions.Neutral
+                && (e.Position - v.Position).Length <= HomeOre)) continue;
+            if (mcvOut == null && OreAround(m, v.Position, OutpostOre) < WorthOre) continue; // not worth an MCV any more
+            var d = (v.Position - home).LengthSquared;
+            if (field == null || d < bestD) { field = v.Position; bestD = d; }
+        }
+        if (mcvOut is { } mcv)
+        {
+            if (field is not { } to) return null;
+            var stand = Toward(to, home, 7);
+            if ((mcv.Position - stand).Length <= Fix64.FromInt(4))
+            {
+                if (++_deployTries % 4 == 0) cmds.Add(new MoveCommand(tick, Faction, new[] { mcv.Id }, Toward(stand, Centre(m), 3), false));
+                else cmds.Add(new DeployCommand(tick, Faction, mcv.Id));
+            }
+            else if (!m.Orders.ContainsKey(mcv.Id)) cmds.Add(new MoveCommand(tick, Faction, new[] { mcv.Id }, stand, false));
+            return null;
+        }
+        long ore = 0;
+        foreach (var v in m.Econ.Veins) if (yards.Any(y => (y.Position - v.Position).Length <= HomeOre)) ore += v.Pool;
+        if (field == null || ore >= LowOre || yards.Count >= MaxYards) return null;
+        if (m.UnitsCatalog.All.FirstOrDefault(p => p.DeploysTo != null && p.Faction == Faction) is not { } kind) return null;
+        if (mine.Any(u => u.Building is { } b && b.Queue.Contains(kind.Id))) return null;
+        var factory = mine.FirstOrDefault(u => u.Building is { ConstructionRemaining: 0 } b && b.Id == kind.BuiltFrom);
+        if (factory == null) return null;
+        if (credits >= kind.Cost) cmds.Add(new TrainCommand(tick, Faction, factory.Id, kind.Id));
+        credits -= kind.Cost; // saved for it until it is paid
+        return null;
     }
 
     /// <summary>The plan's limit on unarmed Marking units (Comms Rig, Spotter Drone) is reached.</summary>
@@ -270,6 +350,7 @@ public sealed class AiBrain
         foreach (var e in m.Units.Units)
         {
             if (e.Faction == Faction || e.Faction == Factions.Neutral || e.Hp.Raw <= 0 || e.Building != null || e.Inside != EntityId.None) continue;
+            if (e.Damage.Raw <= 0 && !e.Ability.IsCarrier) continue; // a stray harvester is no attack
             if (!Rts.Sim.Combat.Support.CanSee(Faction, e, m.World.Tick)) continue;
             foreach (var b in mine)
                 if (b.Building != null && (e.Position - b.Position).LengthSquared <= r2) return e;

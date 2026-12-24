@@ -1,6 +1,6 @@
 # sim/economy — credits, harvest loop, (later: power, production)
 
-Owns: credit balances per faction (start 5000), vein pools (finite, 25,000/field), refinery registry
+Owns: credit balances per faction (start 5000), vein pools (finite; size per scenario), refinery registry
 (legacy scenario drop-off points; T33: refinery *buildings* are drop-offs too, read from UnitStore), harvester load/carry state transitions on `Unit`.
 Reads: `world/UnitStore` (Harvest units), orders dictionary (issues deposit/fill MoveOrders), `content/units` role flags.
 Writes: `EconomyStore` state; MoveOrders via the shared orders dict; `Unit.Load/Carrying/HomeVein`. Nothing else.
@@ -8,8 +8,7 @@ Runs at: tick step 2 (after commands, before navigation) — `../CONTEXT.md`.
 Numbers: canon lives ONLY in `docs/factions/economy.md`; this folder cites, never restates.
 Integer credits only — no fixed-point needed (every canon quantity is whole).
 Tests: `sim/tests/EconomyTests.cs`, `make test`. Ported semantics: `tools/refmodel_economy.py` (D-001).
-Do NOT: own buildings (sim/production places and completes them), power, production queues, Ascendant never-depleting
-fields, or harvester pathing decisions — issue orders, navigation walks.
+Do NOT: own buildings (sim/production places and completes them), power, production queues, or harvester pathing decisions — issue orders, navigation walks.
 T33 (with `map` + `isRefinery` passed to IncomeStep/DepositStep, as both hosts do): a carrying
 harvester heads for the nearest drop-off of its faction (scenario points first on ties, then
 completed live refinery buildings in roster order; a dead refinery simply drops out, so harvesters
@@ -21,6 +20,8 @@ unload. No refinery anywhere: it holds its load. Refinery = a building some harv
 Load and fill speed are per harvester (`CapacityOf`, `RateOf`): content `verbs.harvestLoad` / `harvestRate`,
 else the baseline constants. The Cultivator is the only one that differs. Test:
 `AbilityTests.Each_harvester_fills_to_its_own_load_at_its_own_speed`.
+A `NeverDepletes` harvester (Cultivator) drains a vein only to a pool of 1; there it is worn and the
+Cultivator rests one tick in `WornFieldRest`. Test: `AbilityTests.A_cultivator_wears_its_field_down_but_never_dry`.
 T38: `HarvestCommand` (passed to IncomeStep as `due`, applied first) makes a vein the home of your
 live harvesters; empty or part-filled ones walk there, carrying ones deliver first and return to it.
 A harvester walking to a live home vein fills only there, never at a vein it passes. Dry or unknown

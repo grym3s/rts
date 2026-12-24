@@ -41,15 +41,15 @@ public class RosterTests
     }
 
     /// <summary>canon: Phase reduces declared damage by 15% — Glaive 18 -> 15.3, Oracle 30 ->
-    /// 25.5, Seer 50 -> 42.5. A dps tax touches only damage: HP stays declared.</summary>
+    /// 45.9, Seer 90 -> 76.5. A dps tax touches only damage: HP stays declared.</summary>
     [Fact]
     public void PhaseUnit_phaseDpsTax_appliedAtCatalogLoad()
     {
         Assert.True(UnitsCat.Get("glaive").Phases);
-        Assert.Equal(Fix64.FromDouble(15.3), UnitsCat.Get("glaive").Damage);
+        Assert.Equal(Fix64.FromDouble(27.2), UnitsCat.Get("glaive").Damage);
         Assert.Equal(Fix64.FromInt(110), UnitsCat.Get("glaive").Hp);
-        Assert.Equal(Fix64.FromDouble(25.5), UnitsCat.Get("oracle").Damage);
-        Assert.Equal(Fix64.FromDouble(42.5), UnitsCat.Get("seer").Damage);
+        Assert.Equal(Fix64.FromDouble(45.9), UnitsCat.Get("oracle").Damage);
+        Assert.Equal(Fix64.FromDouble(76.5), UnitsCat.Get("seer").Damage);
     }
 
     /// <summary>canon: Phase Turret — 500 HP, pays the same 15% as the units -> 425.</summary>

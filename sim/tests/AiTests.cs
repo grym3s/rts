@@ -61,7 +61,8 @@ public class AiTests
         {
             var mine = m.Units.Units.Where(u => u.Faction == f && u.Hp.Raw > 0 && u.Building != null)
                 .Select(u => (u.Position, m.BuildingsCatalog.Get(u.Building!.Id).Category)).ToList();
-            var yard = mine.Single(b => b.Category == "construction-yard").Position;
+            var yard = mine.First(b => b.Category == "construction-yard").Position; // the first base; an outpost may stand by now
+            mine.RemoveAll(b => (b.Position - yard).Length > Fix64.FromInt(40));
             var front = AiBrain.FindWayOut(m, yard);
             var toYard = (yard - front).Length;
             var defenses = mine.Where(b => b.Category == "defense").ToList();
@@ -70,6 +71,24 @@ public class AiTests
             var behind = mine.Count(b => b.Category is "power" or "economy" or "production" or "tech" && (b.Position - front).Length > toYard);
             Assert.True(behind >= 3, $"faction {f}: {behind} buildings behind the yard");
         }
+    }
+
+    [Fact]
+    public void A_side_whose_home_ore_runs_low_founds_an_outpost_with_a_refinery_at_a_fresh_field()
+    {
+        var m = Skirmish(0);
+        Run(m, SimWorld.TicksPerSecond * 60);
+        var home = m.Units.Units.First(u => u.Faction == 0 && u.Building?.Id == "coalition-construction-yard").Position;
+        Assert.Equal(1, Yards(m)); // plenty of ore at home: it stays
+        foreach (var v in m.Econ.Veins) if ((v.Position - home).Length <= Fix64.FromInt(48)) v.Pool = Math.Min(v.Pool, 700);
+        m.Econ.Deposit(0, 20_000);
+        for (var i = 0; i < 10 * 60 && Outpost(m, home) == null; i++) Run(m, SimWorld.TicksPerSecond);
+        Assert.NotNull(Outpost(m, home));
+        Assert.True(Yards(m) >= 2);
+
+        static int Yards(MatchWorld m) => m.Units.Units.Count(u => u.Faction == 0 && u.Building?.Id == "coalition-construction-yard");
+        static Unit? Outpost(MatchWorld m, FixVec2 home) => m.Units.Units.FirstOrDefault(u => u.Faction == 0 && u.Building != null
+            && m.UnitsCatalog.IsRefinery(u.Building.Id) && (u.Position - home).Length > Fix64.FromInt(48));
     }
 
     [Fact]

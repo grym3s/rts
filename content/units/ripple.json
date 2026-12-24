@@ -18,7 +18,7 @@
   },
   "weapon": {
     "damageType": "autocannon",
-    "damage": 10,
+    "damage": 18,
     "range": 8.0,
     "cooldownTicks": 8,
     "targets": [

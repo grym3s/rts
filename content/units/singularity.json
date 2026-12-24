@@ -17,7 +17,7 @@
   },
   "weapon": {
     "damageType": "explosive",
-    "damage": 60,
+    "damage": 108,
     "range": 8.0,
     "cooldownTicks": 100,
     "targets": [

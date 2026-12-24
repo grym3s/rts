@@ -18,7 +18,7 @@
   },
   "weapon": {
     "damageType": "naval-gun",
-    "damage": 30,
+    "damage": 54,
     "range": 12.0,
     "cooldownTicks": 40,
     "targets": [

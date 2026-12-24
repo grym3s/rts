@@ -26,7 +26,7 @@ The primary income is the classic harvester round-trip: a harvester drives to a 
 
 | Knob | Value |
 |---|---|
-| **Resource field pool** | **25,000 credits**, finite — a field **depletes** and forces relocation/expansion |
+| **Resource field pool** | **25,000 credits** by default, **40,000** on the Tri-Point skirmish (5 veins of 8,000), finite — a field **depletes** and forces relocation/expansion |
 | **Harvester capacity** (Collector) | **700** credits per load |
 | **Fill time** at the field | **~7s (140t)** |
 | **Round-trip travel** at nominal distance | **~7s (140t)** → ~14s/cycle |
@@ -41,7 +41,7 @@ The primary income is the classic harvester round-trip: a harvester drives to a 
 |---|---|---|
 | Coalition | **Collector** | baseline — 700 / ~14s cycle; Light armor, defenceless (raidable) |
 | Hegemony | **Miner** | **Heavy armor** — hard to raid; slightly slower cycle (matches the slow faction) |
-| Ascendant | **Cultivator** | **capacity 550, slower cycle** (fills at 2 credits/tick against the baseline 5, so ~14s at the field) → lower early income, but its **field never depletes** (see below) — infinite late, never relocates |
+| Ascendant | **Cultivator** | **capacity 550, slower cycle** (fills at 2 credits/tick against the baseline 5, so ~14s at the field) → lower early income, but its **field never runs dry** (see below) — infinite late, never relocates |
 
 ## Power
 
@@ -105,7 +105,7 @@ This resolves the hook `owned-verbs.md` deferred: the per-mark effect (radius, +
 
 ### Never-depleting fields — Ascendant
 
-The Ascendant Wellspring's field (worked by the Cultivator) has **no finite pool** — it never depletes. The Ascendant income is *lower early* (smaller Cultivator load, slower cycle) and *infinite late*: it never has to relocate its economy, so a defended Ascendant base out-scales the other two on a long game. The trade is the slow start and the fragility (−20% HP, ×1.2 cost) that makes defending that static economy costly. Deniable like any economy — raid the Cultivators and the Wellspring; the field is permanent, the harvester and refinery are not.
+The Ascendant Wellspring's field (worked by the Cultivator) **never runs dry**. A Cultivator wears a field down like any harvester, but the last credit stays: a **worn** field keeps giving at 90% speed. The Ascendant income is *lower early* (smaller Cultivator load, slower cycle) and *infinite late*: it never has to relocate its economy, so a defended Ascendant base out-scales the other two on a long game. The trade is the slow start and the fragility (−20% HP, ×1.2 cost) that makes defending that static economy costly. Deniable like any economy — raid the Cultivators and the Wellspring; the field is permanent, the harvester and refinery are not.
 
 ### Conscription income — Hegemony
 

@@ -17,7 +17,7 @@
   },
   "weapon": {
     "damageType": "energy",
-    "damage": 8,
+    "damage": 14,
     "range": 3.0,
     "cooldownTicks": 12,
     "targets": [
