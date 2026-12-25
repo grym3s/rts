@@ -344,9 +344,11 @@ public partial class RenderSelfTest : Node3D
             "hegemony-refinery resolves to an installed GLB via the refinery fallback");
         Check(ModelRegistry.ResolveBuilding("neutral-oil-derrick") != null,
             "neutral-oil-derrick resolves to an installed GLB via the derrick/oil fallback");
-        Check(ModelRegistry.Resolve("miner") == ModelRegistry.SceneFor("collector") &&
-              ModelRegistry.Resolve("cultivator") == ModelRegistry.SceneFor("collector"),
-            "miner and cultivator resolve to the collector harvester GLB");
+        // a unit uses its own GLB once Drive has one, else its stand-in
+        static bool OwnOr(string id, string standIn) =>
+            ModelRegistry.Resolve(id) == (ModelRegistry.SceneFor(id) ?? ModelRegistry.SceneFor(standIn));
+        Check(OwnOr("miner", "collector") && OwnOr("cultivator", "collector"),
+            "miner and cultivator resolve to their own GLB or the collector harvester");
 
         // Regression: naval siege-barge resolves to gunboat (not lancer-mbt); lancer infantry
         // resolves to rifleman (not lancer-mbt); engineer/sapper/weaver resolve cleanly;
@@ -359,12 +361,10 @@ public partial class RenderSelfTest : Node3D
             "siege-barge resolves to gunboat, not lancer-mbt");
         Check(ModelRegistry.Resolve("lancer-mbt") == lancerTankScene,
             "lancer-mbt resolves to lancer-mbt");
-        Check(ModelRegistry.Resolve("lancer") == riflemanScene,
-            "coalition lancer infantry resolves to rifleman, not tank");
-        Check(ModelRegistry.Resolve("engineer") == ModelRegistry.SceneFor("engineer") &&
-              ModelRegistry.Resolve("sapper") == ModelRegistry.SceneFor("conscript") &&
-              ModelRegistry.Resolve("weaver") == ModelRegistry.SceneFor("adept"),
-            "engineer/sapper/weaver resolve to faction engineer/infantry GLBs");
+        Check(OwnOr("lancer", "rifleman") && ModelRegistry.Resolve("lancer") != lancerTankScene,
+            "coalition lancer infantry resolves to its own GLB or rifleman, not tank");
+        Check(OwnOr("engineer", "rifleman") && OwnOr("sapper", "conscript") && OwnOr("weaver", "adept"),
+            "engineer/sapper/weaver resolve to their own or faction engineer/infantry GLBs");
         foreach (var bid in new[] { "coalition-shipyard", "hegemony-shipyard", "hegemony-helipad", "hegemony-siege-cannon" })
         {
             var bScene = ModelRegistry.ResolveBuilding(bid);
@@ -386,7 +386,7 @@ public partial class RenderSelfTest : Node3D
             new UnitProfile(0, Fix64.FromInt(150), Fix64.FromInt(6), Fix64.Zero, Fix64.Zero, 0,
                 ArmorClass.Light, Domain: MoveDomain.Land, TypeId: "ifv"));
         Check(UnitRenderer.SceneForUnit(navalUnit) != riflemanScene, "naval ship never falls back to rifleman");
-        Check(UnitRenderer.SceneForUnit(subUnit) == null, "submarine resolves to batched hull proxy, not rifleman");
+        Check(UnitRenderer.SceneForUnit(subUnit) == ModelRegistry.SceneFor("silent"), "submarine resolves to its own GLB or the hull proxy, not rifleman");
         Check(UnitRenderer.SceneForUnit(hoverUnit) != riflemanScene, "hovercraft never falls back to rifleman");
         Check(UnitRenderer.SceneForUnit(lightVehicle) != riflemanScene, "light vehicle never falls back to rifleman");
 

@@ -66,12 +66,19 @@ public partial class Main : Node3D
     private double _warmup;
     private readonly List<double> _frameMs = new();
     private string _scenarioId = "";
+    private bool _lineup;
 
     public override void _Ready()
     {
+        LoadModelPack();
+        var userArgs = OS.GetCmdlineUserArgs().ToList();
+        var lineupAt = userArgs.IndexOf("--lineup");
+        _lineup = lineupAt >= 0;
+
         // --- sim: boot from a scenario through the canonical wiring ---
         var scenarioId = OS.GetEnvironment("RTS_SCENARIO");
         var loaded = ScenarioLoader.Load(string.IsNullOrEmpty(scenarioId) ? null : scenarioId);
+        if (_lineup) loaded = ModelLineup.Build(loaded.RepoRoot, userArgs.ElementAtOrDefault(lineupAt + 1) ?? "");
         _scenarioId = loaded.Id;
         var match = MatchWorld.FromScenario(loaded.Scenario, loaded.RepoRoot);
         _sim = match.World;
@@ -110,6 +117,8 @@ public partial class Main : Node3D
             SelectedIds = () => _selection.Selected,
             MapCells = new Vector2I(_map.Width, _map.Height),
             Events = () => _sim.Events,
+            Lineup = _lineup,
+            FootprintOf = id => match.BuildingsCatalog.Get(id) is { } b ? new Vector2I(b.FootprintW, b.FootprintH) : Vector2I.One,
             TargetPos = id =>
             {
                 var t = _units.Find(new EntityId(id));
@@ -189,6 +198,7 @@ public partial class Main : Node3D
         hud.Bind(_bridge.Model);
 
         AddEnvironment();
+        if (_lineup) StartLineup(hudLayer);
 
         GD.Print($"sim ready: {loaded.Id} ({_map.Width}x{_map.Height}), {_units.Units.Count} units, {_econ.Veins.Count} veins, {_bridges.Bridges.Count} bridges");
 
@@ -297,6 +307,40 @@ public partial class Main : Node3D
         GetTree().Quit();
     }
 
+    /// <summary>Models are not in git or in the exported game (docs/asset-storage.md). A `models.pck`
+    /// beside the game, or named by RTS_MODELS, adds res://assets/ at start-up.</summary>
+    private static void LoadModelPack()
+    {
+        var path = OS.GetEnvironment("RTS_MODELS");
+        if (string.IsNullOrEmpty(path)) path = OS.GetExecutablePath().GetBaseDir().PathJoin("models.pck");
+        if (!FileAccess.FileExists(path)) return;
+        GD.Print(ProjectSettings.LoadResourcePack(path, replaceFiles: false) ? $"models: {path}" : $"models: could not load {path}");
+    }
+
+    /// <summary>`--lineup [side]`: every unit and building side by side, named, with fog and HUD off.</summary>
+    private void StartLineup(CanvasLayer hudLayer)
+    {
+        hudLayer.Visible = false;
+        _renderer.Fog.FogEnabled = false;
+        _renderer.CaptureSnapshot(_sim.Tick);
+        foreach (var u in _units.Units)
+        {
+            var id = u.Building?.Id ?? u.TypeId;
+            var drawn = UnitRenderer.SceneForUnit(u)?.ResourcePath.GetFile().GetBaseName();
+            AddChild(new Label3D
+            {
+                Text = drawn == id ? id : drawn == null ? $"{id}\n(no model)" : $"{id}\n(using {drawn})",
+                Modulate = drawn == id ? Colors.White : new Color(1f, 0.75f, 0.35f),
+                FontSize = 48,
+                PixelSize = 0.012f,
+                OutlineSize = 12,
+                NoDepthTest = true,
+                Billboard = BaseMaterial3D.BillboardModeEnum.Enabled,
+                Position = UnitRenderer.ToWorld(u.Position.X, u.Position.Y) + new Vector3(0, 0.3f, u.Building != null ? 3f : 2.2f),
+            });
+        }
+    }
+
     private void AddEnvironment()
     {
         var environment = new Godot.Environment
@@ -341,6 +385,7 @@ public partial class Main : Node3D
             RenderTargetUpdateMode = SubViewport.UpdateMode.Always,
         };
         _shotViewport = shotViewport;
+        GetViewport().Disable3D = true; // only the shot camera needs drawing
         AddChild(_shotViewport);
         _shotCamera = new Camera3D { Fov = 45.0f, Near = 0.05f, Far = 300.0f };
         _shotViewport.AddChild(_shotCamera);
@@ -350,26 +395,55 @@ public partial class Main : Node3D
 
     private void AimShotCamera(Vector3 target, float distance)
     {
-        var pitch = Mathf.DegToRad(52.0f);
+        var pitch = Mathf.DegToRad(_lineup ? 38.0f : 52.0f);
         var offset = new Vector3(0, Mathf.Sin(pitch), Mathf.Cos(pitch)) * distance;
         _shotCamera!.GlobalPosition = target + offset;
         _shotCamera.LookAt(target, Vector3.Up);
     }
 
+    /// <summary>`--lineup --shots`: walk the rows, one picture per stretch of models.
+    /// With RTS_SHOTS_CLOSE set, one picture per unit or building instead.</summary>
+    private IEnumerable<(string Name, Vector3 Target, float Distance)> LineupStops()
+    {
+        if (OS.GetEnvironment("RTS_SHOTS_CLOSE").Length > 0)
+        {
+            foreach (var u in _units.Units)
+                yield return (u.Building?.Id ?? u.TypeId, UnitRenderer.ToWorld(u.Position.X, u.Position.Y) + Vector3.Up,
+                    u.Armor is ArmorClass.Infantry ? 6f : u.Armor is ArmorClass.HeavyNaval ? 26f : u.Armor is ArmorClass.Air or ArmorClass.LightNaval ? 14f : 10f);
+            yield break;
+        }
+        foreach (var row in _units.Units.GroupBy(u => u.Position.Y.ToDouble()).OrderBy(g => g.Key))
+        {
+            var big = row.Any(u => u.Armor is ArmorClass.Air or ArmorClass.HeavyNaval or ArmorClass.LightNaval);
+            var span = big ? 60.0 : 36.0;
+            foreach (var stretch in row.GroupBy(u => (int)(u.Position.X.ToDouble() / span)))
+            {
+                var ids = stretch.OrderBy(u => u.Position.X.ToDouble()).ToList();
+                var x = (float)((ids[0].Position.X.ToDouble() + ids[^1].Position.X.ToDouble()) / 2);
+                yield return ($"{ids[0].Faction}_{ids[0].Building?.Id ?? ids[0].TypeId}", new Vector3(x, 0, (float)row.Key), big ? 62f : 33f);
+            }
+        }
+    }
+
+    private Queue<(string Name, Vector3 Target, float Distance)>? _stops;
+
     private void ShotStep()
     {
         _shotFrame++;
-        // grab last frame's rendered image before it changes
-        if (_pendingGrab != null)
+        if (_lineup)
         {
-            var dir = OS.GetEnvironment("RTS_SHOTS_DIR");
-            if (string.IsNullOrEmpty(dir)) dir = "/tmp/rts-shots";
-            DirAccess.MakeDirRecursiveAbsolute(dir);
-            var path = dir + $"/{_pendingGrab}.png";
-            var err = _shotViewport!.GetTexture().GetImage().SavePng(path);
-            GD.Print($"SHOT_SAVED {_pendingGrab} tick={_sim.Tick} {path} err={err}");
-            _pendingGrab = null;
+            // RTS_SHOTS_ONLY: comma-separated picture names, for a quick look at a few rows
+            var only = OS.GetEnvironment("RTS_SHOTS_ONLY").Split(',', System.StringSplitOptions.RemoveEmptyEntries);
+            _stops ??= new(LineupStops().Where(s => only.Length == 0 || only.Contains(s.Name)));
+            if (_shotFrame % 4 == 0) SavePendingShot();
+            if (_shotFrame % 4 != 1) return;
+            if (_stops.Count == 0) { GetTree().Quit(); return; }
+            var stop = _stops.Dequeue();
+            AimShotCamera(stop.Target, stop.Distance);
+            _pendingGrab = stop.Name;
+            return;
         }
+        SavePendingShot(); // last frame's rendered image, before it changes
         var first = ShotList[0];
         if (_shotFrame == 1) AimShotCamera(first.Target, first.Distance);
         foreach (var (tick, name, target, distance) in ShotList)
@@ -382,6 +456,18 @@ public partial class Main : Node3D
         }
         if (_aimedTicks.Count >= ShotList.Length && _pendingGrab == null)
             GetTree().Quit();
+    }
+
+    private void SavePendingShot()
+    {
+        if (_pendingGrab == null) return;
+        var dir = OS.GetEnvironment("RTS_SHOTS_DIR");
+        if (string.IsNullOrEmpty(dir)) dir = "/tmp/rts-shots";
+        DirAccess.MakeDirRecursiveAbsolute(dir);
+        var path = dir + $"/{_pendingGrab}.png";
+        var err = _shotViewport!.GetTexture().GetImage().SavePng(path);
+        GD.Print($"SHOT_SAVED {_pendingGrab} tick={_sim.Tick} {path} err={err}");
+        _pendingGrab = null;
     }
 
     /// <summary>Headless self-check (godot --path game --headless -- --smoke): loads the scenario
@@ -415,6 +501,7 @@ public partial class Main : Node3D
         var snapSw = new Stopwatch();
         const double step = 1.0 / SimWorld.TicksPerSecond;
         _accumulator += delta;
+        if (_lineup) _accumulator = 0; // a display stand: the sim never steps, so nothing fights
         while (_accumulator >= step)
         {
             stepSw.Start();

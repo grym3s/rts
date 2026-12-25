@@ -50,6 +50,11 @@ public partial class UnitRenderer : Node3D
     public int LocalFaction = 0;
     /// <summary>Map size in cells; sizes the fog grid and overlay.</summary>
     public Vector2I MapCells = new(48, 32);
+    /// <summary>Footprint in cells of a building id, for sizing its model. Null = 1x1.</summary>
+    public Func<string, Vector2I>? FootprintOf;
+    /// <summary>`--lineup`: draw everything (no fog, no model limit), label each model and play its
+    /// clips in turn.</summary>
+    public bool Lineup;
 
     private const int AnimatedPoolCap = 48;
     private const float AirAltitude = 2.2f;
@@ -328,7 +333,7 @@ public partial class UnitRenderer : Node3D
         foreach (var id in _views.Keys)
         {
             var unit = Units.Find(new EntityId(id));
-            if (unit == null || !_fog.IsUnitVisible(unit, _tick)) _scratchIds.Add(id);
+            if (unit == null || !IsShown(unit)) _scratchIds.Add(id);
         }
         foreach (var id in _scratchIds) RemoveView(id);
 
@@ -338,7 +343,7 @@ public partial class UnitRenderer : Node3D
         {
             var id = unit.Id.Value;
             if (!current.TryGetValue(id, out var position)) continue;
-            if (!_fog.IsUnitVisible(unit, _tick)) continue;
+            if (!IsShown(unit)) continue;
             if (previous.TryGetValue(id, out var oldPosition))
                 position = oldPosition.Lerp(position, blend);
             _lastPos[id] = position;
@@ -348,7 +353,7 @@ public partial class UnitRenderer : Node3D
         }
         _animCandidates.Sort((a, b) => a.Dist.CompareTo(b.Dist));
         _animSet.Clear();
-        for (var i = 0; i < Math.Min(AnimatedPoolCap, _animCandidates.Count); i++)
+        for (var i = 0; i < Math.Min(Lineup ? int.MaxValue : AnimatedPoolCap, _animCandidates.Count); i++)
             _animSet.Add(_animCandidates[i].Id);
         _scratchIds.Clear();
         foreach (var viewId in _views.Keys)
@@ -364,7 +369,7 @@ public partial class UnitRenderer : Node3D
         {
             var id = unit.Id.Value;
             if (!current.TryGetValue(id, out var position)) continue;
-            if (!_fog.IsUnitVisible(unit, _tick)) continue;
+            if (!IsShown(unit)) continue;
             if (previous.TryGetValue(id, out var oldPosition))
                 position = oldPosition.Lerp(position, blend);
             var altitude = unit.Domain == MoveDomain.Air ? AirAltitude : 0f;
@@ -408,7 +413,8 @@ public partial class UnitRenderer : Node3D
                 else
                 {
                     var color = building.Wrecked ? new Color(0.4f, 0.38f, 0.36f) : RenderPalette.Faction(unit.Faction);
-                    _buildings.Add(new Transform3D(Basis.FromScale(new Vector3(size, height, size)), ground + Vector3.Up * (height / 2f)), color);
+                    var cells = FootprintOf?.Invoke(building.Id) ?? new Vector2I((int)size, (int)size);
+                    _buildings.Add(new Transform3D(Basis.FromScale(new Vector3(cells.X * 0.92f, height, cells.Y * 0.92f)), ground + Vector3.Up * (height / 2f)), color);
                 }
                 if (building.ConstructionRemaining > 0)
                     _footprints.Add(new Transform3D(Basis.FromScale(new Vector3(size + 0.6f, 1f, size + 0.6f)), ground + Vector3.Up * 0.03f),
@@ -464,6 +470,8 @@ public partial class UnitRenderer : Node3D
         RenderProbe.Ema(ref RenderProbe.RendererMs, probe.Elapsed.TotalMilliseconds);
         RenderProbe.Ema(ref RenderProbe.FxMs, fxSw.Elapsed.TotalMilliseconds);
     }
+
+    private bool IsShown(Unit unit) => Lineup || _fog.IsUnitVisible(unit, _tick);
 
     /// <summary>The GLB for a unit: buildings resolve through building-only fallbacks;
     /// mobile units resolve through ModelRegistry, then armor/domain archetypes without ever
@@ -579,10 +587,13 @@ public partial class UnitRenderer : Node3D
         AddChild(root);
         var factionColor = RenderPalette.Faction(unit.Faction);
         Node3D model;
+        Node3D? parts = null; // where Turret / Barrel / Rotor are looked for: inside the asset, not its wrapper
         if (SceneForUnit(unit) is { } scene && scene.Instantiate<Node3D>() is { } instanced)
         {
-            model = instanced;
-            ModelRegistry.ApplyFactionTint(model, factionColor);
+            ModelRegistry.ApplyFactionTint(instanced, factionColor);
+            parts = instanced;
+            model = ModelSizing.Fit(instanced, scene, unit,
+                unit.Building is { } b && FootprintOf != null ? FootprintOf(b.Id) : Vector2I.One);
         }
         else
         {
@@ -594,9 +605,10 @@ public partial class UnitRenderer : Node3D
             };
         }
         root.AddChild(model);
-        var turret = ModelRegistry.FindPart(model, "Turret");
-        var barrel = ModelRegistry.FindPart(model, "Barrel");
-        var rotor = ModelRegistry.FindPart(model, "Rotor");
+        parts ??= model;
+        var turret = ModelRegistry.FindPart(parts, "Turret");
+        var barrel = ModelRegistry.FindPart(parts, "Barrel");
+        var rotor = ModelRegistry.FindPart(parts, "Rotor");
         var animator = FindAnimationPlayer(model);
         ConfigureClipLoopModes(animator);
 
@@ -668,6 +680,14 @@ public partial class UnitRenderer : Node3D
     private void UpdateAnimation(AnimationPlayer? animator, Unit unit, bool moving)
     {
         if (animator == null) return;
+        if (Lineup)
+        {
+            var clips = animator.GetAnimationList();
+            if (clips.Length == 0) return;
+            var clip = clips[(int)(_time / 4f) % clips.Length];
+            if (animator.CurrentAnimation != clip) animator.Play(clip);
+            return;
+        }
         // Read the shot cue captured this tick; the cooldown edge is already consumed in IngestDiffs.
         var fired = _shotCued.Contains(unit.Id.Value) && HasClip(animator, "fire");
 
