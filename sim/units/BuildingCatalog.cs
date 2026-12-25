@@ -29,9 +29,9 @@ public sealed class BuildingCatalog
     /// (canon gives no sizes): big production/economy 3x3, support 2x2, defences 1x1.</summary>
     public static (int W, int H) DefaultFootprint(string category) => category switch
     {
-        "construction-yard" or "production" or "economy" or "naval" or "air" or "superweapon" => (3, 3),
-        "power" or "tech" or "logistics" or "offshore" => (2, 2),
-        _ => (1, 1), // defense and anything new
+        "construction-yard" or "production" or "economy" or "naval" or "air" or "superweapon" => (5, 5),
+        "power" or "tech" or "logistics" or "offshore" => (3, 3),
+        _ => (2, 2), // defense and anything new
     };
 
     /// <summary>Bottom-left cell of a w x h footprint placed at `at`: the footprint is centred

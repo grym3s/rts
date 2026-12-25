@@ -3,6 +3,7 @@ using Rts.Sim.Navigation;
 using Rts.Sim.Production;
 using Rts.Sim.Setup;
 using Rts.Sim.Superweapons;
+using Rts.Sim.Units;
 using Rts.Sim.World;
 
 namespace Rts.Sim.Ai;
@@ -63,6 +64,7 @@ public sealed partial class AiBrain
     public int Waves { get; private set; }
     private int _deployTries;
     private (FixVec2 Home, FixVec2 Front)? _wayOut;
+    private List<FixVec2> _gate = new();
 
     public AiBrain(int faction)
     {
@@ -377,7 +379,8 @@ public sealed partial class AiBrain
         var cx = GameMap.CellOf(centre.X);
         var cy = GameMap.CellOf(centre.Y);
         var front = WayOut(m, home);
-        var reach = m.BuildingsCatalog.Get(id).OnWater ? 9 : 5; // the shore can be a walk from the yard
+        var bp = m.BuildingsCatalog.Get(id);
+        var reach = bp.OnWater ? 18 : 13; // in steps of two cells; the shore can be a walk from the yard
         for (var r = 1; r <= reach; r++)
         {
             FixVec2? best = null;
@@ -386,8 +389,10 @@ public sealed partial class AiBrain
                 for (var dx = -r; dx <= r; dx++)
                 {
                     if (Math.Max(Math.Abs(dx), Math.Abs(dy)) != r) continue;
-                    var (x, y) = (cx + dx * 4, cy + dy * 4);
-                    if (!m.Map.InBounds(x, y)) continue;
+                    var (x, y) = (cx + dx * 2, cy + dy * 2);
+                    var (ox, oy) = BuildingCatalog.FootprintOrigin(x, y, bp.FootprintW, bp.FootprintH);
+                    if (!m.Map.CanOccupy(ox, oy, bp.FootprintW, bp.FootprintH, bp.OnWater) || Crowds(m.Map, ox, oy, bp.FootprintW, bp.FootprintH)
+                        || (!bp.OnWater && BlocksGate(ox, oy, bp.FootprintW, bp.FootprintH, bp.Category == "defense"))) continue;
                     var at = GameMap.CellCenter(x, y);
                     var d = (at - front).LengthSquared;
                     if (best != null && (forward ? d >= bestD : d <= bestD)) continue;
@@ -397,6 +402,15 @@ public sealed partial class AiBrain
             if (best != null) return best;
         }
         return null;
+    }
+
+    /// <summary>Another building touches this footprint: the lane between them would be closed.</summary>
+    private static bool Crowds(GameMap map, int ox, int oy, int w, int h)
+    {
+        for (var y = oy - 1; y <= oy + h; y++)
+            for (var x = ox - 1; x <= ox + w; x++)
+                if (map.StructureAt(x, y) >= 0) return true;
+        return false;
     }
 
     private Unit? Threat(MatchWorld m, List<Unit> mine)
@@ -450,23 +464,41 @@ public sealed partial class AiBrain
 
     /// <summary>Where the road from the map centre comes into the base at `home`: the front, which can
     /// be well off the straight line to the centre when cliffs ring the base. No road: the centre.</summary>
-    public static FixVec2 FindWayOut(MatchWorld m, FixVec2 home)
+    public static FixVec2 FindWayOut(MatchWorld m, FixVec2 home) =>
+        Road(m, home) is { Count: > WayOutSteps } road ? road[^WayOutSteps] : Centre(m);
+
+    private static List<FixVec2>? Road(MatchWorld m, FixVec2 home)
     {
         var centre = Centre(m);
         var from = (GameMap.CellOf(centre.X), GameMap.CellOf(centre.Y));
         var to = (GameMap.CellOf(home.X), GameMap.CellOf(home.Y));
         if (!m.Map.IsWalkable(from.Item1, from.Item2, MoveDomain.Land)) from = Pathfinding.NearestOpenCell(m.Map, from, to, MoveDomain.Land);
-        var road = Pathfinding.FindPath(m.Map, from, to);
-        return road is { Count: > WayOutSteps } ? road[^WayOutSteps] : centre;
+        return Pathfinding.FindPath(m.Map, from, to);
     }
 
-    /// <summary>FindWayOut, kept until the base moves (it is a search over the whole map).</summary>
+    /// <summary>FindWayOut, kept until the base moves (it is a search over the whole map), with the
+    /// stretch of road through the gap that must stay open.</summary>
     private FixVec2 WayOut(MatchWorld m, FixVec2 home)
     {
         if (_wayOut is { } known && known.Home == home) return known.Front;
         var front = FindWayOut(m, home);
         _wayOut = (home, front);
+        _gate = Road(m, home) is { Count: > WayOutSteps } road
+            ? road.GetRange(Math.Max(0, road.Count - WayOutSteps - 12), Math.Min(20, road.Count - 8)) : new List<FixVec2>();
         return front;
+    }
+
+    /// <summary>The road out, from inside the base to past the gap in the cliffs: armies and harvesters all
+    /// use it, so nothing is built on it. Defenses may stand closer than the rest.</summary>
+    private bool BlocksGate(int ox, int oy, int w, int h, bool defense)
+    {
+        var clear = defense ? 1 : 3; // free cells between the road and the building
+        foreach (var p in _gate)
+        {
+            var (x, y) = (GameMap.CellOf(p.X), GameMap.CellOf(p.Y));
+            if (x >= ox - clear && x < ox + w + clear && y >= oy - clear && y < oy + h + clear) return true;
+        }
+        return false;
     }
 
     private static FixVec2 Centre(MatchWorld m) => new(Fix64.FromInt(m.Map.Width / 2), Fix64.FromInt(m.Map.Height / 2));

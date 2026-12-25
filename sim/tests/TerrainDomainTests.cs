@@ -221,14 +221,14 @@ public class TerrainDomainTests
         var econ = new EconomyStore();
         w.Systems.Add((sw, due) => ProductionSystem.Step(BuildingsCat, UnitsCat, units, m, sw.Ids, due,
             (f, a) => econ.TrySpend(f, a), (f, a) => { econ.Deposit(f, a); return true; }, null, sw.Tick));
-        w.Step(new Command[] { new PlaceBuildingCommand(w.Tick, 0, "coalition-construction-yard", GameMap.CellCenter(11, 10)) });
-        PlaceVerdictOf("coalition-shipyard", 16, 10, out var ok);
+        w.Step(new Command[] { new PlaceBuildingCommand(w.Tick, 0, "coalition-construction-yard", GameMap.CellCenter(10, 10)) });
+        PlaceVerdictOf("coalition-shipyard", 17, 10, out var ok);
         Assert.Equal(ProductionSystem.PlaceVerdict.Ok, ok);
         PlaceVerdictOf("coalition-shipyard", 8, 10, out var onLand);
         Assert.Equal(ProductionSystem.PlaceVerdict.Water, onLand);
-        PlaceVerdictOf("coalition-shipyard", 14, 10, out var straddle);   // footprint 13..15: half on land
+        PlaceVerdictOf("coalition-shipyard", 14, 10, out var straddle);   // footprint 12..16: part on land
         Assert.Equal(ProductionSystem.PlaceVerdict.Water, straddle);
-        PlaceVerdictOf("coalition-shipyard", 19, 10, out var offshore);   // 18..20: no land beside it
+        PlaceVerdictOf("coalition-shipyard", 20, 10, out var offshore);   // 18..22: no land beside it
         Assert.Equal(ProductionSystem.PlaceVerdict.Shore, offshore);
         PlaceVerdictOf("coalition-reactor", 16, 4, out var reactorAtSea);
         Assert.Equal(ProductionSystem.PlaceVerdict.Blocked, reactorAtSea);

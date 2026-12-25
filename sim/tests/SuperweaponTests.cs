@@ -52,11 +52,11 @@ public class SuperweaponTests
     {
         // the player's path: a place order at a base with the whole prereq chain, not a spawned building
         var a = new Arena();
-        foreach (var (id, x, y) in new[] { ("ascendant-construction-yard", 10, 10), ("ascendant-forge", 16, 10), ("ascendant-nexus", 22, 10),
-            ("ascendant-ascendancy", 16, 4), ("ascendant-conduit", 7, 16), ("ascendant-conduit", 10, 16), ("ascendant-conduit", 13, 16) })
+        foreach (var (id, x, y) in new[] { ("ascendant-construction-yard", 10, 10), ("ascendant-forge", 17, 10), ("ascendant-nexus", 23, 10),
+            ("ascendant-ascendancy", 17, 4), ("ascendant-conduit", 4, 16), ("ascendant-conduit", 8, 16), ("ascendant-conduit", 12, 16) })
             a.Building(id, 2, x, y);
         a.M.Econ.Deposit(2, 10_000);
-        a.Step(new Rts.Sim.Core.PlaceBuildingCommand(a.W.Tick, 2, "ascendant-rift", new FixVec2(Fix64.FromInt(16), Fix64.FromInt(16))));
+        a.Step(new Rts.Sim.Core.PlaceBuildingCommand(a.W.Tick, 2, "ascendant-rift", new FixVec2(Fix64.FromInt(17), Fix64.FromInt(17))));
         var rift = Assert.Single(a.M.Units.Units, u => u.Building?.Id == "ascendant-rift");
         Assert.True(rift.Building!.ConstructionRemaining > 0);
         a.Step(Fire(a, rift, 30.5, 30.5));

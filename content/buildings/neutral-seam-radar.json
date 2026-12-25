@@ -11,8 +11,8 @@
   "buildTimeSeconds": 0,
   "power": 0,
   "footprint": [
-    2,
-    2
+    3,
+    3
   ],
   "produces": [
     "radar"

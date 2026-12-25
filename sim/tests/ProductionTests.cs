@@ -63,7 +63,7 @@ public class ProductionTests
 
     private Rts.Sim.World.Unit BarracksUp(W x)
     {
-        x.Step(new[] { new PlaceBuildingCommand(x.Sim.Tick, 0, "coalition-barracks", At(8, 5)) });
+        x.Step(new[] { new PlaceBuildingCommand(x.Sim.Tick, 0, "coalition-barracks", At(9, 5)) });
         for (var i = 0; i < 400; i++) x.Step(); // 20s construction done
         return x.Units.Units.Single(u => u.Building?.Id == "coalition-barracks");
     }
@@ -72,7 +72,7 @@ public class ProductionTests
     public void PlaceRejectsMissingPrereqAndSpendsNothing()
     {
         var x = World();
-        x.Step(new[] { new PlaceBuildingCommand(x.Sim.Tick, 0, "coalition-barracks", At(8, 8)) });
+        x.Step(new[] { new PlaceBuildingCommand(x.Sim.Tick, 0, "coalition-barracks", At(9, 9)) });
         Assert.Equal(EconomyStore.StartingCredits, x.Econ.Credits(0));
         Assert.DoesNotContain(x.Units.Units, u => u.Building != null);
     }

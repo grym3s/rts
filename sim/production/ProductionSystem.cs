@@ -214,7 +214,13 @@ public static class ProductionSystem
                 ArmorClass.Structure, g?.DamageType ?? DamageType.SmallArms,
                 Targets: g?.Targets ?? Rts.Sim.World.TargetMask.All, TypeId: bp.Id, MarkRadius: bp.MarkRadius, MarksOnHit: g?.MarksOnHit ?? false,
                 Ability: bp.Ability));
-        b.Building = new BuildingState { Id = bp.Id, ConstructionRemaining = bp.BuildTicks, Restorable = bp.Restorable };
+        b.Building = new BuildingState
+        {
+            Id = bp.Id,
+            ConstructionRemaining = bp.BuildTicks,
+            Restorable = bp.Restorable,
+            Extent = Fix64.Ratio(Math.Max(bp.FootprintW, bp.FootprintH) - 1, 2)
+        };
         map.OccupyStructure(b.Id.Value, ox, oy, bp.FootprintW, bp.FootprintH);
         return b;
     }
@@ -285,11 +291,10 @@ public static class ProductionSystem
             u.Hp = Fix64.Zero;
             if (u.Detonates)
             {
-                var r2 = Rts.Sim.Combat.OwnedVerbs.SapperRadius * Rts.Sim.Combat.OwnedVerbs.SapperRadius;
                 foreach (var e in units.Units)
                 {
                     if (e.Faction == u.Faction || e.Faction == Rts.Sim.World.Factions.Neutral || e.Hp.Raw <= 0
-                        || (e.Position - u.Position).LengthSquared > r2) continue;
+                        || (e.Position - u.Position).Length > Rts.Sim.Combat.OwnedVerbs.SapperRadius + (e.Building?.Extent ?? Fix64.Zero)) continue;
                     var dmg = Rts.Sim.Combat.OwnedVerbs.SapperDamage * Rts.Sim.Combat.DamageMatrix.Get(DamageType.Explosive, e.Armor);
                     if (dmg.Raw < Fix64.OneRaw) dmg = Fix64.One;
                     e.Hp -= dmg;

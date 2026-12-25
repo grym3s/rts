@@ -87,9 +87,9 @@ public class DeployTests
         Assert.Null(x.Units.Find(mcv.Id));
         var yard = Assert.Single(x.Units.Units);
         Assert.Equal("coalition-construction-yard", yard.Building!.Id);
-        Assert.Equal(Mid(10, 10), yard.Position); // 3x3 centred on the MCV's cell
+        Assert.Equal(Mid(10, 10), yard.Position); // 5x5 centred on the MCV's cell
         Assert.True(x.Map.TryGetFootprint(yard.Id.Value, out var r));
-        Assert.Equal((9, 9, 3, 3), r);
+        Assert.Equal((8, 8, 5, 5), r);
         Assert.Equal(credits, x.Econ.Credits(0));
         Assert.InRange(yard.Building.ConstructionRemaining, 1, BuildingsCat.Get("coalition-construction-yard").BuildTicks);
         Assert.DoesNotContain(x.Sim.Events, e => e.Kind == SimEventKind.Death);
@@ -138,7 +138,7 @@ public class DeployTests
         x.Step(new DeployCommand(x.Sim.Tick, 0, mcv.Id));
         var yard = Assert.Single(x.Units.Units);
         Assert.True(x.Map.TryGetFootprint(yard.Id.Value, out var r));
-        Assert.InRange(cellX - r.X, 0, 2);
+        Assert.InRange(cellX - r.X, 0, 4);
         for (var i = 0; i < 10; i++) x.Step();
         Assert.Single(x.Units.Units);
     }
@@ -148,21 +148,21 @@ public class DeployTests
     {
         var x = World();
         var mcv = Mcv(x, "mobile-command", 10, 10);
-        x.Step(new DeployCommand(x.Sim.Tick, 0, mcv.Id)); // yard cells 9..11
+        x.Step(new DeployCommand(x.Sim.Tick, 0, mcv.Id)); // yard cells 8..12
         for (var i = 0; i < 220; i++) x.Step();
         var credits = x.Econ.Credits(0);
 
-        // reactor 2x2 at (25,10) -> origin (24,9): 13 columns from column 11: refused
-        x.Step(new PlaceBuildingCommand(x.Sim.Tick, 0, "coalition-reactor", At(25, 10)));
+        // reactor 3x3 at (26,10) -> origin (25,9): 13 columns from column 12: refused
+        x.Step(new PlaceBuildingCommand(x.Sim.Tick, 0, "coalition-reactor", At(26, 10)));
         Assert.Single(x.Units.Units);
         Assert.Equal(credits, x.Econ.Credits(0));
 
-        // origin (23,9): 12 columns: allowed
-        x.Step(new PlaceBuildingCommand(x.Sim.Tick, 0, "coalition-reactor", At(24, 10)));
+        // origin (24,9): 12 columns: allowed
+        x.Step(new PlaceBuildingCommand(x.Sim.Tick, 0, "coalition-reactor", At(25, 10)));
         Assert.Equal(2, x.Units.Units.Count);
 
-        // a building extends the radius: (37,10) -> origin (36,9), 12 from the reactor's column 24
-        x.Step(new PlaceBuildingCommand(x.Sim.Tick, 0, "coalition-reactor", At(37, 10)));
+        // a building extends the radius: (26,24) -> origin (25,23), 13 columns from the yard but 12 rows from the reactor's row 11
+        x.Step(new PlaceBuildingCommand(x.Sim.Tick, 0, "coalition-reactor", At(26, 24)));
         Assert.Equal(3, x.Units.Units.Count);
     }
 
@@ -226,19 +226,19 @@ public class DeployTests
 
         var x = World();
         var mcv = Mcv(x, "mobile-command", 5, 10);
-        x.Step(new DeployCommand(x.Sim.Tick, 0, mcv.Id)); // yard cells 4..6
+        x.Step(new DeployCommand(x.Sim.Tick, 0, mcv.Id)); // yard cells 3..7
         for (var i = 0; i < 220; i++) x.Step();
-        x.Step(new PlaceBuildingCommand(x.Sim.Tick, 0, "coalition-barracks", At(5, 13))); // the turret's prereq, columns 4..5
+        x.Step(new PlaceBuildingCommand(x.Sim.Tick, 0, "coalition-barracks", At(5, 14))); // the turret's prereq, columns 4..6
         for (var i = 0; i < 420; i++) x.Step();
         Assert.Equal(2, x.Units.Units.Count);
-        // origin column 24 is 18 past the yard's column 6: a reactor is refused, a guard turret is not
-        x.Step(new PlaceBuildingCommand(x.Sim.Tick, 0, "coalition-reactor", At(25, 10)));
+        // origin column 25 is 18 past the yard's column 7: a reactor is refused, a guard turret is not
+        x.Step(new PlaceBuildingCommand(x.Sim.Tick, 0, "coalition-reactor", At(26, 10)));
         Assert.Equal(2, x.Units.Units.Count);
-        x.Step(new PlaceBuildingCommand(x.Sim.Tick, 0, "coalition-guard-turret", At(24, 10))); // 1x1: origin is the cell
+        x.Step(new PlaceBuildingCommand(x.Sim.Tick, 0, "coalition-guard-turret", At(26, 10))); // 2x2: origin is one before the cell
         Assert.Equal(3, x.Units.Units.Count);
-        // and no further than 18: row 33 is 20 below the barracks (rows 12..13)
+        // and no further than 18: row 34 is 19 below the barracks (rows 13..15)
         Assert.Equal(ProductionSystem.PlaceVerdict.Radius,
-            ProductionSystem.CheckPlace(BuildingsCat, x.Units, x.Map, 0, "coalition-guard-turret", At(5, 33), x.Econ.Credits(0)).Verdict);
+            ProductionSystem.CheckPlace(BuildingsCat, x.Units, x.Map, 0, "coalition-guard-turret", At(5, 35), x.Econ.Credits(0)).Verdict);
     }
 
     [Fact]

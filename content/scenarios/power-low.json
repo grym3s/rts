@@ -27,7 +27,7 @@
       "building": "coalition-refinery",
       "at": [
         5,
-        9
+        10
       ]
     },
     {
@@ -36,7 +36,7 @@
       "type": "place",
       "building": "coalition-barracks",
       "at": [
-        8,
+        9,
         5
       ]
     },

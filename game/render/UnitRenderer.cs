@@ -386,7 +386,8 @@ public partial class UnitRenderer : Node3D
 
             if (unit.Building is { } building)
             {
-                var size = Mathf.Max(1f, (float)unit.Radius.ToDouble() * 2f);
+                var cells = FootprintOf?.Invoke(building.Id) ?? Vector2I.One;
+                const float size = 2.4f; // a box stand-in is about two cells high whatever its footprint
                 if (!_buildTotal.TryGetValue(id, out var total) || building.ConstructionRemaining > total)
                     _buildTotal[id] = Math.Max(1, building.ConstructionRemaining);
                 total = _buildTotal[id];
@@ -413,12 +414,10 @@ public partial class UnitRenderer : Node3D
                 else
                 {
                     var color = building.Wrecked ? new Color(0.4f, 0.38f, 0.36f) : RenderPalette.Faction(unit.Faction);
-                    var cells = FootprintOf?.Invoke(building.Id) ?? new Vector2I((int)size, (int)size);
-                    const float over = ModelSizing.BuildingOverhang; // a plain cube at tower scale looks bigger than any tower
-                    _buildings.Add(new Transform3D(Basis.FromScale(new Vector3(cells.X * 0.92f, height, cells.Y * 0.92f) * over), ground + Vector3.Up * (height * over / 2f)), color);
+                    _buildings.Add(new Transform3D(Basis.FromScale(new Vector3(cells.X * 0.92f, height, cells.Y * 0.92f)), ground + Vector3.Up * (height / 2f)), color);
                 }
                 if (building.ConstructionRemaining > 0)
-                    _footprints.Add(new Transform3D(Basis.FromScale(new Vector3(size * ModelSizing.BuildingOverhang + 0.6f, 1f, size * ModelSizing.BuildingOverhang + 0.6f)), ground + Vector3.Up * 0.03f),
+                    _footprints.Add(new Transform3D(Basis.FromScale(new Vector3(cells.X + 0.6f, 1f, cells.Y + 0.6f)), ground + Vector3.Up * 0.03f),
                         RenderPalette.PhaseRing with { A = 0.5f });
             }
             else if (_animSet.Contains(id))
@@ -442,7 +441,7 @@ public partial class UnitRenderer : Node3D
                 _rings.Add(new Transform3D(Basis.Identity, ground + Vector3.Up * 0.035f), RenderPalette.Selection(unit.Faction));
             if (damaged || isSelected)
             {
-                var barPos = ground + Vector3.Up * (altitude + ModelSizing.BarHeight(unit));
+                var barPos = ground + Vector3.Up * (altitude + ModelSizing.BarHeight(unit, unit.Building is { } bar && FootprintOf != null ? FootprintOf(bar.Id) : Vector2I.One));
                 _hpBack.Add(new Transform3D(Basis.Identity, barPos), new Color(0.08f, 0.07f, 0.06f, 0.85f));
                 _hpFill.Add(new Transform3D(Basis.FromScale(new Vector3(fraction, 1f, 1f)), barPos + new Vector3(-0.35f * (1f - fraction), 0, 0)),
                     RenderPalette.Health(fraction));

@@ -5,7 +5,7 @@
   "description": "Trains infantry",
   "faction": "coalition",
   "category": "production",
-  "footprint": [2, 2],
+  "footprint": [3, 3],
   "tier": 1,
   "prereq": "coalition-construction-yard",
   "cost": 400,

@@ -55,7 +55,7 @@ public static class CombatSystem
 
             var dist = (target.Position - u.Position).Length;
             if (dist < u.Ability.MinRange) { u.TargetId = EntityId.None; continue; } // under its guns: look again next tick
-            var fireRange = u.Range + u.Radius + target.Radius;
+            var fireRange = u.Range + u.Radius + target.HitRadius;
             if (dist <= fireRange)
             {
                 // T29 Phase: a phased unit can't fire, and nothing can hit a phased target (the
@@ -118,7 +118,7 @@ public static class CombatSystem
         if (units.Find(u.Inside) is not { Ability.Garrison: true } h || h.Hp.Raw <= 0 || h.IsSabotaged(tick)) { u.TargetId = EntityId.None; return; }
         var reach = u.Range + GarrisonRangeBonus + Fix64.One;
         bool Ok(Unit? e) => e is { Hp.Raw: > 0 } && e.Faction != u.Faction && e.Faction != Factions.Neutral && e.Inside == EntityId.None
-            && CanHit(u, e) && !e.IsPhased(tick) && Support.CanSee(u.Faction, e, tick) && (e.Position - h.Position).Length <= reach + e.Radius;
+            && CanHit(u, e) && !e.IsPhased(tick) && Support.CanSee(u.Faction, e, tick) && (e.Position - h.Position).Length <= reach + e.HitRadius;
         var t = u.TargetId != EntityId.None ? units.Find(u.TargetId) : null;
         if (!Ok(t))
         {
@@ -162,7 +162,7 @@ public static class CombatSystem
     }
 
     /// <summary>A shell bursts on its target: every other enemy within SplashRadius of the target's
-    /// centre (measured to the victim's edge; a building counts as one cell wider, as for
+    /// centre (measured to the victim's edge; a building to its footprint, at least one cell wider, as for
     /// superweapon strikes) takes the hit too, full damage at the centre falling evenly to half at
     /// the edge. Never the shooter's own side.</summary>
     private static void SplashHits(Unit u, Unit primary, UnitStore units, int tick, SimWorld? events)
@@ -172,7 +172,7 @@ public static class CombatSystem
         {
             if (e == primary || e.Faction == u.Faction || e.Hp.Raw <= 0 || e.Inside != EntityId.None) continue;
             if (!CanHit(u, e) || e.IsPhased(tick) || !Support.CanSee(u.Faction, e, tick)) continue;
-            var d = (e.Position - primary.Position).Length - e.Radius - (e.Building != null ? Fix64.One : Fix64.Zero);
+            var d = (e.Position - primary.Position).Length - e.Radius - (e.Building is { } eb ? Fix64.Max(Fix64.One, eb.Extent) : Fix64.Zero);
             if (d > r) continue;
             if (d.Raw < 0) d = Fix64.Zero;
             Hit(u, e, u.Damage * (Fix64.One - d / (r + r)), tick, events);

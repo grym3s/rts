@@ -26,7 +26,7 @@ at the footprint centre; a destroyed building's cells are freed at the start of 
 production step (`GameMap.ReleaseStructures`). Tests: `sim/tests/FootprintTests.cs`.
 Deploy and build radius (T32): `DeployCommand` turns a unit with `DeploysTo` (content `deploysTo`,
 the MCVs: mobile-command / foundry-crawler / seed-core) into that yard where it stands, free, the
-3x3 centred on its cell (clear but for the MCV itself; no radius); the MCV leaves the roster at
+5x5 centred on its cell (clear but for the MCV itself; no radius); the MCV leaves the roster at
 cleanup with no death event and the yard builds for its BuildTicks. `place` of anything but a
 construction yard must come within `ProductionSystem.BuildRadius` = 12 cells (6 before T39 doubled Tri-Point; naval, offshore and defense buildings reach `ForwardBuildRadius` = 18, `ReachFor(category)`) (Chebyshev, 1 =
 touching; our tuning, canon gives no number) of a footprint of the faction's own live

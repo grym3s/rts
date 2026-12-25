@@ -50,7 +50,7 @@ public static class SuperweaponSystem
         foreach (var e in units.Units)
         {
             if (e.Hp.Raw <= 0 || e.Faction == Factions.Neutral || e.Inside != EntityId.None || e.IsPhased(tick)) continue;
-            var reach = r + e.Radius + (e.Building != null ? Fix64.One : Fix64.Zero);
+            var reach = r + e.Radius + (e.Building is { } eb ? Fix64.Max(Fix64.One, eb.Extent) : Fix64.Zero);
             if ((e.Position - b.StrikeAt).LengthSquared > reach * reach) continue;
             var applied = b.Ability.StrikeDamage * DamageMatrix.Get(DamageType.Explosive, e.Armor);
             applied = Support.WithShield(applied, e);

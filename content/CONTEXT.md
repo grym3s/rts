@@ -75,7 +75,7 @@ Same identity/provisional split as units. Structures are **faction-namespaced**:
 
 Optional `deploysTo` on a unit (T32, MCVs with role `mcv`): the construction-yard building id a `deploy` turns it into. Canon prices the MCV row at the yard's 2500 (`coalition.md` etc.); its unit build time (30 s) and stats are provisional.
 
-Optional `footprint: [w, h]` (cells, provisional tuning — canon gives no sizes): when absent the sim uses a category default (`BuildingCatalog.DefaultFootprint`: 3x3 construction-yard/production/economy/naval/air/superweapon, 2x2 power/tech/logistics/offshore, 1x1 defense). Barracks and conscription hall override to 2x2.
+Optional `footprint: [w, h]` (cells, provisional tuning — canon gives no sizes): when absent the sim uses a category default (`BuildingCatalog.DefaultFootprint`: 5x5 construction-yard/production/economy/naval/air/superweapon, 3x3 power/tech/logistics/offshore, 2x2 defense). Barracks and conscription hall override to 3x3.
 
 Defense buildings carry a `weapon` block, the same shape as a unit's (`damageType`, `damage`, `range`, `cooldownTicks`, `targets`); our tuning, canon gives only the coastal batteries' ranges (42, Shore Gun 45). `verbs.marksOnHit` works on a building too (Precision Turret). Buildings without `weapon` never fire. `stats.sight` is for a gun that sees less far than it shoots (coastal batteries, 16); without it sight = range.
 

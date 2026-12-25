@@ -26,6 +26,9 @@ public sealed class BuildingState
     public bool Wrecked { get; set; }
     /// <summary>T28: a bridge hut: the BridgeStore id an engineer sent here repairs; -1 = none.</summary>
     public int BridgeId { get; init; } = -1;
+    /// <summary>How far the footprint reaches past a single cell, from its centre (5x5 = 2): weapons and
+    /// blasts measure to a building's edge with it. Set from the catalog, so it is not hashed.</summary>
+    public Fix64 Extent { get; init; }
 }
 
 /// <summary>Production state that isn't per-building: nothing today (queue lives on the

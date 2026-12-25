@@ -19,12 +19,6 @@ internal static class ModelSizing
     /// <summary>The detailed soldiers are bulkier than the slim low-poly ones (1.95 tall), so they
     /// stand a little shorter for their bodies to look the same size.</summary>
     private const float InfantryHeight = 1.8f;
-    /// <summary>Buildings are drawn larger than the cells they block, or a refinery is no bigger than
-    /// a tank. Drawing only: placement, pathing and hits still use the footprint.</summary>
-    public const float BuildingOverhang = 1.7f;
-    /// <summary>Towers stand on one cell and need more, or they are no taller than a soldier.</summary>
-    public const float DefenceOverhang = 2.4f;
-
     /// <summary>Soldier models used by units that are not infantry, or whose pose needs its own height.</summary>
     private static readonly Dictionary<string, float> Heights = new()
     {
@@ -132,9 +126,8 @@ internal static class ModelSizing
         // a stand-in takes the size of what it stands for: a building's footprint, a small aircraft
         var standIn = unit.Building is { } b ? b.Id != id : unit.Domain == MoveDomain.Air && unit.TypeId != id;
         var listed = unit.Building == null && unit.TypeId is { } type && Lengths.ContainsKey(type);
-        if (!normalised && !standIn && !listed)
+        if (!normalised && !standIn && !listed && unit.Building == null)
         {
-            if (unit.Building != null) sized.Scale = Vector3.One * BuildingOverhang;
             return holder;
         }
 
@@ -147,20 +140,17 @@ internal static class ModelSizing
         return holder;
     }
 
-    /// <summary>How much larger than its cells a building of this footprint is drawn.</summary>
-    public static float OverhangFor(Vector2I footprint) => footprint is { X: 1, Y: 1 } ? DefenceOverhang : BuildingOverhang;
-
     /// <summary>How high above the ground a unit's health bar floats, clear of its drawn model.</summary>
-    public static float BarHeight(Unit unit) => Mathf.Max(1.95f,
-        unit.Building != null ? (float)unit.Radius.ToDouble() * 2f * 0.95f * BuildingOverhang
+    public static float BarHeight(Unit unit, Vector2I footprint) => Mathf.Max(1.95f,
+        unit.Building != null ? Mathf.Max(footprint.X, footprint.Y) * 0.75f
         : unit.Domain != MoveDomain.Air && unit.TypeId is { } type && Lengths.TryGetValue(type, out var length) ? length * 0.5f : 0f);
 
     private static float ScaleFor(Unit unit, string id, Vector3 size, Vector2I footprint)
     {
         if (unit.Building != null)
         {
-            var fit = Mathf.Min(footprint.X / size.X, footprint.Y / size.Z);
-            return fit * OverhangFor(footprint);
+            // exactly the ground it blocks (a barrel or crane counts, so nothing hangs over a lane)
+            return Mathf.Min(footprint.X / size.X, footprint.Y / size.Z);
         }
         if (Heights.TryGetValue(id, out var height)) return height / size.Y;
         if (unit.Armor == ArmorClass.Infantry) return InfantryHeight / size.Y;

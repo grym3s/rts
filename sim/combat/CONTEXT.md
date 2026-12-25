@@ -61,6 +61,7 @@ faction = new owner). Neutrals (`Factions.Neutral` = -1, the oil derrick) are ne
 A destroyed restorable building (the derrick, `BuildingState.Restorable`) is not removed: at the
 start of the capture step it becomes a wreck (`Wrecked`, 1 hp, neutral, queue cleared), so it is
 untargetable and pays nobody; capturing the wreck restores it to full hp for the engineer's side.
+Weapons, blasts and superweapons reach a building at its footprint's edge, not its centre (`Unit.HitRadius`, `BuildingState.Extent`).
 Weaver and Fixer (`RepairsStructures`): a `CaptureCommand` on their own side's damaged, finished building
 or vehicle walks them beside it and heals its `MendPerTick` (`RepairPerTick`, 25 hp/s, when the data gives none) until full; not
 consumed. `RepairSystem` (after the capture step) runs what repairers do alone: a Fixer with no order mends the

@@ -72,26 +72,26 @@ public class FootprintTests
     }
 
     [Fact]
-    public void Catalog_gives_every_building_a_footprint_and_barracks_override_to_2x2()
+    public void Catalog_gives_every_building_a_footprint_and_barracks_override_to_3x3()
     {
         Assert.All(BuildingsCat.All, b => Assert.True(b.FootprintW >= 1 && b.FootprintH >= 1));
         var yard = BuildingsCat.Get("coalition-construction-yard");
-        Assert.Equal((3, 3), (yard.FootprintW, yard.FootprintH));
+        Assert.Equal((5, 5), (yard.FootprintW, yard.FootprintH));
         var barracks = BuildingsCat.Get("coalition-barracks");
-        Assert.Equal((2, 2), (barracks.FootprintW, barracks.FootprintH));
+        Assert.Equal((3, 3), (barracks.FootprintW, barracks.FootprintH));
     }
 
     [Fact]
-    public void Placed_yard_covers_its_3x3_footprint_and_stands_at_its_centre()
+    public void Placed_yard_covers_its_5x5_footprint_and_stands_at_its_centre()
     {
         var x = World();
         var yard = Yard(x);
         Assert.True(x.Map.TryGetFootprint(yard.Id.Value, out var r));
-        Assert.Equal((4, 4, 3, 3), r);
-        for (var cy = 3; cy <= 7; cy++)
-            for (var cx = 3; cx <= 7; cx++)
+        Assert.Equal((3, 3, 5, 5), r);
+        for (var cy = 2; cy <= 8; cy++)
+            for (var cx = 2; cx <= 8; cx++)
             {
-                var inside = cx is >= 4 and <= 6 && cy is >= 4 and <= 6;
+                var inside = cx is >= 3 and <= 7 && cy is >= 3 and <= 7;
                 Assert.Equal(inside ? yard.Id.Value : -1, x.Map.StructureAt(cx, cy));
                 Assert.Equal(!inside, x.Map.IsWalkable(cx, cy));
                 Assert.True(x.Map.IsTerrainWalkable(cx, cy));
@@ -105,21 +105,21 @@ public class FootprintTests
         var x = World();
         var start = x.Econ.Credits(0);
 
-        x.Map.Block(11, 11); // one blocked cell inside the 3x3 around (10,10)
+        x.Map.Block(11, 11); // one blocked cell inside the 5x5 around (10,10)
         x.Step(new PlaceBuildingCommand(x.Sim.Tick, 0, "coalition-construction-yard", At(10, 10)));
         x.Step(new PlaceBuildingCommand(x.Sim.Tick, 0, "coalition-construction-yard", At(0, 5))); // off the edge
-        x.Units.Spawn(x.Sim.Ids.Next(), Mid(16, 16), Fix64.One, Fix64.Ratio(3, 10));
+        x.Units.Spawn(x.Sim.Ids.Next(), Mid(15, 15), Fix64.One, Fix64.Ratio(3, 10));
         x.Step(new PlaceBuildingCommand(x.Sim.Tick, 0, "coalition-construction-yard", At(17, 17))); // unit at a corner
         Assert.DoesNotContain(x.Units.Units, u => u.Building != null);
         Assert.Equal(start, x.Econ.Credits(0));
 
         var first = Yard(x);
         var afterFirst = x.Econ.Credits(0);
-        x.Step(new PlaceBuildingCommand(x.Sim.Tick, 0, "coalition-construction-yard", At(7, 5))); // overlaps column 6
+        x.Step(new PlaceBuildingCommand(x.Sim.Tick, 0, "coalition-construction-yard", At(9, 5))); // overlaps column 7
         Assert.Single(x.Units.Units, u => u.Building != null);
         Assert.Equal(afterFirst, x.Econ.Credits(0));
 
-        x.Step(new PlaceBuildingCommand(x.Sim.Tick, 0, "coalition-construction-yard", At(8, 5))); // flush beside it: fine
+        x.Step(new PlaceBuildingCommand(x.Sim.Tick, 0, "coalition-construction-yard", At(10, 5))); // flush beside it: fine
         Assert.Equal(2, x.Units.Units.Count(u => u.Building != null));
         Assert.NotEqual(first.Id, x.Units.Units.Last(u => u.Building != null).Id);
     }
@@ -128,7 +128,7 @@ public class FootprintTests
     public void Path_goes_around_a_footprint_and_never_enters_it()
     {
         var x = World();
-        Yard(x, 6, 6); // cells 5..7
+        Yard(x, 6, 6); // cells 4..8
         var path = Pathfinding.FindPath(x.Map, (2, 6), (10, 6))!;
         Assert.NotNull(path);
         foreach (var p in path)
@@ -159,7 +159,7 @@ public class FootprintTests
         x.Step(new MoveCommand(x.Sim.Tick, 0, new[] { u.Id }, Mid(6, 6), false));
         for (var t = 0; t < 200; t++) x.Step();
         Assert.False(x.Orders.ContainsKey(u.Id)); // arrived, did not grind against the wall
-        Assert.Equal((4, 6), (GameMap.CellOf(u.Position.X), GameMap.CellOf(u.Position.Y)));
+        Assert.Equal((3, 6), (GameMap.CellOf(u.Position.X), GameMap.CellOf(u.Position.Y)));
     }
 
     [Fact]
@@ -197,8 +197,8 @@ public class FootprintTests
         Assert.True(x.Map.TryGetFootprint(yard.Id.Value, out _)); // freed at the next production step
         x.Step();
         Assert.False(x.Map.TryGetFootprint(yard.Id.Value, out _));
-        for (var cy = 5; cy <= 7; cy++)
-            for (var cx = 5; cx <= 7; cx++)
+        for (var cy = 4; cy <= 8; cy++)
+            for (var cx = 4; cx <= 8; cx++)
                 Assert.True(x.Map.IsWalkable(cx, cy));
         Assert.True(x.Match.Over);
         Assert.Equal(0, x.Match.Winner);

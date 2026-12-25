@@ -225,7 +225,7 @@ public class AiTests
         }
         Assert.True(guns > snipers, $"{guns} guns, {snipers} snipers");
 
-        var at = Home(m, 1) + (AiBrain.FindWayOut(m, Home(m, 1)) - Home(m, 1)).Normalized() * Fix64.FromInt(14);
+        var at = Home(m, 1) + (AiBrain.FindWayOut(m, Home(m, 1)) - Home(m, 1)).Normalized() * Fix64.FromInt(24); // in front of the base, not inside a building
         for (var i = 0; i < 8; i++) Spawn(m, 0, "lancer-mbt", at + new FixVec2(Fix64.FromInt(i % 4), Fix64.FromInt(i / 4))).Hp = Fix64.FromInt(20_000);
         var spy = Spawn(m, 0, "operative", at);
         spy.Hp = Fix64.FromInt(20_000);

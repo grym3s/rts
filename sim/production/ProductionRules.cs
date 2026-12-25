@@ -32,7 +32,7 @@ public static class ProductionRules
     {
         var bx = (int)(buildingCell.X.Raw >> Fix64.FractionBits);
         var by = (int)(buildingCell.Y.Raw >> Fix64.FractionBits);
-        for (var r = 1; r <= 4; r++)
+        for (var r = 1; r <= 6; r++)
             for (var dy = -r; dy <= r; dy++)
                 for (var dx = -r; dx <= r; dx++)
                 {
