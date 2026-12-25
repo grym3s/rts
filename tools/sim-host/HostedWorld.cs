@@ -107,6 +107,7 @@ public sealed class HostedWorld
                 "unload" => new UnloadCommand(tick, faction, new EntityId(c.GetProperty("holder").GetInt32())),
                 "teleport" => new TeleportCommand(tick, faction, unitIds, new EntityId(c.GetProperty("node").GetInt32())),
                 "fire" => new FireCommand(tick, faction, new EntityId(c.GetProperty("building").GetInt32()), tgt),
+                "repair-mode" => new RepairModeCommand(tick, faction, new EntityId(c.GetProperty("building").GetInt32()), c.GetProperty("on").GetBoolean()),
                 "conscript" => new ConscriptCommand(tick, faction, unitIds),
                 "rally" => new RallyCommand(tick, faction, new EntityId(c.GetProperty("building").GetInt32()),
                     new FixVec2(Fix64.FromDouble(c.GetProperty("at")[0].GetDouble()), Fix64.FromDouble(c.GetProperty("at")[1].GetDouble()))),
@@ -249,7 +250,8 @@ public sealed class HostedWorld
                 a.HoldCapture ? Rts.Sim.Combat.Control.StateOf(u, Units).ToString().ToLowerInvariant() : null,
                 a.HoldCapture && u.HoldProgress > 0 ? u.HoldFaction : null,
                 a.HoldCapture ? u.HoldProgress : null,
-                a.HoldCapture ? Rts.Sim.Combat.Control.HoldTicks : null));
+                a.HoldCapture ? Rts.Sim.Combat.Control.HoldTicks : null,
+                Rts.Sim.Combat.RepairSystem.Switches(u) ? u.Repairing : null));
         }
 
         var factions = new List<HostFaction>(2);

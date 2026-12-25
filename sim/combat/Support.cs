@@ -47,10 +47,12 @@ public static class Support
             foreach (var h in units.Units)
             {
                 if (h.Ability.HealRadius.Raw <= 0 || !Active(h, lowPower, tick)) continue;
+                if (h.Ability.HealsInfantryOnly && h.CaptureTarget != EntityId.None) continue; // the Weaver does one or the other
                 var r2 = h.Ability.HealRadius * h.Ability.HealRadius;
                 foreach (var e in units.Units)
                 {
                     if (e == h || e.Faction != h.Faction || e.Building != null || e.Hp.Raw <= 0 || e.Hp >= e.MaxHp) continue;
+                    if (h.Ability.HealsInfantryOnly && e.Armor != ArmorClass.Infantry) continue;
                     if (e.Inside != EntityId.None || (e.Position - h.Position).LengthSquared > r2) continue;
                     e.Hp = Fix64.Min(e.MaxHp, e.Hp + h.Ability.HealPerTick);
                 }
@@ -80,7 +82,7 @@ public static class Support
     }
 
     /// <summary>A live source that is not carried; a building one must be finished, powered and not sabotaged.</summary>
-    private static bool Active(Unit s, Func<int, bool>? lowPower, int tick) =>
+    internal static bool Active(Unit s, Func<int, bool>? lowPower, int tick) =>
         s.Hp.Raw > 0 && s.Inside == EntityId.None
         && (s.Building == null || (s.Building.ConstructionRemaining == 0 && lowPower?.Invoke(s.Faction) != true && !s.IsSabotaged(tick)));
 

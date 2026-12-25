@@ -61,8 +61,11 @@ faction = new owner). Neutrals (`Factions.Neutral` = -1, the oil derrick) are ne
 A destroyed restorable building (the derrick, `BuildingState.Restorable`) is not removed: at the
 start of the capture step it becomes a wreck (`Wrecked`, 1 hp, neutral, queue cleared), so it is
 untargetable and pays nobody; capturing the wreck restores it to full hp for the engineer's side.
-Weaver (`RepairsStructures`): a `CaptureCommand` on its own side's damaged, finished building walks
-it beside the footprint and heals `RepairPerTick` (25 hp/s) until full; not consumed. Mindbender
+Weaver and Fixer (`RepairsStructures`): a `CaptureCommand` on their own side's damaged, finished building
+or vehicle walks them beside it and heals `RepairPerTick` (25 hp/s; the Fixer its `MendPerTick`) until full; not
+consumed. `RepairSystem` (after the capture step) runs what repairers do alone: a Fixer with no order mends the
+most hurt vehicle or building in `MendRadius`, one at a time, and drives off (`Flees`) when an armed enemy it sees
+can nearly shoot it; a Repair Tower does the same while `Repairing` (`RepairModeCommand`) and then never shoots. Mindbender
 (`MindControl`, not an engineer): a `CaptureCommand` on any live enemy or neutral unit or building
 (not a hut, a wreck or a phased unit) walks it to within `ChannelRange` (5: a unit's edge, a
 footprint's nearest cell), then it stands and channels (`ChannelTicks`, reset when out of range).
@@ -83,7 +86,7 @@ What ownership then allows lives in production (captured trees) and economy (the
 `../tests/CaptureTests.cs`.
 Abilities (content `verbs`, `world/Abilities`; numbers are our tuning, canon names the verbs only):
 - Low power: a defense building holds fire while its side is at low power or it is sabotaged (`Step(..., lowPower)`).
-- `Support.Refresh` (start of combat, every tick, derived and unhashed): shields (Anchor, Warden on ships only: allies in `ShieldRadius` take `ShieldPercent` less, no stacking), Field Repair heals other allied units in `HealRadius`, cloaking (`Stealth` units, except while an enemy is inside their `RevealRadius`: the Marksman, 6; the Mindbender cloaks friends in `CloakRadius`), detection (`DetectRadius` units and buildings set `DetectedMask`). A building source must be finished, powered and not sabotaged. A cloaked unit that fires is revealed for `RevealTicks`. Acquiring skips what `Support.CanSee` says the side can't see, and passengers.
+- `Support.Refresh` (start of combat, every tick, derived and unhashed): shields (Anchor, Warden on ships only: allies in `ShieldRadius` take `ShieldPercent` less, no stacking), Field Repair heals other allied units in `HealRadius`, the Weaver infantry only (`HealsInfantryOnly`) and not while it has a repair job, cloaking (`Stealth` units, except while an enemy is inside their `RevealRadius`: the Marksman, 6; the Mindbender cloaks friends in `CloakRadius`), detection (`DetectRadius` units and buildings set `DetectedMask`). A building source must be finished, powered and not sabotaged. A cloaked unit that fires is revealed for `RevealTicks`. Acquiring skips what `Support.CanSee` says the side can't see, and passengers.
 - Phase Turret (`phasesBetweenShots`): phased for half its cooldown after each shot. Line damage (Rift Node / Lance / Hull): each shot also hits every enemy on the line to full range (`LineHalfWidth`).
 - Splash (`splashRadius`: Cannon Tower, Artillery Tower; `SplashHits`): each shot also hits the other enemies round the target, full damage at its centre falling evenly to half at the edge, each through the matrix. Never its own side. `minRange` (Artillery Tower): closer enemies are not acquired, and a target that comes inside is dropped. Shots land at once: shells have no flight time.
 - Garrisons: infantry inside a bunker fire out with `GarrisonRangeBonus`, measured from the bunker, and can't be shot.

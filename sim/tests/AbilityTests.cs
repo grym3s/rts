@@ -274,6 +274,79 @@ public class AbilityTests
         Assert.Equal(MoveDomain.Air, drone.Domain);
     }
 
+    // ---- repair (docs/factions/repair.md)
+
+    private static Unit Hurt(Unit u) { u.Hp = u.MaxHp / Fix64.FromInt(2); return u; }
+
+    [Fact]
+    public void The_weaver_heals_infantry_around_it_or_mends_one_vehicle_not_both()
+    {
+        var a = new Arena();
+        var weaver = a.Unit("weaver", 2, 20.5, 20.5);
+        var man = Hurt(a.Unit("adept", 2, 22.5, 20.5));
+        var tank = Hurt(a.Unit("glaive", 2, 20.5, 23.5));
+        var (manHp, tankHp) = (man.Hp, tank.Hp);
+        a.Run(20);
+        Assert.True(man.Hp > manHp);
+        Assert.Equal(tankHp, tank.Hp); // the aura is for infantry
+        a.Step(new CaptureCommand(a.W.Tick, 2, new[] { weaver.Id }, tank.Id));
+        manHp = man.Hp;
+        a.Run(40);
+        Assert.True(tank.Hp > tankHp);
+        Assert.Equal(manHp, man.Hp); // busy: no aura
+        a.RunUntil(() => tank.Hp == tank.MaxHp);
+        man.Hp = manHp;
+        a.Run(20);
+        Assert.Equal(tank.MaxHp, tank.Hp);
+        Assert.True(man.Hp > manHp); // and it comes back
+    }
+
+    [Fact]
+    public void The_fixer_mends_one_vehicle_at_a_time_and_drives_away_from_an_enemy()
+    {
+        var a = new Arena();
+        var fixer = a.Unit("fixer", 0, 20.5, 20.5);
+        var worse = Hurt(a.Unit("lancer-mbt", 0, 22.5, 20.5));
+        var better = a.Unit("lancer-mbt", 0, 20.5, 22.5);
+        better.Hp = better.MaxHp * Fix64.Ratio(9, 10);
+        var (w, b) = (worse.Hp, better.Hp);
+        a.Run(20);
+        Assert.True(worse.Hp > w);
+        Assert.Equal(b, better.Hp);
+        worse.Hp = better.Hp = Fix64.Zero;
+        var enemy = a.Unit("conscript", 1, 27.5, 20.5);
+        enemy.Hp = Fix64.FromInt(5000);
+        var from = (fixer.Position - enemy.Position).Length;
+        a.Run(40);
+        Assert.True((fixer.Position - enemy.Position).Length > from + Fix64.FromInt(3));
+    }
+
+    [Fact]
+    public void The_repair_tower_mends_or_shoots()
+    {
+        var a = new Arena();
+        a.Building("hegemony-furnace", 1, 30, 30);
+        var tower = a.Building("hegemony-repair-tower", 1, 20, 20);
+        var wall = Hurt(a.Building("hegemony-bunker", 1, 23, 20));
+        var hp = wall.Hp;
+        var enemy = a.Unit("collector", 0, 20.5, 26.5);
+        enemy.Hp = Fix64.FromInt(5000);
+        bool Shot() => a.Seen.Any(e => e.Kind == SimEventKind.Shot && e.Subject == tower.Id);
+        a.Run(40);
+        Assert.True(Shot());
+        Assert.Equal(hp, wall.Hp);
+        a.Step(new RepairModeCommand(a.W.Tick, 0, tower.Id, true)); // not theirs to switch
+        Assert.False(tower.Repairing);
+        a.Step(new RepairModeCommand(a.W.Tick, 1, tower.Id, true));
+        a.Seen.Clear();
+        a.Run(40);
+        Assert.False(Shot());
+        Assert.True(wall.Hp >= hp + Fix64.FromInt(70)); // 40 a second, the fastest there is
+        a.Step(new RepairModeCommand(a.W.Tick, 1, tower.Id, false));
+        a.Run(40);
+        Assert.True(Shot());
+    }
+
     [Fact]
     public void A_coastal_gun_shoots_far_past_its_own_sight_once_a_friend_sees_the_ship()
     {

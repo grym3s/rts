@@ -116,7 +116,7 @@ public partial class OrdersInput : Node
         var tick = CurrentTick();
         var dest = new FixVec2(Fix64.FromDouble(ground.X), Fix64.FromDouble(ground.Z));
 
-        var target = ResolveTarget(dest, screen);
+        var target = ResolveTarget(dest, screen, selected.Any(u => u.RepairsStructures));
         var kind = OrderIntent.Resolve(
             ctrl, _attackMoveMode,
             allSelectedHarvest: selected.All(u => u.Harvest),
@@ -175,7 +175,7 @@ public partial class OrdersInput : Node
 
     /// <summary>Classify what the right-click landed on: bridge first (ground feature), then a
     /// hit unit (enemy / holder / capture / repair), then a vein, else bare ground.</summary>
-    private (OrderTargetKind Kind, int? UnitId, int? VeinId, int? BridgeId) ResolveTarget(FixVec2 ground, Vector2 screen)
+    private (OrderTargetKind Kind, int? UnitId, int? VeinId, int? BridgeId) ResolveTarget(FixVec2 ground, Vector2 screen, bool repairer)
     {
         if (BridgeAt is { } bridgeAt && bridgeAt(ground) is { } bridge)
             return (OrderTargetKind.Bridge, null, null, bridge);
@@ -188,6 +188,8 @@ public partial class OrdersInput : Node
                 // to Attack when the selection holds no engineer or Mindbender.
                 if (EnemiesOf(hitId))
                     return (hit.Building != null ? OrderTargetKind.CaptureTarget : OrderTargetKind.EnemyUnit, hitId, null, null);
+                if (repairer && hit.Building == null && Rts.Sim.Combat.RepairSystem.Mendable(hit))
+                    return (OrderTargetKind.RepairTarget, hitId, null, null);
                 if (hit.Ability.Holds && hit.Building == null && hit.Hp == hit.MaxHp)
                     return (OrderTargetKind.OwnHolder, hitId, null, null);
                 if (hit.Building is { } state && !state.Wrecked && hit.Hp < hit.MaxHp)

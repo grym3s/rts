@@ -28,6 +28,8 @@ public static class CombatSystem
             }
             if (u.Inside != EntityId.None) { Garrisoned(u, units, tick, events); continue; } // a passenger (sim/transport)
 
+            if (u.Repairing) { u.TargetId = EntityId.None; continue; } // a Repair Tower mends or shoots, not both
+
             // auto-acquire for attack-move: nearest living enemy in sight, first wins on ties (store order)
             if (u.AttackMoving && !HasLiveTarget(u, units))
             {

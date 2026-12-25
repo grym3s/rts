@@ -15,7 +15,7 @@ Every faction answers every job. This matrix is the check: **no cell is empty.**
 | **Siege / anti-static** | ●● Precision Battery, Orbital Lance | ●●● Rocket Barrage, Siege Cannon, Shore Gun | ●● Rift Lance, Rift |
 | **Mobile logistics** | ●● Skylift | ●●● Troop Carrier, Tunnel Network | ●●● Teleport Network |
 | **Base-breaking / deep strike** | ●●● Vulture (stealth bomber) | ●● Heavy Bomber, Colossus | ●● Singularity, Monolith |
-| **Objective capture / repair** | ●● Engineer | ●● Sapper, Field Repair | ●● Weaver (repair) + Mindbender (capture) |
+| **Objective capture / repair** | ●● Engineer, Fixer (repair) | ●● Sapper, Field Repair, Repair Tower | ●● Weaver (repair) + Mindbender (capture) |
 | **Scouting / vision** | ●●● Recon Buggy, Spotter Drone | ● Scout Halftrack (ground only) | ●●● Skimmer, Eye |
 | **Support** (heal / shield / buff) | ●● Comms Rig (marks) | ●● Field Repair (heal) | ●● Anchor (shields) |
 | **Top-end finisher** | ●● air/naval (Vulture, Vanguard) | ●●● Colossus superheavy | ●● Monolith superheavy |

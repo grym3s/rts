@@ -2,7 +2,7 @@
   "schemaVersion": 2,
   "id": "weaver",
   "name": "Weaver",
-  "description": "Repairs your buildings and bridges",
+  "description": "Heals infantry, or mends one thing",
   "faction": "ascendant",
   "role": "engineer",
   "tier": 1,
@@ -17,6 +17,9 @@
   },
   "verbs": {
     "cannotCapture": true,
-    "repairsStructures": true
+    "repairsStructures": true,
+    "healRadius": 5,
+    "healPerSecond": 6,
+    "healsInfantryOnly": true
   }
 }

@@ -65,6 +65,7 @@ A unit spotted by any Coalition sensor (Comms Rig, Spotter Drone, Marksman, Sens
 | Missile Rover | Light AT | T2 | 16s | 550 | Light / Missile | glass cannon vs Heavy |
 | IFV | APC | T2 | 18s | 625 | Light / *varies* | **weapon changes by passenger** (reference Part 5.3) |
 | SAM Rover | Mobile AA | T2 | 16s | 625 | Light / Missile | protects the ball from air |
+| Fixer | Repair | T2 | 18s | 600 | Light / — | an engineer in a scout vehicle: mends one vehicle or building at a time, drives away from combat |
 | Precision Battery | Artillery | T3 | 30s | 900 | Light / Explosive | deploys to fire, range 16 |
 | Comms Rig | Support | T2 | 22s | 825 | Light / — | **marks all enemies in radius** — the marking anchor |
 

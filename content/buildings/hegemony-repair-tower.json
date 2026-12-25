@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "id": "hegemony-repair-tower",
+  "name": "Repair Tower",
+  "description": "Turret that can switch to repairing",
+  "faction": "hegemony",
+  "category": "defense",
+  "tier": 2,
+  "prereq": "hegemony-industrial-works",
+  "cost": 1000,
+  "buildTimeSeconds": 30,
+  "power": -50,
+  "produces": [
+    "repair"
+  ],
+  "stats": {
+    "hp": 2500
+  },
+  "weapon": {
+    "damageType": "autocannon",
+    "damage": 10,
+    "range": 8.0,
+    "cooldownTicks": 10,
+    "targets": [
+      "ground"
+    ]
+  },
+  "verbs": {
+    "mendRadius": 8,
+    "mendPerSecond": 40
+  }
+}

@@ -204,6 +204,7 @@ public partial class HudBridge : Node
             new(HudAbility.Unload, selected.Any(u => u.Ability.Holds)),
             new(HudAbility.Teleport, selected.Count > 0 && own.Any(u => u.Ability.Teleport)),
             new(HudAbility.Deploy, selected.Any(u => u.DeploysTo != null)),
+            new(HudAbility.RepairMode, selected.Any(Rts.Sim.Combat.RepairSystem.Switches)),
         };
         var sw = own.FirstOrDefault(u => u.Ability.IsSuperweapon && u.Building is { ConstructionRemaining: 0 });
         if (sw != null)
@@ -345,6 +346,12 @@ public partial class HudBridge : Node
                         Emit(new FireCommand(tick, PlayerFaction, sw.Id,
                             new FixVec2(Fix64.FromDouble(ground.X), Fix64.FromDouble(ground.Z))));
                 }
+                break;
+            case HudAbility.RepairMode:
+                var towers = sel.Where(Rts.Sim.Combat.RepairSystem.Switches).ToList();
+                var on = towers.Any(u => !u.Repairing); // a mixed selection all goes to repairing
+                foreach (var tower in towers)
+                    Emit(new RepairModeCommand(tick, PlayerFaction, tower.Id, on));
                 break;
             case HudAbility.Deploy:
                 foreach (var mcv in sel.Where(u => u.DeploysTo != null))

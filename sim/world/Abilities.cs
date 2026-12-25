@@ -39,6 +39,15 @@ public sealed record Abilities
     public Fix64 HealRadius { get; init; }
     public Fix64 HealPerTick { get; init; }
 
+    /// <summary>Weaver: its aura heals infantry only, and stops while it has a repair job.</summary>
+    public bool HealsInfantryOnly { get; init; }
+    /// <summary>Fixer, Repair Tower: mends the most hurt friendly vehicle or building within MendRadius,
+    /// one at a time (RepairSystem). On an armed building only while it is switched to repairing.</summary>
+    public Fix64 MendRadius { get; init; }
+    public Fix64 MendPerTick { get; init; }
+    /// <summary>Fixer: with no order it drives away from armed enemies it sees.</summary>
+    public bool Flees { get; init; }
+
     // ---- infiltrators (sim/combat CaptureSystem) ----
     /// <summary>Operative: a capture job on an enemy building shuts it down for SabotageTicks (consumed).</summary>
     public bool Sabotages { get; init; }

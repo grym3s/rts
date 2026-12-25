@@ -10,7 +10,7 @@ public enum OrderTargetKind
     OwnHolder,
     /// <summary>Enemy or neutral structure an engineer or Mindbender can take over.</summary>
     CaptureTarget,
-    /// <summary>Own damaged structure a Weaver-type can repair.</summary>
+    /// <summary>Own damaged structure or vehicle a Weaver or Fixer can repair.</summary>
     RepairTarget,
     /// <summary>Resource vein.</summary>
     Vein,

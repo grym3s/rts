@@ -309,6 +309,66 @@ public class AiTests
 
     private static FixVec2 At(double x, double y) => new(Fix64.FromDouble(x), Fix64.FromDouble(y));
 
+    private static Unit PutBuilding(MatchWorld m, string building, FixVec2 at) =>
+        Rts.Sim.Production.ProductionSystem.SpawnStructure(m.BuildingsCatalog, m.Units, m.Map, m.World.Ids, building, at.X.ToIntFloor(), at.Y.ToIntFloor());
+
+    /// <summary>A Hegemony turtle with its yard, and a finished repair tower 8 cells toward its way out.</summary>
+    private static (MatchWorld M, FixVec2 Home, Unit Tower) TurtleWithTower()
+    {
+        var m = Skirmish(1);
+        m.Ai.SetPlan(1, AiPlan.HegemonyTurtle);
+        Run(m, 300);
+        var home = m.Units.Units.First(u => u.Faction == 1 && u.Building != null).Position;
+        for (var i = 0; i < 2; i++) PutBuilding(m, "hegemony-furnace", home + new FixVec2(Fix64.FromInt(5), Fix64.FromInt(4 * i)));
+        var tower = PutBuilding(m, "hegemony-repair-tower", home + new FixVec2(Fix64.FromInt(-8), Fix64.FromInt(-4)));
+        return (m, home, tower);
+    }
+
+    [Fact]
+    public void A_turtle_switches_its_tower_to_repair_and_back_when_an_enemy_comes_in_range()
+    {
+        var (m, _, tower) = TurtleWithTower();
+        var tank = Spawn(m, 1, "bulwark", tower.Position + new FixVec2(Fix64.FromInt(-3), Fix64.Zero));
+        tank.Hp = tank.MaxHp / Fix64.FromInt(2);
+        Run(m, 60);
+        Assert.True(tower.Repairing);
+        Assert.True(tank.Hp > tank.MaxHp / Fix64.FromInt(2));
+        Spawn(m, 0, "lancer-mbt", tower.Position + new FixVec2(Fix64.FromInt(-6), Fix64.Zero));
+        Run(m, 40);
+        Assert.False(tower.Repairing);
+    }
+
+    [Fact]
+    public void A_turtles_hurt_tank_pulls_back_to_the_repair_tower_until_it_is_fit()
+    {
+        var (m, _, tower) = TurtleWithTower();
+        var tank = Spawn(m, 1, "bulwark", AiBrain.FindWayOut(m, Home(m, 1)));
+        tank.Hp = tank.MaxHp / Fix64.FromInt(5);
+        Run(m, 30 * SimWorld.TicksPerSecond);
+        Assert.True((tank.Position - tower.Position).Length < Fix64.FromInt(9), $"still {(tank.Position - tower.Position).Length.ToDouble():F1} away");
+        Assert.True(tank.Hp > tank.MaxHp * Fix64.Ratio(1, 2), $"{tank.Hp.ToDouble():F0} of {tank.MaxHp.ToDouble():F0}");
+    }
+
+    [Fact]
+    public void Soldiers_shoot_a_repairer_already_in_reach_but_nobody_walks_to_one()
+    {
+        foreach (var (cells, shot) in new[] { (3, true), (12, false) })
+        {
+            var m = Skirmish(1);
+            Run(m, 300);
+            var home = m.Units.Units.First(u => u.Faction == 1 && u.Building != null).Position;
+            var spot = home + new FixVec2(Fix64.FromInt(-10), Fix64.FromInt(-4));
+            var squad = Enumerable.Range(0, 10).Select(i => Spawn(m, 1, "conscript", spot + new FixVec2(Fix64.Zero, Fix64.Ratio(i, 2)))).ToList();
+            var bait = Spawn(m, 2, "adept", spot + new FixVec2(Fix64.Ratio(-3, 2), Fix64.FromInt(2)));
+            bait.Hp = Fix64.FromInt(20_000); // outlasts the test, so only an order moves their fire
+            var weaver = Spawn(m, 2, "weaver", spot + new FixVec2(Fix64.FromInt(-cells), Fix64.FromInt(2)));
+            var start = weaver.Hp;
+            Run(m, 60);
+            Assert.Equal(shot, weaver.Hp < start);
+            if (!shot) Assert.All(squad, u => Assert.NotEqual(weaver.Id, u.TargetId));
+        }
+    }
+
     [Fact]
     public void A_computer_match_is_deterministic()
     {

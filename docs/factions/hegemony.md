@@ -43,6 +43,7 @@ Any Hegemony infantry can be **conscripted** — sacrificed at a Conscription Ha
 | Tunnel Network | T2 | War Factory | 30s | 800 | high | − | **stealth logistics** — ground units travel underground (concealed) between any two tunnels |
 | Flak Cannon | T2 | Industrial Works | 22s | 800 | high | − | anti-air |
 | Cannon Tower | T2 | Industrial Works | 30s | 1000 | very high | −− | heavy static defense (AP): a tank turret on a tower, small splash |
+| Repair Tower | T2 | Industrial Works | 30s | 1000 | high | −− | autocannon turret that **switches** between shooting and repairing (fastest repair in the game, one thing at a time) |
 | Artillery Tower | T2 | Industrial Works | 35s | 1200 | very high | −− | long-range static defense (Explosive): slow shells, wide splash, cannot hit what is close |
 | Shipyard | T1* | Yard + shore | 50s | 1000 | high | − | naval units |
 | Shore Gun (coastal battery) | T3 | Shipyard | 44s | 1200 | very high | −− | **longest range in the game** (range 45, far past its own sight: another unit has to see the ship) |

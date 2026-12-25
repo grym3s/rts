@@ -77,5 +77,8 @@ public sealed record TeleportCommand(int Tick, int Faction, EntityId[] Units, En
 /// <summary>sim/superweapons: a charged superweapon strikes `Target` after its telegraph delay.</summary>
 public sealed record FireCommand(int Tick, int Faction, EntityId Building, FixVec2 Target) : Command(Tick, Faction);
 
+/// <summary>sim/combat RepairSystem: switch a Repair Tower to repairing (`On`) or back to shooting.</summary>
+public sealed record RepairModeCommand(int Tick, int Faction, EntityId Building, bool On) : Command(Tick, Faction);
+
 /// <summary>T26: work on bridge `Bridge` (BridgeStore id): armed units attack it, engineers repair it.</summary>
 public sealed record BridgeCommand(int Tick, int Faction, EntityId[] Units, int Bridge) : Command(Tick, Faction);

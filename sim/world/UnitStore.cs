@@ -49,6 +49,7 @@ public sealed class UnitStore
             if (u.BoardTarget != EntityId.None) h = (h ^ (ulong)(uint)u.BoardTarget.Value ^ 0xB0A7UL) * 1099511628211UL;
             if (u.SabotagedUntilTick != 0) h = (h ^ (ulong)(uint)u.SabotagedUntilTick ^ 0x5AB0UL) * 1099511628211UL;
             if (u.RevealedUntilTick != 0) h = (h ^ (ulong)(uint)u.RevealedUntilTick ^ 0x2E7EUL) * 1099511628211UL;
+            if (u.Repairing) h = (h ^ 0x2EFAUL) * 1099511628211UL;
             if (u.CarrierId != EntityId.None) h = (h ^ (ulong)(uint)u.CarrierId.Value ^ 0xCA22UL) * 1099511628211UL;
             if (u.RebuildLeft != 0) h = (h ^ (ulong)(uint)u.RebuildLeft ^ 0x2EB1UL) * 1099511628211UL;
             if (u.ChargeLeft != 0) h = (h ^ (ulong)(uint)u.ChargeLeft ^ 0xC4A2UL) * 1099511628211UL;
@@ -161,6 +162,8 @@ public sealed class Unit
     /// <summary>Operative sabotage: a building is offline while tick &lt; SabotagedUntilTick.</summary>
     public int SabotagedUntilTick { get; set; }
     public bool IsSabotaged(int tick) => tick < SabotagedUntilTick;
+    /// <summary>Repair Tower: switched to repairing (RepairModeCommand); it doesn't shoot meanwhile.</summary>
+    public bool Repairing { get; set; }
     /// <summary>Stealth: a cloaked unit that fired is visible until this tick.</summary>
     public int RevealedUntilTick { get; set; }
     /// <summary>Carriers: a launched aircraft's carrier (None = not a carrier's), and on the

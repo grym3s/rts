@@ -167,7 +167,7 @@ public sealed partial class AiBrain
                 }
                 continue;
             }
-            if ((Lookout(m, mine, options) ?? Saboteur(mine, options, focus) ?? Spotter(mine, options, focus)) is { } eye && eye.Cost + spare <= credits)
+            if ((Lookout(m, mine, options) ?? Repairer(mine, options) ?? Saboteur(mine, options, focus) ?? Spotter(mine, options, focus)) is { } eye && eye.Cost + spare <= credits)
             {
                 cmds.Add(new TrainCommand(tick, Faction, b.Id, eye.Id));
                 credits -= eye.Cost;
@@ -187,11 +187,14 @@ public sealed partial class AiBrain
         var soldiers = mine.Where(u => u.Building == null && u.Inside == EntityId.None && u.CarrierId == EntityId.None
             && (u.Damage.Raw > 0 || u.Ability.IsCarrier || u.Ability.ShieldPercent > 0 || u.MarkRadius.Raw > 0 || u.Ability.DetectRadius.Raw > 0) && !u.Harvest && u.DeploysTo == null).ToList();
         Watch(tick, m, mine, soldiers, cmds);
+        Repairers(tick, m, mine, home, soldiers, cmds);
         // ships and an air plan's strike aircraft fight as groups of their own
         Fleet(tick, m, soldiers, cmds);
         Wing(tick, m, home, soldiers, cmds);
         Spies(tick, m, mine, home, soldiers, cmds);
         var threat = Threat(m, mine);
+        HuntRepairers(tick, m, soldiers, cmds);
+        Micro(tick, m, mine, home, threat, focus.Late, soldiers, cmds);
         if (Plan is { Fortress: true })
         {
             CrewBunkers(tick, m, mine, soldiers, oreGone && credits < 1000 && threat == null && !mine.Any(u => u.Building is { Queue.Count: > 0 }), cmds);

@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 2,
+  "id": "fixer",
+  "name": "Fixer",
+  "description": "Mends one vehicle or building; flees",
+  "faction": "coalition",
+  "role": "support",
+  "tier": 2,
+  "builtFrom": "coalition-vehicle-bay",
+  "cost": 600,
+  "buildTimeSeconds": 18,
+  "armor": "light",
+  "stats": {
+    "hp": 110,
+    "speed": 4.5,
+    "sight": 12.0
+  },
+  "verbs": {
+    "repairsStructures": true,
+    "mendRadius": 4,
+    "mendPerSecond": 20,
+    "flees": true
+  }
+}

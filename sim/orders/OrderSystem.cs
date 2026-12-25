@@ -102,7 +102,7 @@ public static class OrderSystem
                         if (unitOf == null || unitOf(unit) is not { } u || u.Faction != cc.Faction) continue;
                         var repairJob = u.RepairsStructures && capTarget?.Faction == u.Faction;
                         var can = u.MindControl || u.Ability.Sabotages || u.Ability.Hijacks
-                            || (u.Engineer && (!u.CannotCapture || hutJob || repairJob));
+                            || repairJob || (u.Engineer && (!u.CannotCapture || hutJob));
                         if (!can || u.Hp.Raw <= 0) continue;
                         orders.Remove(unit);
                         Disengage(u);

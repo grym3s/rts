@@ -146,7 +146,7 @@ public partial class HudRoot : Control
     private void RebuildAbilities(HudSnapshot data)
     {
         foreach (var child in _abilities.GetChildren()) child.QueueFree();
-        foreach (var (ability, label) in new[] { (HudAbility.Phase, "Q PHASE"), (HudAbility.Conscript, "C CONSCRIPT"), (HudAbility.Unload, "U UNLOAD"), (HudAbility.Teleport, "T TELEPORT"), (HudAbility.Superweapon, "G SUPERWEAPON"), (HudAbility.Deploy, "E DEPLOY") })
+        foreach (var (ability, label) in new[] { (HudAbility.Phase, "Q PHASE"), (HudAbility.Conscript, "C CONSCRIPT"), (HudAbility.Unload, "U UNLOAD"), (HudAbility.Teleport, "T TELEPORT"), (HudAbility.Superweapon, "G SUPERWEAPON"), (HudAbility.Deploy, "E DEPLOY"), (HudAbility.RepairMode, "REPAIR / SHOOT") })
         {
             HudAbilityState? state = null;
             foreach (var candidate in data.Abilities)

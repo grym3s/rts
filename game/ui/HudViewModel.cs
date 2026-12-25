@@ -5,7 +5,7 @@ using Godot;
 namespace Rts.Game.Ui;
 
 public enum HudFaction { Coalition, Hegemony, Ascendant }
-public enum HudAbility { Phase, Conscript, Unload, Teleport, Superweapon, Deploy }
+public enum HudAbility { Phase, Conscript, Unload, Teleport, Superweapon, Deploy, RepairMode }
 public enum HudOrderKind { Move, Attack }
 
 public sealed record HudBuildOption(string Id, string Name, string Description, int Cost, bool Available, bool LowPower = false);

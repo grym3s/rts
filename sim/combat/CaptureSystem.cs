@@ -13,8 +13,8 @@ namespace Rts.Sim.Combat;
 /// of another tree opens that tree's buildings (`ProductionSystem.HasTree`); an owned oil
 /// derrick drips credits (`EconomySystem.DripStep`). A destroyed derrick is a neutral wreck
 /// until an engineer restores it (full hp, the restorer owns it). Bridges are not captured: an engineer
-/// repairs them (BridgeSystem). The Weaver repairs its own side's damaged buildings instead of
-/// capturing (RepairPerTick while touching, not consumed). The Mindbender channels from range
+/// repairs them (BridgeSystem). The Weaver and the Fixer repair their own side's damaged vehicles and
+/// buildings instead (RepairPerTick while touching, not consumed). The Mindbender channels from range
 /// instead of touching and is not consumed: a building is taken for good after ChannelBuildingTicks;
 /// an enemy unit is controlled after ChannelUnitTicks (MaxControlled at a time) and goes back to its
 /// owner when the Mindbender dies, changes sides or walks beyond Leash of it. Deterministic: store
@@ -25,7 +25,7 @@ public static class CaptureSystem
     /// A building is touched from any cell next to its footprint (diagonals count).</summary>
     public static readonly Fix64 Reach = Fix64.Ratio(3, 2);
 
-    /// <summary>Weaver repair: hp per tick while touching its own damaged building (25 hp/s).</summary>
+    /// <summary>Weaver repair: hp per tick while touching its own damaged vehicle or building (25 hp/s).</summary>
     public static readonly Fix64 RepairPerTick = Fix64.Ratio(5, 4);
     /// <summary>Mindbender: channel length on a building (6 s) and on a unit (3 s).</summary>
     public const int ChannelBuildingTicks = 6 * SimWorld.TicksPerSecond;
@@ -73,7 +73,7 @@ public static class CaptureSystem
             var t = units.Find(u.CaptureTarget);
             if (u.MindControl) { Channel(u, t, map, units, orders, tick, events, refundQueued); continue; }
             if (u.Ability.Sabotages || u.Ability.Hijacks) { Infiltrate(u, t, map, units, orders, tick, events, refundQueued); continue; }
-            if (u.RepairsStructures && t is { Building: { BridgeId: < 0, Wrecked: false } } && t.Faction == u.Faction)
+            if (u.RepairsStructures && t != null && t.Faction == u.Faction && t.Building is not ({ BridgeId: >= 0 } or { Wrecked: true }))
             {
                 Mend(u, t, map, orders, tick);
                 continue;
@@ -169,14 +169,19 @@ public static class CaptureSystem
             orders[u.Id] = new MoveOrder(t.Position, new List<FixVec2>(), tick);
     }
 
-    /// <summary>Weaver: walk beside its own damaged, finished building and repair it to full.</summary>
+    /// <summary>Weaver, Fixer: go beside the hurt vehicle or finished building of its own side and repair it to full.</summary>
     private static void Mend(Unit u, Unit t, GameMap map, Dictionary<EntityId, MoveOrder> orders, int tick)
     {
-        if (t.Hp.Raw <= 0 || t.Hp >= t.MaxHp || t.Building!.ConstructionRemaining > 0
-            || !map.TryGetFootprint(t.Id.Value, out var fp)) { Drop(u, orders); return; }
-        if (!Touching(u, t, map)) { WalkBeside(u, fp, map, orders, tick); return; }
+        if (t == u || !RepairSystem.Mendable(t)) { Drop(u, orders); return; }
+        if (!Touching(u, t, map))
+        {
+            if (t.Building != null && map.TryGetFootprint(t.Id.Value, out var fp)) WalkBeside(u, fp, map, orders, tick);
+            else if (!orders.TryGetValue(u.Id, out var o) || (o.Target - t.Position).Length > Fix64.One) // re-planned as it moves
+                orders[u.Id] = new MoveOrder(t.Position, new List<FixVec2>(), tick);
+            return;
+        }
         orders.Remove(u.Id);
-        t.Hp = Fix64.Min(t.MaxHp, t.Hp + RepairPerTick);
+        t.Hp = Fix64.Min(t.MaxHp, t.Hp + (u.Ability.MendPerTick.Raw > 0 ? u.Ability.MendPerTick : RepairPerTick));
         if (t.Hp >= t.MaxHp) Drop(u, orders);
     }
 

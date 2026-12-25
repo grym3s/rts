@@ -58,7 +58,7 @@ The Ascendant builds **Teleport Nodes** as its transport answer. Any friendly un
 | Adept | Basic body | T1 | 5s | 150 | Infantry / Energy | short range; **phases** to close or escape |
 | Disruptor | Anti-armor | T2 | 8s | 400 | Infantry / Energy | **drains vehicles** (slows/disables) rather than raw AP |
 | Skyward | AA **+ anti-infantry** | T2 | 8s | 400 | Infantry / Autocannon | dual-role air denial |
-| Weaver | Engineer | T1 | 12s | 700 | Infantry / — | rebuilds structures; **cannot capture** |
+| Weaver | Engineer | T1 | 12s | 700 | Infantry / — | heals infantry in an aura **or** mends one vehicle or building; **cannot capture** |
 | Resonator | AoE / garrison-clear | T2 | 9s | 500 | Infantry / Explosive | resonance burst |
 
 *Frontline answer — phase, not soak.* The Ascendant fields no heavy-infantry tank; it holds ground by phasing and kiting (plus the Anchor's shields) rather than standing still. A real weakness in a forced stand-up fight, never an inability to contest ground.

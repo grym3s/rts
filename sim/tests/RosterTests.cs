@@ -296,27 +296,27 @@ public class RosterTests
         }
     }
 
-    /// <summary>T29 roster completeness: content/units has all 85 canon units (82 buildable +
-    /// 3 carrier-launched) and content/buildings has all 52 buildings (49 faction + 3 neutral).</summary>
+    /// <summary>T29 roster completeness: content/units has all 86 units (83 buildable +
+    /// 3 carrier-launched) and content/buildings has all 53 buildings (50 faction + 3 neutral).</summary>
     [Fact]
-    public void RosterCount_matchesCanon85UnitsAnd52Buildings()
+    public void RosterCount_matches86UnitsAnd53Buildings()
     {
         var units = UnitsCat.All.ToList();
         var buildings = BuildingsCat.All.ToList();
-        Assert.Equal(85, units.Count);
-        Assert.Equal(52, buildings.Count);
+        Assert.Equal(86, units.Count);
+        Assert.Equal(53, buildings.Count);
 
         var buildable = units.Where(p => Exists(BuildingsCat, p.BuiltFrom)).ToList();
         var carrierCraft = units.Where(p => !Exists(BuildingsCat, p.BuiltFrom)).ToList();
-        Assert.Equal(82, buildable.Count);
+        Assert.Equal(83, buildable.Count);
         Assert.Equal(3, carrierCraft.Count);
         Assert.All(carrierCraft, c => Assert.True(UnitsCat.Get(c.BuiltFrom).Ability is { IsCarrier: true }));
 
         var factionBuildings = buildings.Where(b => b.Faction != Factions.Neutral).ToList();
         var neutralBuildings = buildings.Where(b => b.Faction == Factions.Neutral).ToList();
-        Assert.Equal(49, factionBuildings.Count);
+        Assert.Equal(50, factionBuildings.Count);
         Assert.Equal(15, factionBuildings.Count(b => b.Faction == 0));
-        Assert.Equal(18, factionBuildings.Count(b => b.Faction == 1));
+        Assert.Equal(19, factionBuildings.Count(b => b.Faction == 1));
         Assert.Equal(16, factionBuildings.Count(b => b.Faction == 2));
         Assert.Equal(3, neutralBuildings.Count);
     }
@@ -494,7 +494,7 @@ public class RosterTests
     /// <summary>T29 full construction tree: each faction's MCV deploys into its construction yard
     /// and finishes construction; then every faction building in BuildingCatalog with valid prereqs
     /// is placed via PlaceBuildingCommand and constructed to completion. Also verifies neutral
-    /// map structures spawn cleanly, accounting for all 52 buildings.</summary>
+    /// map structures spawn cleanly, accounting for all 53 buildings.</summary>
     [Theory]
     [InlineData(0)] // Coalition
     [InlineData(1)] // Hegemony
