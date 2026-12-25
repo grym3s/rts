@@ -62,7 +62,7 @@ A destroyed restorable building (the derrick, `BuildingState.Restorable`) is not
 start of the capture step it becomes a wreck (`Wrecked`, 1 hp, neutral, queue cleared), so it is
 untargetable and pays nobody; capturing the wreck restores it to full hp for the engineer's side.
 Weaver and Fixer (`RepairsStructures`): a `CaptureCommand` on their own side's damaged, finished building
-or vehicle walks them beside it and heals `RepairPerTick` (25 hp/s; the Fixer its `MendPerTick`) until full; not
+or vehicle walks them beside it and heals its `MendPerTick` (`RepairPerTick`, 25 hp/s, when the data gives none) until full; not
 consumed. `RepairSystem` (after the capture step) runs what repairers do alone: a Fixer with no order mends the
 most hurt vehicle or building in `MendRadius`, one at a time, and drives off (`Flees`) when an armed enemy it sees
 can nearly shoot it; a Repair Tower does the same while `Repairing` (`RepairModeCommand`) and then never shoots. Mindbender

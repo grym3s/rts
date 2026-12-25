@@ -18,7 +18,7 @@
   "verbs": {
     "repairsStructures": true,
     "mendRadius": 4,
-    "mendPerSecond": 20,
+    "mendPerSecond": 15,
     "flees": true
   }
 }

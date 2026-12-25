@@ -21,9 +21,9 @@ internal static class ModelSizing
     private const float InfantryHeight = 1.8f;
     /// <summary>Buildings are drawn larger than the cells they block, or a refinery is no bigger than
     /// a tank. Drawing only: placement, pathing and hits still use the footprint.</summary>
-    public const float BuildingOverhang = 1.3f;
+    public const float BuildingOverhang = 1.7f;
     /// <summary>Towers stand on one cell and need more, or they are no taller than a soldier.</summary>
-    public const float DefenceOverhang = 2f;
+    public const float DefenceOverhang = 2.4f;
 
     /// <summary>Soldier models used by units that are not infantry, or whose pose needs its own height.</summary>
     private static readonly Dictionary<string, float> Heights = new()
@@ -32,26 +32,56 @@ internal static class ModelSizing
         ["disruptor"] = 1.72f,
     };
 
-    /// <summary>Real-scale exports that are still out of scale with the rest.</summary>
-    private static readonly HashSet<string> Rescaled = new() { "bastion-gunship", "seed-core" };
-
-    /// <summary>Length in cells (longest ground side) of vehicles, aircraft and ships whose export
-    /// is normalised or clearly out of scale with the rest.</summary>
+    /// <summary>Length in cells (longest ground side) by unit id, whatever model stands for it. The
+    /// ladder: buildings, then superheavies at building size (the biggest units on land), command
+    /// vehicles, tanks, light vehicles, soldiers. Ships are longer than any vehicle but slim. A
+    /// unit not listed keeps its export when that is real-scale.</summary>
     private static readonly Dictionary<string, float> Lengths = new()
     {
-        ["bastion-gunship"] = 7f, // exported 17 wide: wider than a destroyer is long
-        ["eye"] = 2.4f,
-        ["singularity"] = 7f,
-        ["seed-core"] = 4.6f, // exported 6 wide and 6 tall
-        ["anchor"] = 3.4f,
-        ["rift-lance"] = 5f,
-        ["wraith"] = 4.6f,
+        // superheavies
+        ["colossus"] = 6f,
+        ["monolith"] = 6f,
+        // command vehicles and the big wheeled and tracked ones
+        ["foundry-crawler"] = 4.8f,
+        ["seed-core"] = 4.4f,
+        ["miner"] = 4.4f,
+        ["precision-battery"] = 4.4f,
+        ["rift-lance"] = 4.4f,
         ["glaive"] = 3.5f,
-        ["warden"] = 14f,
-        ["sever"] = 13f,
-        ["ripple"] = 11f,
-        ["rift-hull"] = 17f,
-        ["nest"] = 22f,
+        ["anchor"] = 3.4f,
+        ["scout-halftrack"] = 3.2f,
+        // aircraft
+        ["singularity"] = 5.5f,
+        ["vulture"] = 5.5f,
+        ["heavy-bomber"] = 5.5f,
+        ["bastion-gunship"] = 4.8f,
+        ["wraith"] = 4.4f,
+        ["hawk"] = 4.2f,
+        ["eye"] = 2.4f,
+        ["spotter-drone"] = 2f,
+        ["nest-drone"] = 2f,
+        // carriers
+        ["vanguard"] = 15f,
+        ["bastion-carrier"] = 15f,
+        ["nest"] = 14.5f,
+        // big ships
+        ["longbow"] = 11f,
+        ["siege-barge"] = 11f,
+        ["rift-hull"] = 11f,
+        ["landing-ship"] = 10f,
+        ["heavy-lander"] = 10f,
+        ["aegis"] = 9.5f,
+        ["flak-barge"] = 9.5f,
+        ["warden"] = 9.5f,
+        ["bastion"] = 9f,
+        ["sentinel"] = 9f,
+        // small ships and submarines
+        ["sever"] = 8.5f,
+        ["gunboat"] = 8f,
+        ["cutter"] = 8f,
+        ["silent"] = 8f,
+        ["pike"] = 8f,
+        ["ripple"] = 7.5f,
     };
 
     /// <summary>Turn (degrees about up) for models not authored facing -Z.</summary>
@@ -101,7 +131,8 @@ internal static class ModelSizing
         if (normalised && Turns.TryGetValue(id, out var turn)) sized.RotationDegrees = new Vector3(0, turn, 0);
         // a stand-in takes the size of what it stands for: a building's footprint, a small aircraft
         var standIn = unit.Building is { } b ? b.Id != id : unit.Domain == MoveDomain.Air && unit.TypeId != id;
-        if (!normalised && !standIn && !Rescaled.Contains(id))
+        var listed = unit.Building == null && unit.TypeId is { } type && Lengths.ContainsKey(type);
+        if (!normalised && !standIn && !listed)
         {
             if (unit.Building != null) sized.Scale = Vector3.One * BuildingOverhang;
             return holder;
@@ -109,6 +140,8 @@ internal static class ModelSizing
 
         var scale = ScaleFor(unit, id, box.Size, footprint);
         sized.Scale = Vector3.One * scale;
+        // a real-scale export already stands on its origin (a ship's is its waterline)
+        if (!normalised && !standIn) return holder;
         var centre = box.GetCenter();
         model.Position += new Vector3(-centre.X, -box.Position.Y, -centre.Z);
         return holder;
@@ -116,6 +149,11 @@ internal static class ModelSizing
 
     /// <summary>How much larger than its cells a building of this footprint is drawn.</summary>
     public static float OverhangFor(Vector2I footprint) => footprint is { X: 1, Y: 1 } ? DefenceOverhang : BuildingOverhang;
+
+    /// <summary>How high above the ground a unit's health bar floats, clear of its drawn model.</summary>
+    public static float BarHeight(Unit unit) => Mathf.Max(1.95f,
+        unit.Building != null ? (float)unit.Radius.ToDouble() * 2f * 0.95f * BuildingOverhang
+        : unit.Domain != MoveDomain.Air && unit.TypeId is { } type && Lengths.TryGetValue(type, out var length) ? length * 0.5f : 0f);
 
     private static float ScaleFor(Unit unit, string id, Vector3 size, Vector2I footprint)
     {
@@ -126,13 +164,13 @@ internal static class ModelSizing
         }
         if (Heights.TryGetValue(id, out var height)) return height / size.Y;
         if (unit.Armor == ArmorClass.Infantry) return InfantryHeight / size.Y;
-        if (unit.TypeId != id || !Lengths.TryGetValue(id, out var length))
+        if (unit.TypeId is not { } type || !Lengths.TryGetValue(type, out var length))
             length = unit.Domain == MoveDomain.Air ? 4f : unit.Armor switch
             {
-                ArmorClass.Heavy => 4.5f,
-                ArmorClass.LightNaval => 6f,
-                ArmorClass.HeavyNaval => 12f,
-                ArmorClass.Submerged => 9f,
+                ArmorClass.Heavy => 4f,
+                ArmorClass.LightNaval => 8f,
+                ArmorClass.HeavyNaval => 10f,
+                ArmorClass.Submerged => 8f,
                 _ => 3f,
             };
         return length / Mathf.Max(size.X, size.Z);

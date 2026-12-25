@@ -20,6 +20,7 @@
     "repairsStructures": true,
     "healRadius": 5,
     "healPerSecond": 6,
+    "mendPerSecond": 16,
     "healsInfantryOnly": true
   }
 }

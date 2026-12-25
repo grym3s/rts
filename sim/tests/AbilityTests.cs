@@ -341,7 +341,7 @@ public class AbilityTests
         a.Seen.Clear();
         a.Run(40);
         Assert.False(Shot());
-        Assert.True(wall.Hp >= hp + Fix64.FromInt(70)); // 40 a second, the fastest there is
+        Assert.True(wall.Hp >= hp + Fix64.FromInt(38)); // 20 a second, the fastest there is
         a.Step(new RepairModeCommand(a.W.Tick, 1, tower.Id, false));
         a.Run(40);
         Assert.True(Shot());

@@ -12,7 +12,7 @@ namespace Rts.Sim.Ai;
 public sealed partial class AiBrain
 {
     /// <summary>Most mobile repairers a side keeps; the first comes with this many armed units in the field.</summary>
-    private const int MaxRepairers = 2, ArmyPerRepairer = 8;
+    private const int MaxRepairers = 1, ArmyPerRepairer = 8;
     /// <summary>A tank pulls back under HurtPercent of its hit points and returns to the line at FitPercent.</summary>
     private const int HurtPercent = 40, FitPercent = 85;
     /// <summary>An enemy repairer is shot only if the units already in reach kill it within this many ticks.</summary>

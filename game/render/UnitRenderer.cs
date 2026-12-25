@@ -414,7 +414,7 @@ public partial class UnitRenderer : Node3D
                 {
                     var color = building.Wrecked ? new Color(0.4f, 0.38f, 0.36f) : RenderPalette.Faction(unit.Faction);
                     var cells = FootprintOf?.Invoke(building.Id) ?? new Vector2I((int)size, (int)size);
-                    var over = ModelSizing.OverhangFor(cells);
+                    const float over = ModelSizing.BuildingOverhang; // a plain cube at tower scale looks bigger than any tower
                     _buildings.Add(new Transform3D(Basis.FromScale(new Vector3(cells.X * 0.92f, height, cells.Y * 0.92f) * over), ground + Vector3.Up * (height * over / 2f)), color);
                 }
                 if (building.ConstructionRemaining > 0)
@@ -442,7 +442,7 @@ public partial class UnitRenderer : Node3D
                 _rings.Add(new Transform3D(Basis.Identity, ground + Vector3.Up * 0.035f), RenderPalette.Selection(unit.Faction));
             if (damaged || isSelected)
             {
-                var barPos = ground + Vector3.Up * (altitude + (unit.Building != null ? Mathf.Max(1.95f, (float)unit.Radius.ToDouble() * 2.4f) : 1.95f));
+                var barPos = ground + Vector3.Up * (altitude + ModelSizing.BarHeight(unit));
                 _hpBack.Add(new Transform3D(Basis.Identity, barPos), new Color(0.08f, 0.07f, 0.06f, 0.85f));
                 _hpFill.Add(new Transform3D(Basis.FromScale(new Vector3(fraction, 1f, 1f)), barPos + new Vector3(-0.35f * (1f - fraction), 0, 0)),
                     RenderPalette.Health(fraction));

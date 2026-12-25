@@ -27,6 +27,6 @@
   },
   "verbs": {
     "mendRadius": 8,
-    "mendPerSecond": 40
+    "mendPerSecond": 20
   }
 }
