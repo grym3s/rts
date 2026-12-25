@@ -16,9 +16,24 @@ internal static class ModelSizing
 {
     /// <summary>A model whose longest side is at most this was exported normalised.</summary>
     private const float NormalisedMax = 1.2f;
-    private const float InfantryHeight = 1.95f;
-    /// <summary>Towers stand on one cell; at exactly one cell they are shorter than a soldier.</summary>
-    private const float DefenceOverhang = 1.6f;
+    /// <summary>The detailed soldiers are bulkier than the slim low-poly ones (1.95 tall), so they
+    /// stand a little shorter for their bodies to look the same size.</summary>
+    private const float InfantryHeight = 1.8f;
+    /// <summary>Buildings are drawn larger than the cells they block, or a refinery is no bigger than
+    /// a tank. Drawing only: placement, pathing and hits still use the footprint.</summary>
+    public const float BuildingOverhang = 1.3f;
+    /// <summary>Towers stand on one cell and need more, or they are no taller than a soldier.</summary>
+    public const float DefenceOverhang = 2f;
+
+    /// <summary>Soldier models used by units that are not infantry, or whose pose needs its own height.</summary>
+    private static readonly Dictionary<string, float> Heights = new()
+    {
+        ["lance-platform"] = 1.72f, // a light vehicle in the rules, a soldier in the model
+        ["disruptor"] = 1.72f,
+    };
+
+    /// <summary>Real-scale exports that are still out of scale with the rest.</summary>
+    private static readonly HashSet<string> Rescaled = new() { "bastion-gunship", "seed-core" };
 
     /// <summary>Length in cells (longest ground side) of vehicles, aircraft and ships whose export
     /// is normalised or clearly out of scale with the rest.</summary>
@@ -27,16 +42,16 @@ internal static class ModelSizing
         ["bastion-gunship"] = 7f, // exported 17 wide: wider than a destroyer is long
         ["eye"] = 2.4f,
         ["singularity"] = 7f,
-        ["lance-platform"] = 2.4f,
+        ["seed-core"] = 4.6f, // exported 6 wide and 6 tall
         ["anchor"] = 3.4f,
         ["rift-lance"] = 5f,
-        ["wraith"] = 6f,
-        ["glaive"] = 3.7f,
-        ["warden"] = 6f,
-        ["sever"] = 7f,
-        ["ripple"] = 5.5f,
-        ["rift-hull"] = 10f,
-        ["nest"] = 16f,
+        ["wraith"] = 4.6f,
+        ["glaive"] = 3.5f,
+        ["warden"] = 14f,
+        ["sever"] = 13f,
+        ["ripple"] = 11f,
+        ["rift-hull"] = 17f,
+        ["nest"] = 22f,
     };
 
     /// <summary>Turn (degrees about up) for models not authored facing -Z.</summary>
@@ -86,7 +101,11 @@ internal static class ModelSizing
         if (normalised && Turns.TryGetValue(id, out var turn)) sized.RotationDegrees = new Vector3(0, turn, 0);
         // a stand-in takes the size of what it stands for: a building's footprint, a small aircraft
         var standIn = unit.Building is { } b ? b.Id != id : unit.Domain == MoveDomain.Air && unit.TypeId != id;
-        if (!normalised && !standIn && id != "bastion-gunship") return holder;
+        if (!normalised && !standIn && !Rescaled.Contains(id))
+        {
+            if (unit.Building != null) sized.Scale = Vector3.One * BuildingOverhang;
+            return holder;
+        }
 
         var scale = ScaleFor(unit, id, box.Size, footprint);
         sized.Scale = Vector3.One * scale;
@@ -95,13 +114,17 @@ internal static class ModelSizing
         return holder;
     }
 
+    /// <summary>How much larger than its cells a building of this footprint is drawn.</summary>
+    public static float OverhangFor(Vector2I footprint) => footprint is { X: 1, Y: 1 } ? DefenceOverhang : BuildingOverhang;
+
     private static float ScaleFor(Unit unit, string id, Vector3 size, Vector2I footprint)
     {
         if (unit.Building != null)
         {
             var fit = Mathf.Min(footprint.X / size.X, footprint.Y / size.Z);
-            return footprint is { X: 1, Y: 1 } ? fit * DefenceOverhang : fit;
+            return fit * OverhangFor(footprint);
         }
+        if (Heights.TryGetValue(id, out var height)) return height / size.Y;
         if (unit.Armor == ArmorClass.Infantry) return InfantryHeight / size.Y;
         if (unit.TypeId != id || !Lengths.TryGetValue(id, out var length))
             length = unit.Domain == MoveDomain.Air ? 4f : unit.Armor switch
