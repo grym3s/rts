@@ -12,16 +12,17 @@
   "power": -50,
   "produces": [
     "coastal-battery",
-    "range-28"
+    "range-42"
   ],
   "stats": {
-    "hp": 1800
+    "hp": 1800,
+    "sight": 16.0
   },
   "requiresShore": true,
   "weapon": {
     "damageType": "naval-gun",
     "damage": 70,
-    "range": 28.0,
+    "range": 42.0,
     "cooldownTicks": 120,
     "targets": [
       "ground",

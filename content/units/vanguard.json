@@ -18,7 +18,7 @@
   "verbs": {
     "launches": "vanguard-jet",
     "wing": 4,
-    "rebuildSeconds": 6,
+    "rebuildSeconds": 25,
     "launchRange": 36
   }
 }

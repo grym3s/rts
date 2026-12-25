@@ -207,10 +207,10 @@ public static class ProductionSystem
         BuildingCatalog.PlacementParams bp, int faction, int ox, int oy)
     {
         var centre = new FixVec2(Fix64.FromInt(ox) + Fix64.Ratio(bp.FootprintW, 2), Fix64.FromInt(oy) + Fix64.Ratio(bp.FootprintH, 2));
-        // a defense carries its gun; it sees exactly as far as it shoots (it never moves)
+        // a defense carries its gun; it sees as far as it shoots, bar the coastal guns (it never moves)
         var g = bp.Gun;
         var b = units.Spawn(ids.Next(), centre, Fix64.Zero, UnitCatalog.DefaultRadius,
-            new UnitProfile(faction, bp.Hp, g?.Range ?? Fix64.Zero, g?.Damage ?? Fix64.Zero, g?.Range ?? Fix64.Zero, g?.CooldownTicks ?? 0,
+            new UnitProfile(faction, bp.Hp, bp.Sight, g?.Damage ?? Fix64.Zero, g?.Range ?? Fix64.Zero, g?.CooldownTicks ?? 0,
                 ArmorClass.Structure, g?.DamageType ?? DamageType.SmallArms,
                 Targets: g?.Targets ?? Rts.Sim.World.TargetMask.All, TypeId: bp.Id, MarkRadius: bp.MarkRadius, MarksOnHit: g?.MarksOnHit ?? false,
                 Ability: bp.Ability));

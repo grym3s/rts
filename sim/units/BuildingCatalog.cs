@@ -12,8 +12,10 @@ public sealed class BuildingCatalog
     public record PlacementParams(string Id, int Faction, string Category, int Cost, int BuildTicks, Fix64 Hp, string? Prereq, int Power,
         int FootprintW = 1, int FootprintH = 1, string Name = "", bool RequiresShore = false,
         Fix64 MarkRadius = default, bool ConscriptionHall = false, int OilIncome = 0, bool Restorable = false,
-        string Description = "", Weapon? Gun = null, Rts.Sim.World.Abilities? Ability = null)
+        string Description = "", Weapon? Gun = null, Rts.Sim.World.Abilities? Ability = null, Fix64? OwnSight = null)
     {
+        /// <summary>A defense sees as far as it shoots unless `stats.sight` says otherwise (coastal guns see less).</summary>
+        public Fix64 Sight => OwnSight ?? Gun?.Range ?? Fix64.Zero;
         /// <summary>T25: naval and offshore buildings stand on water (shipyards, sea platforms).</summary>
         public bool OnWater => Category is "naval" or "offshore";
     }
@@ -80,7 +82,8 @@ public sealed class BuildingCatalog
                         wp.TryGetProperty("targets", out var tg) ? Rts.Sim.World.Domains.ParseTargets(tg) : Rts.Sim.World.TargetMask.Ground,
                         UnitCatalog.Verb(root, "marksOnHit"))
                     : null,
-                UnitCatalog.ParseAbilities(root));
+                UnitCatalog.ParseAbilities(root),
+                root.GetProperty("stats").TryGetProperty("sight", out var st) ? Fix64.FromDouble(st.GetDouble()) : null);
         }
         return cat;
     }

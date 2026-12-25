@@ -167,7 +167,7 @@ public sealed partial class AiBrain
                 }
                 continue;
             }
-            if ((Saboteur(mine, options, focus) ?? Spotter(mine, options, focus)) is { } eye && eye.Cost + spare <= credits)
+            if ((Lookout(m, mine, options) ?? Saboteur(mine, options, focus) ?? Spotter(mine, options, focus)) is { } eye && eye.Cost + spare <= credits)
             {
                 cmds.Add(new TrainCommand(tick, Faction, b.Id, eye.Id));
                 credits -= eye.Cost;
@@ -186,6 +186,7 @@ public sealed partial class AiBrain
         // 5. army: defend, else gather and send waves
         var soldiers = mine.Where(u => u.Building == null && u.Inside == EntityId.None && u.CarrierId == EntityId.None
             && (u.Damage.Raw > 0 || u.Ability.IsCarrier || u.Ability.ShieldPercent > 0 || u.MarkRadius.Raw > 0 || u.Ability.DetectRadius.Raw > 0) && !u.Harvest && u.DeploysTo == null).ToList();
+        Watch(tick, m, mine, soldiers, cmds);
         // ships and an air plan's strike aircraft fight as groups of their own
         Fleet(tick, m, soldiers, cmds);
         Wing(tick, m, home, soldiers, cmds);

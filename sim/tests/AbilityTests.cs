@@ -275,6 +275,22 @@ public class AbilityTests
     }
 
     [Fact]
+    public void A_coastal_gun_shoots_far_past_its_own_sight_once_a_friend_sees_the_ship()
+    {
+        var row = "\"" + new string('.', 10) + new string('~', 54) + "\"";
+        var a = new Arena(map: """{"width":64,"height":48,"terrain":[""" + string.Join(",", Enumerable.Repeat(row, 48)) + "]}");
+        var gun = a.Building("hegemony-shore-gun", 1, 5, 20);
+        a.Building("hegemony-furnace", 1, 5, 6);
+        var ship = a.Unit("vanguard", 0, 46.5, 20.5); // about 41 away: inside 45, far out of sight
+        Assert.True(gun.Sight < Fix64.FromInt(35));
+        a.Run(150);
+        Assert.DoesNotContain(a.Seen, e => e.Kind == SimEventKind.Shot && e.Subject == gun.Id);
+        a.Unit("pike", 1, 46.5, 13.5); // sees 9
+        a.RunUntil(() => a.Seen.Any(e => e.Kind == SimEventKind.Shot && e.Subject == gun.Id), 200);
+        Assert.Contains(a.Seen, e => e.Kind == SimEventKind.Shot && e.Subject == gun.Id && e.Target == ship.Id);
+    }
+
+    [Fact]
     public void Carrier_aircraft_fight_within_its_reach_and_are_lost_with_it()
     {
         var a = Sea();

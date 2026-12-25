@@ -30,6 +30,9 @@ public sealed record AiPlan(string Name, string[] BuildOrder)
     /// <summary>Sends anti-air along with its siege units, one per armed enemy aircraft. Coalition only: when
     /// Ascendant did it too it beat Hegemony 48-7.</summary>
     public bool Escort { get; init; }
+    /// <summary>While an enemy carrier is out: trains flak that hits only aircraft (one per two raiders)
+    /// and puts more flak turrets up, by the power plants too.</summary>
+    public bool Flak { get; init; }
     /// <summary>Strike aircraft gathered before they raid on their own (0 = they go with the army).</summary>
     public int AirWave { get; init; }
     /// <summary>Ships gathered before the fleet sails (0 = not a naval plan; any ships guard the coast).</summary>
@@ -52,7 +55,7 @@ public sealed record AiPlan(string Name, string[] BuildOrder)
             "hegemony-furnace", "hegemony-war-academy", "hegemony-furnace", "hegemony-furnace", "hegemony-siege-cannon", "hegemony-flak-cannon",
             "hegemony-spotlight-bunker", "hegemony-artillery-tower", "hegemony-furnace", "hegemony-war-factory", "hegemony-conscription-hall",
         })
-    { Favoured = "hegemony-war-factory", InfantryReserve = 300, HeavyShare = 3 };
+    { Favoured = "hegemony-war-factory", InfantryReserve = 300, HeavyShare = 3, Flak = true };
 
     /// <summary>Walls first, then one finishing blow. Loses to artillery with a spotter and to massed aircraft.</summary>
     public static readonly AiPlan HegemonyTurtle = new("turtle", new[]
@@ -63,7 +66,7 @@ public sealed record AiPlan(string Name, string[] BuildOrder)
             "hegemony-furnace", "hegemony-flak-cannon", "hegemony-furnace", "hegemony-siege-cannon", "hegemony-cannon-tower", "hegemony-furnace", "hegemony-artillery-tower",
             "hegemony-spotlight-bunker", "hegemony-furnace", "hegemony-war-factory", "hegemony-conscription-hall",
         })
-    { Favoured = "hegemony-war-factory", InfantryReserve = 300, HeavyShare = 3, Fortress = true, CounterAt = 10, LatePush = 12, FirstWave = 24 };
+    { Favoured = "hegemony-war-factory", InfantryReserve = 300, HeavyShare = 3, Flak = true, Fortress = true, CounterAt = 10, LatePush = 12, FirstWave = 24 };
 
     public static readonly AiPlan CoalitionAir = new("airforce", new[]
         {

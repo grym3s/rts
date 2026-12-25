@@ -239,6 +239,25 @@ public class AiTests
     }
 
     [Fact]
+    public void Against_a_carrier_hegemony_posts_a_pike_as_lookout_and_puts_flak_by_its_power()
+    {
+        var m = Skirmish(0, 1);
+        m.Ai.SetPlan(0, AiPlan.CoalitionNavy);
+        m.Ai.SetPlan(1, AiPlan.HegemonyTurtle);
+        m.Econ.Deposit(0, 15_000);
+        m.Econ.Deposit(1, 15_000);
+        bool pike = false, flak = false;
+        for (var i = 0; i < 14 * 60 && !(pike && flak) && !m.Match.Over; i++)
+        {
+            Run(m, SimWorld.TicksPerSecond);
+            pike |= m.Units.Units.Any(u => u.Faction == 1 && u.TypeId == "pike");
+            flak |= m.Units.Units.Count(u => u.Faction == 1 && u.Building?.Id == "hegemony-flak-cannon") >= 3; // its build order has two
+        }
+        Assert.True(pike, "no lookout");
+        Assert.True(flak, "no extra flak");
+    }
+
+    [Fact]
     public void A_navy_launches_a_fleet_with_a_carrier_that_sails_for_the_enemy()
     {
         var m = Skirmish(0, 1);

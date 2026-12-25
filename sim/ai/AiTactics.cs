@@ -21,7 +21,7 @@ public sealed partial class AiBrain
     /// <summary>Enemy ships from which a side turns its money to what can sink them. Lower and one
     /// shipyard is enough to be buried by the rival's best units (navy then won 1 in 3).</summary>
     private const int NavyShips = 6;
-    private const int CoastGuns = 1, Carriers = 1, SortiePool = 15, SortieParty = 5;
+    private const int CoastGuns = 2, Lookouts = 2, Carriers = 1, SortiePool = 15, SortieParty = 5;
     /// <summary>Strike aircraft from which a side adds anti-air turrets, and how many at most.</summary>
     private const int RaidStart = 3, FlakTurrets = 2;
     /// <summary>Aircraft are massed when they make up this share (percent) of the enemy's army by cost: an
@@ -40,6 +40,8 @@ public sealed partial class AiBrain
     /// <summary>Saboteurs wait hidden SpyStand short of the target and go in once SpyParty of the army are within SpyReach of it.</summary>
     private const int SpyParty = 6, SpyStand = 28;
     private static readonly Fix64 SpyReach = Fix64.FromInt(26);
+    /// <summary>Against a carrier, for a plan with Flak: flak units per 100 raiders, and the most flak turrets.</summary>
+    private const int CarrierFlakPer100 = 50, CarrierFlakTurrets = 5;
     /// <summary>With this much in the bank a side trains anything, whatever its focus.</summary>
     private const int FreeSpending = 3000;
     /// <summary>Dearest infantry worth sitting in a bunker, and dearest worth throwing away on a sortie.</summary>
@@ -53,12 +55,12 @@ public sealed partial class AiBrain
         ^ ((ulong)(uint)Math.Min(_attacked, 255) << 32) ^ ((ulong)(uint)_fleetWaves << 40) ^ ((ulong)(uint)_airWaves << 52);
 
     /// <summary>What the side's money and waves are bent toward right now.</summary>
-    private readonly record struct Aim(bool Late, bool Siege, bool Ships, bool Planes, int Raiders, bool Massed, bool Sniped, bool Stalked, int Flyers);
+    private readonly record struct Aim(bool Late, bool Siege, bool Ships, bool Planes, int Raiders, bool Massed, bool Sniped, bool Stalked, int Flyers, bool Carrier);
 
     private Aim Focus(int tick, MatchWorld m, FixVec2 home, bool oreGone)
     {
         var rival = Target(m, home)?.Faction ?? -1;
-        int turrets = 0, ships = 0, planes = 0, raiders = 0, flyers = 0; // raiders: aircraft that hit the ground; flyers: any armed aircraft
+        int turrets = 0, ships = 0, planes = 0, raiders = 0, flyers = 0, carriers = 0; // raiders: aircraft that hit the ground; flyers: any armed aircraft
         long army = 0, air = 0;
         var snipers = 0;
         var hidden = false;
@@ -78,7 +80,11 @@ public sealed partial class AiBrain
             }
             if (u.Domain == MoveDomain.Air && u.Damage.Raw > 0) flyers++;
             if (u.Building != null) { if (u.Faction == rival && u.Damage.Raw > 0) turrets++; }
-            else if (u.Domain == MoveDomain.Naval) ships++;
+            else if (u.Domain == MoveDomain.Naval)
+            {
+                ships++;
+                if (u.Ability.IsCarrier) carriers++;
+            }
             else if (u.Domain == MoveDomain.Air && u.Damage.Raw > 0)
             {
                 planes++;
@@ -88,7 +94,7 @@ public sealed partial class AiBrain
         var patient = Plan is { LatePush: > 0 };
         return new(patient && tick >= LateTicks && !oreGone, !patient && turrets >= SiegeTurrets, ships >= NavyShips, planes > 0, raiders,
             raiders >= RaidStart && air * 100 >= army * MassedShare,
-            snipers >= Snipers, snipers >= Snipers && hidden, flyers);
+            snipers >= Snipers, snipers >= Snipers && hidden, flyers, carriers > 0);
     }
 
     private bool Enemy(Unit u) => u.Faction != Faction && u.Faction != Factions.Neutral && u.Hp.Raw > 0;
@@ -132,6 +138,8 @@ public sealed partial class AiBrain
             else if (army.Any(Breaks)) army.RemoveAll(p => !Breaks(p) && !(p.Damage.Raw == 0 && p.MarkRadius.Raw > 0));
             else army.RemoveAll(p => credits < p.Cost + spare + 1000); // the money goes to what gets through
         }
+        else if (aim.Carrier && Plan is { Flak: true } && aim.Raiders >= RaidStart && army.Any(Flak) && AntiAir(mine) * 100 < aim.Raiders * CarrierFlakPer100)
+            army.RemoveAll(p => !Flak(p));
         else if (aim.Ships && Plan is { FleetWave: 0 } && options.Any(SinksShips)
             && mine.Count(u => u.Building == null && u.Damage.Raw > 0 && !u.Harvest) >= 6)
         {
@@ -164,8 +172,46 @@ public sealed partial class AiBrain
     private static bool HitsAircraft(UnitCatalog.SpawnParams p) =>
         p.Damage.Raw > 0 && (p.Targets & TargetMask.Air) != 0 && (p.Targets & TargetMask.Ground) != 0 && p.Domain != MoveDomain.Naval;
 
+    private static bool Flak(UnitCatalog.SpawnParams p) =>
+        p.Damage.Raw > 0 && (p.Targets & TargetMask.Air) != 0 && p.Domain != MoveDomain.Naval;
+
     private static bool SinksShips(UnitCatalog.SpawnParams p) =>
         p.Damage.Raw > 0 && (p.Targets & TargetMask.Sea) != 0 && p.Domain != MoveDomain.Naval;
+
+    /// <summary>What spots ships for the coastal gun, which shoots much further than it sees: the
+    /// cheapest unarmed scout aircraft, else the cheapest hidden vessel (Hegemony's Pike).</summary>
+    private UnitCatalog.SpawnParams? LookoutKind(MatchWorld m) =>
+        m.UnitsCatalog.All.Where(p => p.Faction == Faction && p.Cost > 0 && p.Damage.Raw == 0 && p.Domain == MoveDomain.Air && p.Sight >= Fix64.FromInt(12)).OrderBy(p => p.Cost).FirstOrDefault()
+        ?? m.UnitsCatalog.All.Where(p => p.Faction == Faction && p.Cost > 0 && p.Domain == MoveDomain.Naval && p.Ability is { Stealth: true }).OrderBy(p => p.Cost).FirstOrDefault();
+
+    private static Unit? CoastGun(List<Unit> mine) =>
+        mine.FirstOrDefault(u => u.Building is { ConstructionRemaining: 0 } && u.Damage.Raw > 0 && (u.Targets & TargetMask.Sea) != 0);
+
+    private bool EnemyShip(Unit u) => Enemy(u) && u.Building == null && u.Domain == MoveDomain.Naval;
+
+    /// <summary>With a coastal gun and enemy ships about: a lookout, if this factory makes it and the side has too few.</summary>
+    private UnitCatalog.SpawnParams? Lookout(MatchWorld m, List<Unit> mine, List<UnitCatalog.SpawnParams> options)
+    {
+        if (CoastGun(mine) == null || !m.Units.Units.Any(EnemyShip) || LookoutKind(m) is not { } kind) return null;
+        return mine.Count(u => u.TypeId == kind.Id) + mine.Sum(u => u.Building?.Queue.Count(q => q == kind.Id) ?? 0) >= Lookouts ? null : options.FirstOrDefault(p => p.Id == kind.Id);
+    }
+
+    /// <summary>Takes the lookouts out of the army. Each keeps one of the ships nearest the coastal gun and in
+    /// its reach (a carrier counts as 12 nearer) just inside its sight, and waits by the gun when there is none.</summary>
+    private void Watch(int tick, MatchWorld m, List<Unit> mine, List<Unit> soldiers, List<Command> cmds)
+    {
+        if (CoastGun(mine) is not { } gun || !m.Units.Units.Any(EnemyShip) || LookoutKind(m) is not { } kind) return;
+        var eyes = mine.Where(u => u.Building == null && u.TypeId == kind.Id).Take(Lookouts).ToList();
+        soldiers.RemoveAll(eyes.Contains);
+        var ships = m.Units.Units.Where(e => EnemyShip(e) && (e.Position - gun.Position).Length <= gun.Range)
+            .OrderBy(e => (e.Position - gun.Position).Length - (e.Ability.IsCarrier ? Fix64.FromInt(12) : Fix64.Zero)).ToList();
+        for (var i = 0; i < eyes.Count; i++)
+        {
+            var post = ships.Count == 0 ? gun.Position
+                : Toward(ships[Math.Min(i, ships.Count - 1)].Position, gun.Position, eyes[i].Sight.ToIntFloor() - 1);
+            if ((eyes[i].Position - post).Length > Fix64.FromInt(3)) cmds.Add(new MoveCommand(tick, Faction, new[] { eyes[i].Id }, post, false));
+        }
+    }
 
     /// <summary>Against a wall: a saboteur (Operative), if this factory makes one and the side has too few.</summary>
     private static UnitCatalog.SpawnParams? Saboteur(List<Unit> mine, List<UnitCatalog.SpawnParams> options, Aim aim) =>
@@ -344,14 +390,16 @@ public sealed partial class AiBrain
     private (string Gun, FixVec2 At)? AirGuard(MatchWorld m, List<Unit> mine, Aim aim)
     {
         if (aim.Raiders < RaidStart) return null;
+        var carrier = aim.Carrier && Plan is { Flak: true };
+        var most = carrier ? Math.Min(CarrierFlakTurrets, 1 + aim.Raiders / 3) : Math.Min(FlakTurrets, 1 + aim.Raiders / 6);
         var gun = m.BuildingsCatalog.All.FirstOrDefault(b => b.Faction == Faction && b.Category == "defense" && b.Gun is { } g && (g.Targets & TargetMask.Air) != 0);
-        if (gun == null || mine.Count(u => u.Building?.Id == gun.Id) >= Math.Min(FlakTurrets, 1 + aim.Raiders / 6)) return null;
+        if (gun == null || mine.Count(u => u.Building?.Id == gun.Id) >= most) return null;
         if (!ProductionRules.PrereqSatisfied(m.BuildingsCatalog, gun.Id, req => mine.Any(u => u.Building?.Id == req)) || m.Power.Net(Faction) + gun.Power < 0) return null;
         Unit? best = null;
         var bestD = Fix64.Zero;
         foreach (var r in mine)
         {
-            if (r.Building == null || !m.UnitsCatalog.IsRefinery(r.Building.Id)) continue;
+            if (r.Building == null || !(m.UnitsCatalog.IsRefinery(r.Building.Id) || (carrier && m.BuildingsCatalog.Get(r.Building.Id).Power > 0))) continue;
             var d = Fix64.FromInt(100);
             foreach (var g in mine)
                 if (g.Building?.Id == gun.Id) d = Fix64.Min(d, (g.Position - r.Position).Length);

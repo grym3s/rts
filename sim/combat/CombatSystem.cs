@@ -196,8 +196,10 @@ public static class CombatSystem
         if (u.BridgeTarget >= 0) return; // T26: a bridge job is a player order: no auto-acquiring
         if (u.Building != null)
         {
-            // a defense never moves: it shoots the nearest enemy in range (sight = range) and
-            // looks again once that one dies or leaves
+            // a defense never moves: it shoots the nearest enemy in range (sight = range; a coastal gun
+            // needs a friend's eyes past its own) and looks again once that one dies, leaves or is lost from sight
+            if (u.Range > u.Sight && units.Find(u.TargetId) is { } held && (held.Position - u.Position).LengthSquared > u.Sight * u.Sight
+                && !(FiresOnSpotted(u, held) && Spotted(u.Faction, held, units))) u.TargetId = EntityId.None;
             if (!HasLiveTarget(u, units)) u.TargetId = Acquire(u, units, tick);
             return;
         }

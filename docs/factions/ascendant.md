@@ -46,7 +46,7 @@ The Ascendant builds **Teleport Nodes** as its transport answer. Any friendly un
 | Skyward Spire | T2 | Nexus | 14s | 800 | low | − | anti-air |
 | Rift Node | T2 | Nexus | 21s | 1000 | low | −− | long-range static defense (line damage); slow, hard-hitting shots |
 | Tidal Forge (Shipyard) | T1* | Core + shore | 32s | 1000 | low | − | naval units |
-| Anchor Spire (coastal battery) | T3 | Tidal Forge | 28s | 1200 | med | −− | outranges bombardment ships (range 28) |
+| Anchor Spire (coastal battery) | T3 | Tidal Forge | 28s | 1200 | med | −− | outranges bombardment ships and carriers (range 42, far past its own sight: another unit has to see the ship) |
 | Drift Platform (Sea Platform) | T2 | Tidal Forge | 18s | 800 | low | − | offshore power/defense/expansion |
 
 \* Naval is post-slice; shown for completeness (reference Part 6).

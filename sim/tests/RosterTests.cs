@@ -286,7 +286,7 @@ public class RosterTests
 
             a.RunUntil(() =>
                 a.M.Units.Units.Any(u => u.CarrierId == carrier.Id && u.Hp.Raw > 0)
-                && enemy.Hp < hpBefore, 400);
+                && enemy.Hp < hpBefore, carrier.Ability.RebuildTicks + 300);
 
             var craft = a.M.Units.Units.FirstOrDefault(u => u.CarrierId == carrier.Id && u.Hp.Raw > 0);
             Assert.NotNull(craft);

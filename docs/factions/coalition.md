@@ -40,7 +40,7 @@ A unit spotted by any Coalition sensor (Comms Rig, Spotter Drone, Marksman, Sens
 | SAM Site | T2 | Sensor Command | 20s | 800 | med | − | anti-air |
 | Precision Turret | T2 | Sensor Command | 30s | 1000 | med | −− | long-range static defense (marks) |
 | Shipyard | T1* | Yard + shore | 45s | 1000 | med | − | naval units |
-| Coastal Lance (battery) | T3 | Shipyard | 40s | 1200 | high | −− | outranges bombardment ships (range 28) |
+| Coastal Lance (battery) | T3 | Shipyard | 40s | 1200 | high | −− | outranges bombardment ships and carriers (range 42, far past its own sight: another unit has to see the ship) |
 | Sea Platform | T2 | Shipyard | 25s | 800 | med | − | offshore power/defense/expansion |
 
 \* Naval is post-slice; shown for completeness (reference Part 6).

@@ -45,7 +45,7 @@ Any Hegemony infantry can be **conscripted** — sacrificed at a Conscription Ha
 | Cannon Tower | T2 | Industrial Works | 30s | 1000 | very high | −− | heavy static defense (AP): a tank turret on a tower, small splash |
 | Artillery Tower | T2 | Industrial Works | 35s | 1200 | very high | −− | long-range static defense (Explosive): slow shells, wide splash, cannot hit what is close |
 | Shipyard | T1* | Yard + shore | 50s | 1000 | high | − | naval units |
-| Shore Gun (coastal battery) | T3 | Shipyard | 44s | 1200 | very high | −− | **longest range in the game** (range 30) |
+| Shore Gun (coastal battery) | T3 | Shipyard | 44s | 1200 | very high | −− | **longest range in the game** (range 45, far past its own sight: another unit has to see the ship) |
 | Sea Platform | T2 | Shipyard | 27s | 800 | high | − | offshore power/defense/expansion |
 
 \* Naval is post-slice; shown for completeness (reference Part 6).
