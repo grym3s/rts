@@ -252,7 +252,7 @@ public static class EconomySystem
 
     /// <summary>A Cultivator's field never runs dry: it stops at a pool of 1, and from then on is
     /// worn: the Cultivator loses one tick in this many.</summary>
-    public const int WornFieldRest = 10;
+    public const int WornFieldRest = 3;
 
     private static void Fill(Unit u, EconomyStore.Vein vein, int tick)
     {

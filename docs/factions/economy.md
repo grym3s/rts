@@ -41,7 +41,7 @@ The primary income is the classic harvester round-trip: a harvester drives to a 
 |---|---|---|
 | Coalition | **Collector** | baseline — 700 / ~14s cycle; Light armor, defenceless (raidable) |
 | Hegemony | **Miner** | **Heavy armor** — hard to raid; slightly slower cycle (matches the slow faction) |
-| Ascendant | **Cultivator** | **capacity 550, slower cycle** (fills at 2 credits/tick against the baseline 5, so ~14s at the field) → lower early income, but its **field never runs dry** (see below) — infinite late, never relocates |
+| Ascendant | **Cultivator** | **capacity 550, slower cycle** (fills at 3 credits/tick against the baseline 5, so ~9s at the field) → lower early income, but its **field never runs dry** (see below) — infinite late, never relocates |
 
 ## Power
 
@@ -105,7 +105,7 @@ This resolves the hook `owned-verbs.md` deferred: the per-mark effect (radius, +
 
 ### Never-depleting fields — Ascendant
 
-The Ascendant Wellspring's field (worked by the Cultivator) **never runs dry**. A Cultivator wears a field down like any harvester, but the last credit stays: a **worn** field keeps giving at 90% speed. The Ascendant income is *lower early* (smaller Cultivator load, slower cycle) and *infinite late*: it never has to relocate its economy, so a defended Ascendant base out-scales the other two on a long game. The trade is the slow start and the fragility (−20% HP, ×1.2 cost) that makes defending that static economy costly. Deniable like any economy — raid the Cultivators and the Wellspring; the field is permanent, the harvester and refinery are not.
+The Ascendant Wellspring's field (worked by the Cultivator) **never runs dry**. A Cultivator wears a field down like any harvester, but the last credit stays: a **worn** field keeps giving at two thirds of its speed. The Ascendant income is *lower early* (smaller Cultivator load, slower cycle) and *infinite late*: it never has to relocate its economy, so a defended Ascendant base out-scales the other two on a long game. The trade is the slow start and the fragility (−20% HP, ×1.2 cost) that makes defending that static economy costly. Deniable like any economy — raid the Cultivators and the Wellspring; the field is permanent, the harvester and refinery are not.
 
 ### Conscription income — Hegemony
 

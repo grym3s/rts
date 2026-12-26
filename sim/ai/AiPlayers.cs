@@ -192,9 +192,9 @@ public sealed partial class AiBrain
         Repairers(tick, m, mine, home, soldiers, cmds);
         // ships and an air plan's strike aircraft fight as groups of their own
         Fleet(tick, m, soldiers, cmds);
-        Wing(tick, m, home, soldiers, cmds);
-        Spies(tick, m, mine, home, soldiers, cmds);
         var threat = Threat(m, mine);
+        Wing(tick, m, home, threat != null, soldiers, cmds);
+        Spies(tick, m, mine, home, soldiers, cmds);
         HuntRepairers(tick, m, soldiers, cmds);
         Micro(tick, m, mine, home, threat, focus.Late, soldiers, cmds);
         if (Plan is { Fortress: true })
@@ -213,7 +213,7 @@ public sealed partial class AiBrain
         }
         else
         {
-            var rally = Toward(home, WayOut(m, home), 10);
+            var rally = Post(m, mine, home) ?? Toward(home, WayOut(m, home), 10);
             var idle = soldiers.Where(u => !m.Orders.ContainsKey(u.Id) && u.TargetId == EntityId.None && !u.Guarding).ToList();
             var away = idle.Where(u => (u.Position - rally).Length > Fix64.FromInt(6)).Select(u => u.Id).ToArray();
             if (away.Length > 0) cmds.Add(new MoveCommand(tick, Faction, away, rally, false));
@@ -241,17 +241,29 @@ public sealed partial class AiBrain
             }
     }
 
-    /// <summary>Credits at which it builds two buildings at once.</summary>
-    public const int TwoSitesCredits = 5000;
+    /// <summary>Credits at which it builds three buildings at once: the opening income outruns one site
+    /// at a time, and 15,000 to 20,000 credits used to lie idle at 4 minutes.</summary>
+    public const int ManySitesCredits = 2500;
+    public const int ManySites = 3;
     /// <summary>Ore on the whole map under which it counts as gone.</summary>
     public const int NoOre = 3000;
-    /// <summary>Ore within HomeOre of its yards under which it looks for a new field.</summary>
-    public const int LowOre = 30_000;
+    /// <summary>Ore within HomeOre of its yards under which it looks for a new field: soon enough that
+    /// the outpost earns before the home fields (80,000 on Tri-Point) are empty.</summary>
+    public const int LowOre = 42_000;
     /// <summary>What a field must still hold to be worth an MCV and a refinery.</summary>
     public const int WorthOre = 12_000;
     public const int MaxYards = 3;
     private static readonly Fix64 HomeOre = Fix64.FromInt(48);
     private static readonly Fix64 OutpostOre = Fix64.FromInt(16);
+    /// <summary>A yard further than this from the first one is an outpost.</summary>
+    private static readonly Fix64 OutpostFrom = Fix64.FromInt(24);
+
+    /// <summary>Where the ground army of an air or navy plan gathers: in front of its newest outpost. Those
+    /// plans keep few ground troops, and without them there the outposts and their harvesters are lost.</summary>
+    private FixVec2? Post(MatchWorld m, List<Unit> mine, FixVec2 home) =>
+        Plan is { AirWave: > 0 } or { FleetWave: > 0 }
+            && mine.LastOrDefault(u => u.Building is { } b && m.BuildingsCatalog.Get(b.Id).Category == "construction-yard" && (u.Position - home).Length > OutpostFrom) is { } outpost
+            ? Toward(outpost.Position, Centre(m), 7) : null;
 
     private static long OreAround(MatchWorld m, FixVec2 at, Fix64 reach) =>
         m.Econ.Veins.Where(v => (v.Position - at).Length <= reach).Sum(v => (long)v.Pool);

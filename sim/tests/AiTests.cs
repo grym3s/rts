@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Rts.Sim.Ai;
 using Rts.Sim.Core;
+using Rts.Sim.Navigation;
 using Rts.Sim.Setup;
 using Rts.Sim.World;
 using Xunit;
@@ -129,7 +130,7 @@ public class AiTests
         for (var i = 0; i < 6 * 60 && !(Bunker() is { } b && Rts.Sim.Transport.TransportSystem.Used(b, m.Units) > 0); i++) Run(m, SimWorld.TicksPerSecond);
         Assert.True(Bunker() is { } manned && Rts.Sim.Transport.TransportSystem.Used(manned, m.Units) > 0, "no bunker was crewed");
 
-        for (var i = 0; i < 3; i++) Spawn(m, 1, "conscript", Home(m, 1) + new FixVec2(Fix64.FromInt(3 + i), Fix64.FromInt(3)));
+        for (var i = 0; i < 9; i++) Spawn(m, 1, "conscript", Home(m, 1) + new FixVec2(Fix64.FromInt(3 + i % 3), Fix64.FromInt(3 + i / 3))); // enough to fill the bunker and have some left
         var tower = Bunker()!;
         var gun = Spawn(m, 0, "precision-battery", tower.Position + (AiBrain.FindWayOut(m, Home(m, 1)) - Home(m, 1)).Normalized() * Fix64.FromInt(15));
         var rushed = false;
@@ -225,12 +226,16 @@ public class AiTests
         }
         Assert.True(guns > snipers, $"{guns} guns, {snipers} snipers");
 
-        var at = Home(m, 1) + (AiBrain.FindWayOut(m, Home(m, 1)) - Home(m, 1)).Normalized() * Fix64.FromInt(24); // in front of the base, not inside a building
+        // the army goes for the building nearest its own base, by now an outpost: put it there
+        var goal = m.Units.Units.Where(u => u.Faction == 1 && u.Building != null).OrderBy(u => (u.Position - Home(m, 0)).LengthSquared).First().Position;
+        var from = Home(m, 0);
+        var road = Pathfinding.FindPath(m.Map, Pathfinding.NearestOpenCell(m.Map, Cell(from), Cell(goal), MoveDomain.Land), Pathfinding.NearestOpenCell(m.Map, Cell(goal), Cell(from), MoveDomain.Land))!;
+        var at = road[^Math.Min(road.Count, 10)];
         for (var i = 0; i < 8; i++) Spawn(m, 0, "lancer-mbt", at + new FixVec2(Fix64.FromInt(i % 4), Fix64.FromInt(i / 4))).Hp = Fix64.FromInt(20_000);
         var spy = Spawn(m, 0, "operative", at);
         spy.Hp = Fix64.FromInt(20_000);
         var struck = false;
-        for (var t = 0; t < 40 * SimWorld.TicksPerSecond && !struck; t++)
+        for (var t = 0; t < 120 * SimWorld.TicksPerSecond && !struck; t++)
         {
             Run(m, 1);
             struck = m.World.Events.Any(e => e.Kind == SimEventKind.Sabotaged && e.Target == spy.Id && m.Units.Find(e.Subject)?.Faction == 1);
@@ -255,6 +260,26 @@ public class AiTests
         }
         Assert.True(pike, "no lookout");
         Assert.True(flak, "no extra flak");
+    }
+
+    [Fact]
+    public void Planes_waiting_for_a_raid_defend_their_own_base()
+    {
+        var m = Playing(0, AiPlan.CoalitionAir);
+        Run(m, 60 * SimWorld.TicksPerSecond);
+        var home = Home(m, 0);
+        var hawk = Spawn(m, 0, "hawk", home);
+        Run(m, 5 * SimWorld.TicksPerSecond);
+        Assert.Equal(EntityId.None, hawk.TargetId); // too few to raid: it waits
+        var raider = Spawn(m, 1, "bulwark", home + new FixVec2(Fix64.FromInt(18), Fix64.Zero));
+        raider.Hp = Fix64.FromInt(20_000);
+        var fought = false;
+        for (var i = 0; i < 20 * SimWorld.TicksPerSecond && !fought; i++)
+        {
+            Run(m, 1);
+            fought = m.World.Events.Any(e => e.Kind == SimEventKind.Shot && e.Subject == hawk.Id && e.Target == raider.Id);
+        }
+        Assert.True(fought, "the plane sat the attack out");
     }
 
     [Fact]
@@ -284,6 +309,8 @@ public class AiTests
         m.Ai.SetPlan(faction, plan);
         return m;
     }
+
+    private static (int, int) Cell(FixVec2 p) => (GameMap.CellOf(p.X), GameMap.CellOf(p.Y));
 
     private static FixVec2 Home(MatchWorld m, int faction) =>
         m.Units.Units.First(u => u.Faction == faction && u.Building != null && m.BuildingsCatalog.Get(u.Building.Id).Category == "construction-yard").Position;

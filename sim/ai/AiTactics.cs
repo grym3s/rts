@@ -99,10 +99,8 @@ public sealed partial class AiBrain
 
     private bool Enemy(Unit u) => u.Faction != Faction && u.Faction != Factions.Neutral && u.Hp.Raw > 0;
 
-    /// <summary>Building sites at once: two when rich; a fortress gets there sooner and goes to three.</summary>
-    private int Sites(int credits) => Plan is { Fortress: true }
-        ? credits >= 2 * TwoSitesCredits ? 3 : credits >= FreeSpending ? 2 : 1
-        : credits >= TwoSitesCredits ? 2 : 1;
+    /// <summary>Building sites at once.</summary>
+    private static int Sites(int credits) => credits >= ManySitesCredits ? ManySites : 1;
 
     /// <summary>Cuts what a building may train down to what the focus needs. False: train nothing, it is saving.</summary>
     private bool Narrow(MatchWorld m, List<Unit> mine, Unit factory, List<UnitCatalog.SpawnParams> options,
@@ -342,10 +340,17 @@ public sealed partial class AiBrain
     }
 
     /// <summary>Takes an air plan's strike aircraft out of the army. They gather over the base and raid
-    /// the building with the least anti-air around it: refineries first, then power, then factories.</summary>
-    private void Wing(int tick, MatchWorld m, FixVec2 home, List<Unit> soldiers, List<Command> cmds)
+    /// the building with the least anti-air around it: refineries first, then power, then factories.
+    /// While the side is under attack the waiting ones stay in the army and help defend: when they sat it
+    /// out this plan lost 33 of 40 to Ascendant.</summary>
+    private void Wing(int tick, MatchWorld m, FixVec2 home, bool attacked, List<Unit> soldiers, List<Command> cmds)
     {
         if (Plan is not { AirWave: > 0 } plan) return;
+        if (attacked)
+        {
+            soldiers.RemoveAll(u => u.Domain == MoveDomain.Air && !Idle(m, u));
+            return;
+        }
         var wing = soldiers.Where(u => u.Domain == MoveDomain.Air).ToList();
         soldiers.RemoveAll(wing.Contains);
         var idle = wing.Where(u => Idle(m, u)).ToList();

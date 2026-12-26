@@ -18,6 +18,6 @@
   "verbs": {
     "neverDepletes": true,
     "harvestLoad": 550,
-    "harvestRate": 2
+    "harvestRate": 3
   }
 }
