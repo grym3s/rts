@@ -17,8 +17,8 @@
   },
   "weapon": {
     "damageType": "energy",
-    "damage": 72,
-    "range": 14.0,
+    "damage": 60,
+    "range": 16.0,
     "cooldownTicks": 80,
     "targets": [
       "ground", "sea"

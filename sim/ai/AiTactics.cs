@@ -244,16 +244,28 @@ public sealed partial class AiBrain
         }
     }
 
+    /// <summary>Fewest units in a finishing push.</summary>
+    private const int PushParty = 10;
+
+    /// <summary>Its army is worth at least LatePush percent of the rival's army and ground turrets.</summary>
+    private bool Upper(MatchWorld m, List<Unit> soldiers)
+    {
+        long own = 0, foe = 0;
+        foreach (var u in soldiers) own += m.UnitsCatalog.Get(u.TypeId!).Cost;
+        var rival = Target(m, soldiers[0].Position)?.Faction ?? -1;
+        foreach (var u in m.Units.Units)
+        {
+            if (u.Faction != rival || u.Hp.Raw <= 0 || u.TypeId == null || u.Damage.Raw <= 0 || u.CarrierId != EntityId.None) continue;
+            if (u.Building == null) foe += m.UnitsCatalog.Get(u.TypeId).Cost;
+            else if ((u.Targets & TargetMask.Ground) != 0) foe += m.BuildingsCatalog.Get(u.Building.Id).Cost;
+        }
+        return own * 100 >= foe * Plan!.LatePush;
+    }
+
     /// <summary>Whether the gathered army should go now.</summary>
     private bool WaveReady(MatchWorld m, List<Unit> mine, List<Unit> soldiers, FixVec2 rally, int gathered, Aim aim)
     {
-        if (aim.Late)
-        {
-            // a minute from its shot the army waits and goes in behind it (section 6)
-            var gun = mine.FirstOrDefault(u => u.Ability.IsSuperweapon && u.Building is { ConstructionRemaining: 0 });
-            return (gun == null || gun.ChargeLeft > 60 * SimWorld.TicksPerSecond)
-                && soldiers.Count(u => u.Armor == ArmorClass.Heavy && (u.Position - rally).Length <= Fix64.FromInt(8)) >= Plan!.LatePush;
-        }
+        if (aim.Late) return soldiers.Count(u => (u.Position - rally).Length <= Fix64.FromInt(12)) >= PushParty && Upper(m, soldiers);
         if (gathered < WaveSize) return false;
         return !aim.Siege || gathered >= SiegeCrowd
             || soldiers.Count(u => Breaks(m.UnitsCatalog.Get(u.TypeId!)) && (u.Position - rally).Length <= Fix64.FromInt(10)) >= SiegeWave;
@@ -299,10 +311,64 @@ public sealed partial class AiBrain
         }
     }
 
-    /// <summary>Takes the ships out of the army. They guard the coast by their yard and, at strength,
-    /// sail to the water nearest the enemy's nearest building.</summary>
-    private void Fleet(int tick, MatchWorld m, List<Unit> soldiers, List<Command> cmds)
+    private const int OutpostTurrets = 2;
+
+    /// <summary>Siege guns that shoot further than they see (Rift Lance): they fire at whatever a friend sees.</summary>
+    private static bool Blind(MatchWorld m, Unit u) =>
+        u.Building == null && u.TypeId != null && u.Range > u.Sight && u.Domain != MoveDomain.Naval && Breaks(m.UnitsCatalog.Get(u.TypeId));
+
+    /// <summary>An unarmed scout aircraft without a Marking aura (the Eye; the Spotter Drone goes with its army anyway).</summary>
+    private static bool Scouting(Unit u) =>
+        u.Building == null && u.Domain == MoveDomain.Air && u.Damage.Raw == 0 && u.MarkRadius.Raw == 0 && u.Sight >= ScoutSight && !u.Harvest && !u.Ability.IsCarrier;
+
+    private static readonly Fix64 ScoutSight = Fix64.FromInt(12);
+    private static readonly Fix64 WallReach = Fix64.FromInt(30);
+    private const int SiegeScoutFrom = 3;
+
+    /// <summary>Against a wall, with siege guns: one scout, if this factory makes it. Without it Rift Lances
+    /// walk into the turrets before they see them.</summary>
+    private static UnitCatalog.SpawnParams? SiegeScout(MatchWorld m, List<Unit> mine, List<UnitCatalog.SpawnParams> options, Aim aim) =>
+        aim.Siege && mine.Count(u => Blind(m, u)) >= SiegeScoutFrom
+            && options.FirstOrDefault(p => p.Domain == MoveDomain.Air && p.Damage.Raw == 0 && p.MarkRadius.Raw == 0 && p.Sight >= ScoutSight && p.Cost > 0) is { } eye
+            && !mine.Any(Scouting) && !mine.Any(u => u.Building?.Queue.Contains(eye.Id) == true) ? eye : null;
+
+    /// <summary>Takes the scouts out of the army: each hangs just inside its sight of the turret nearest the
+    /// siege guns, on their side of it, or over the guns.</summary>
+    private void Scout(int tick, MatchWorld m, List<Unit> mine, List<Unit> soldiers, List<Command> cmds)
     {
+        var eyes = soldiers.Where(Scouting).ToList();
+        if (eyes.Count == 0) return;
+        soldiers.RemoveAll(eyes.Contains);
+        var guns = mine.Where(u => Blind(m, u)).ToList();
+        if (guns.Count == 0) return;
+        Unit? wall = null, lead = null;
+        var bestD = WallReach * WallReach;
+        foreach (var e in m.Units.Units)
+        {
+            if (!Enemy(e) || e.Building == null || e.Damage.Raw <= 0 || (e.Targets & TargetMask.Ground) == 0) continue;
+            foreach (var g in guns)
+            {
+                var d = (g.Position - e.Position).LengthSquared;
+                if (d < bestD) { bestD = d; wall = e; lead = g; }
+            }
+        }
+        foreach (var eye in eyes)
+        {
+            var post = wall != null ? Toward(wall.Position, lead!.Position, eye.Sight.ToIntFloor() - 1) : guns[0].Position;
+            if ((eye.Position - post).Length > Fix64.FromInt(2)) cmds.Add(new MoveCommand(tick, Faction, new[] { eye.Id }, post, false));
+        }
+    }
+
+    /// <summary>Takes the ships out of the army. They guard the coast by their yard and, at strength,
+    /// sail to the water nearest the enemy's nearest building. While the side is under attack the waiting
+    /// ones stay in the army and help defend.</summary>
+    private void Fleet(int tick, MatchWorld m, bool attacked, List<Unit> soldiers, List<Command> cmds)
+    {
+        if (attacked)
+        {
+            soldiers.RemoveAll(u => u.Domain == MoveDomain.Naval && !Idle(m, u));
+            return;
+        }
         var fleet = soldiers.Where(u => u.Domain == MoveDomain.Naval).ToList();
         if (fleet.Count == 0) return;
         soldiers.RemoveAll(fleet.Contains);
@@ -375,17 +441,18 @@ public sealed partial class AiBrain
         _airWaves++;
     }
 
-    /// <summary>A fortress puts a turret beside each outpost yard that has none: which one, and where.</summary>
+    /// <summary>A fortress puts up to two turrets beside each outpost yard, artillery first (what comes for
+    /// an outpost outranges the rest): which one, and where.</summary>
     private (string Gun, FixVec2 At)? OutpostGuard(MatchWorld m, List<Unit> mine, FixVec2 home)
     {
         if (Plan is not { Fortress: true } plan) return null;
         string? gun = null;
-        foreach (var id in new[] { "hegemony-cannon-tower", "hegemony-bunker" })
+        foreach (var id in new[] { "hegemony-artillery-tower", "hegemony-cannon-tower", "hegemony-bunker" })
             if (gun == null && plan.BuildOrder.Contains(id) && ProductionRules.PrereqSatisfied(m.BuildingsCatalog, id, req => mine.Any(u => u.Building?.Id == req))) gun = id;
         if (gun == null) return null;
         foreach (var y in mine)
             if (y.Building is { ConstructionRemaining: 0 } b && m.BuildingsCatalog.Get(b.Id).Category == "construction-yard" && (y.Position - home).Length > Fix64.FromInt(24)
-                && !mine.Any(u => u.Building != null && m.BuildingsCatalog.Get(u.Building.Id).Category == "defense" && (u.Position - y.Position).Length <= Fix64.FromInt(20)))
+                && mine.Count(u => u.Building != null && m.BuildingsCatalog.Get(u.Building.Id).Category == "defense" && (u.Position - y.Position).Length <= Fix64.FromInt(20)) < OutpostTurrets)
                 return (gun, y.Position);
         return null;
     }

@@ -71,7 +71,7 @@ The Ascendant builds **Teleport Nodes** as its transport answer. Any friendly un
 | Skimmer | Scout | T1 | 10s | 700 | Light / Autocannon | **hovers over terrain**; fast raids |
 | **Glaive** | Main battle tank | T1 | 17s | 1225 | Light / Energy | fast, **phases**, low HP — the Ascendant baseline; also handles air |
 | Lance Platform | Light AT | T2 | 14s | 825 | Light / Energy | glass cannon vs Heavy |
-| Rift Lance | Artillery | T3 | 26s | 1375 | Light / Energy | **line damage** (pierces a row), range 14 |
+| Rift Lance | Artillery | T3 | 26s | 1375 | Light / Energy | **line damage** (pierces a row), damage 60, range 16: one cell past an Artillery Tower, but it sees only 8, so it needs a scout (Eye) |
 | Anchor | Support | T2 | 19s | 1225 | Light / — | **shields allies** in radius |
 | **Monolith** | Superheavy | T3 | 47s | 3450 | Heavy / Energy | the statement piece; slow exception to the fast rule |
 

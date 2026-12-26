@@ -22,10 +22,10 @@ public sealed record AiPlan(string Name, string[] BuildOrder)
     /// <summary>Plays behind its walls: crews its bunkers, meets attackers on its own line, sends cheap
     /// infantry out at guns that outrange the turrets, and puts a turret beside each outpost.</summary>
     public bool Fortress { get; init; }
-    /// <summary>Once an attack on the base is beaten, strike back with at least this many (0 = don't).</summary>
-    public int CounterAt { get; init; }
-    /// <summary>Late in the match: heavy vehicles gathered before the finishing push, or behind the
-    /// superweapon's shot when that comes first (0 = no late phase).</summary>
+    /// <summary>Late in the match: it saves its army for a finishing push, and goes (behind the
+    /// superweapon's shot if there is one) once that army is worth this percentage of the enemy's army and
+    /// ground turrets: right after an attack has broken on its walls (0 = no late phase). Small
+    /// counter-attacks before that only threw its tanks away.</summary>
     public int LatePush { get; init; }
     /// <summary>Sends anti-air along with its siege units, one per armed enemy aircraft. Coalition only: when
     /// Ascendant did it too it beat Hegemony 48-7.</summary>
@@ -38,6 +38,9 @@ public sealed record AiPlan(string Name, string[] BuildOrder)
     public bool Micro { get; init; }
     /// <summary>Strike aircraft gathered before they raid on their own (0 = they go with the army).</summary>
     public int AirWave { get; init; }
+    /// <summary>Harvesters it runs even with a single refinery (every side runs two per refinery). The rush pays
+    /// for its early attacks with a late second refinery; without this third harvester it starves.</summary>
+    public int Harvesters { get; init; }
     /// <summary>Ships gathered before the fleet sails (0 = not a naval plan; any ships guard the coast).</summary>
     public int FleetWave { get; init; }
 
@@ -69,7 +72,7 @@ public sealed record AiPlan(string Name, string[] BuildOrder)
             "hegemony-furnace", "hegemony-flak-cannon", "hegemony-furnace", "hegemony-siege-cannon", "hegemony-cannon-tower", "hegemony-furnace", "hegemony-artillery-tower",
             "hegemony-spotlight-bunker", "hegemony-furnace", "hegemony-war-factory", "hegemony-conscription-hall",
         })
-    { Favoured = "hegemony-war-factory", InfantryReserve = 300, HeavyShare = 3, Flak = true, Micro = true, Fortress = true, CounterAt = 10, LatePush = 12, FirstWave = 24 };
+    { Favoured = "hegemony-war-factory", InfantryReserve = 300, HeavyShare = 3, Flak = true, Micro = true, Fortress = true, LatePush = 110, FirstWave = 24 };
 
     public static readonly AiPlan CoalitionAir = new("airforce", new[]
         {
@@ -109,11 +112,11 @@ public sealed record AiPlan(string Name, string[] BuildOrder)
         }) { FirstWave = 12 },
         new("rush", new[]
         {
-            "ascendant-conduit", "ascendant-wellspring", "ascendant-manifold", "ascendant-conduit", "ascendant-forge", "ascendant-wellspring",
+            "ascendant-conduit", "ascendant-wellspring", "ascendant-manifold", "ascendant-conduit", "ascendant-forge",
             "ascendant-phase-turret", "ascendant-conduit", "ascendant-nexus", "ascendant-rift-node", "ascendant-conduit", "ascendant-aerie",
-            "ascendant-conduit", "ascendant-ascendancy", "ascendant-conduit", "ascendant-conduit", "ascendant-rift", "ascendant-skyward-spire",
+            "ascendant-conduit", "ascendant-ascendancy", "ascendant-wellspring", "ascendant-conduit", "ascendant-conduit", "ascendant-rift", "ascendant-skyward-spire",
             "ascendant-teleport-node", "ascendant-conduit", "ascendant-forge", "ascendant-manifold",
-        }) { FirstWave = 5 },
+        }) { FirstWave = 5, Harvesters = 3 },
         new("air", new[]
         {
             "ascendant-conduit", "ascendant-wellspring", "ascendant-manifold", "ascendant-conduit", "ascendant-forge", "ascendant-wellspring",

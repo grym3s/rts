@@ -283,6 +283,109 @@ public class AiTests
     }
 
     [Fact]
+    public void Waiting_ships_defend_their_own_base()
+    {
+        var m = Playing(0, AiPlan.CoalitionNavy);
+        Run(m, 60 * SimWorld.TicksPerSecond);
+        var home = Home(m, 0);
+        var sea = Enumerable.Range(0, m.Map.Width * m.Map.Height).Select(i => (X: i % m.Map.Width, Y: i / m.Map.Width))
+            .Where(c => m.Map.IsWalkable(c.X, c.Y, MoveDomain.Naval)).OrderBy(c => (GameMap.CellCenter(c.X, c.Y) - home).LengthSquared).First();
+        var ship = Spawn(m, 0, "cutter", GameMap.CellCenter(sea.X, sea.Y));
+        Assert.Equal(MoveDomain.Naval, ship.Domain);
+        for (var i = 0; i < 60 && (i < 3 || m.Orders.ContainsKey(ship.Id)); i++) Run(m, SimWorld.TicksPerSecond); // it sails to where the fleet gathers
+        Assert.False(ship.AttackMoving); // one ship is no fleet: it waits
+        // on the far side of the base, out of the ship's sight: only an order brings it over
+        var away = home - ship.Position;
+        var raider = Spawn(m, 1, "bulwark", home + away * (Fix64.FromInt(12) / away.Length));
+        raider.Hp = Fix64.FromInt(20_000);
+        Assert.True((raider.Position - ship.Position).Length > ship.Sight + Fix64.FromInt(2), $"{(raider.Position - ship.Position).Length.ToDouble()} sight {ship.Sight.ToDouble()} sea {away.Length.ToDouble()}");
+        var answered = false;
+        for (var i = 0; i < 5 * SimWorld.TicksPerSecond && !answered; i++)
+        {
+            Run(m, 1);
+            answered = ship.AttackMoving;
+        }
+        Assert.True(answered, "the ship sat the attack out");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Only_a_fortress_leaves_its_outpost_to_turrets(bool fortress)
+    {
+        var (faction, tank, yard) = (1, "bulwark", "hegemony-construction-yard");
+        var m = Playing(faction, fortress ? AiPlan.HegemonyTurtle : AiPlan.Hegemony);
+        Run(m, 60 * SimWorld.TicksPerSecond);
+        var home = Home(m, faction);
+        var vein = m.Econ.Veins.Where(v => (v.Position - home).Length > Fix64.FromInt(48)).OrderBy(v => (v.Position - home).LengthSquared).First();
+        var outpost = PutBuilding(m, yard, vein.Position + new FixVec2(Fix64.FromInt(6), Fix64.FromInt(6)));
+        var unit = Spawn(m, faction, tank, AiBrain.FindWayOut(m, home));
+        var start = (unit.Position - outpost.Position).Length;
+        Run(m, 15 * SimWorld.TicksPerSecond);
+        var went = start - (unit.Position - outpost.Position).Length > Fix64.FromInt(8);
+        Assert.Equal(!fortress, went);
+    }
+
+    [Fact]
+    public void A_siege_gun_gets_a_scout_that_sees_the_wall_for_it()
+    {
+        var m = Playing(2, AiPlan.Ascendant[0]);
+        Run(m, 60 * SimWorld.TicksPerSecond);
+        var wall = AiBrain.FindWayOut(m, Home(m, 2));
+        var towers = Enumerable.Range(0, 5).Select(i => PutBuilding(m, "hegemony-cannon-tower", Home(m, 2) + (wall - Home(m, 2)) * Fix64.FromInt(2) + new FixVec2(Fix64.FromInt(3 * i), Fix64.Zero))).ToList();
+        for (var i = 0; i < 4; i++) Spawn(m, 2, "rift-lance", Home(m, 2) + new FixVec2(Fix64.FromInt(i), Fix64.FromInt(6)));
+        m.Econ.Deposit(2, 5000);
+        var eye = false;
+        PutBuilding(m, "ascendant-aerie", Home(m, 2) + new FixVec2(Fix64.FromInt(6), Fix64.Zero));
+        for (var i = 0; i < 120 && !eye; i++)
+        {
+            Run(m, SimWorld.TicksPerSecond);
+            eye = m.Units.Units.Any(u => u.Faction == 2 && u.TypeId == "eye" && towers.Any(t => (t.Position - u.Position).Length <= u.Sight));
+        }
+        Assert.True(eye, "nobody looks at the wall for the guns");
+    }
+
+    [Fact]
+    public void A_turtle_holds_its_push_until_its_army_is_worth_more_than_the_rivals()
+    {
+        var m = Playing(1, AiPlan.HegemonyTurtle);
+        foreach (var u in m.Units.Units) if (u.Faction != 1) u.Hp = Fix64.FromInt(1_000_000); // still there when the late phase starts
+        Run(m, 9 * 60 * SimWorld.TicksPerSecond);
+        var home = Home(m, 1);
+        var line = AiBrain.FindWayOut(m, home);
+        var waves = m.Ai.Waves;
+        var rivals = new List<Unit>();
+        foreach (var f in new[] { 0, 2 })
+        {
+            var at = m.Units.Units.First(u => u.Faction == f).Position;
+            for (var i = 0; i < 60; i++) rivals.Add(Spawn(m, f, f == 0 ? "lancer-mbt" : "rift-lance", at + new FixVec2(Fix64.Ratio(i % 8, 2), Fix64.Ratio(i / 8, 2))));
+        }
+        for (var i = 0; i < 12; i++) Spawn(m, 1, "bulwark", line + new FixVec2(Fix64.FromInt(i % 4), Fix64.FromInt(i / 4)));
+        Run(m, 20 * SimWorld.TicksPerSecond);
+        Assert.Equal(waves, m.Ai.Waves);
+        foreach (var u in rivals) u.Hp = Fix64.Zero;
+        Run(m, 20 * SimWorld.TicksPerSecond);
+        Assert.True(m.Ai.Waves > waves, "it never went");
+    }
+
+    [Fact]
+    public void The_rush_runs_three_harvesters_on_one_refinery_and_builds_its_second_late()
+    {
+        var rush = AiPlan.Ascendant.Single(p => p.Name == "rush");
+        var second = rush.BuildOrder.ToList().LastIndexOf("ascendant-wellspring");
+        Assert.All(AiPlan.Ascendant.Where(p => p.Name != "rush"), p => Assert.True(p.BuildOrder.ToList().LastIndexOf("ascendant-wellspring") < second));
+        var m = Playing(2, rush);
+        var three = false;
+        for (var i = 0; i < 6 * 60 && !three; i++)
+        {
+            Run(m, SimWorld.TicksPerSecond);
+            three = m.Units.Units.Count(u => u.Faction == 2 && u.Harvest && u.Building == null) >= 3
+                && m.Units.Units.Count(u => u.Faction == 2 && u.Building?.Id == "ascendant-wellspring") == 1;
+        }
+        Assert.True(three, "no third harvester on the first refinery");
+    }
+
+    [Fact]
     public void A_navy_launches_a_fleet_with_a_carrier_that_sails_for_the_enemy()
     {
         var m = Skirmish(0, 1);

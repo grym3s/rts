@@ -153,15 +153,17 @@ public sealed partial class AiBrain
         var refineries = mine.Count(u => u.Building != null && m.UnitsCatalog.IsRefinery(u.Building.Id));
         // never spend the price of the next harvester on the army: a side without one is out of the game
         var spare = refineries > 0 && !oreGone ? m.UnitsCatalog.All.Where(p => p.Harvest && p.Faction == Faction).Select(p => p.Cost).DefaultIfEmpty(0).Min() : 0;
-        var saving = Plan is { InfantryReserve: > 0, Favoured: { } fav } && mine.Any(u => u.Building is { ConstructionRemaining: 0 } f && f.Id == fav);
-        foreach (var b in mine.OrderBy(u => u.Building != null && u.Building.Id == Plan?.Favoured ? 0 : 1)) // stable: roster order after it
+        // an air or navy plan under attack puts its money into ground troops first
+        var raided = _attacked > 0 && SmallArmy;
+        var saving = !raided && Plan is { InfantryReserve: > 0, Favoured: { } fav } && mine.Any(u => u.Building is { ConstructionRemaining: 0 } f && f.Id == fav);
+        foreach (var b in mine.OrderBy(u => u.Building != null && u.Building.Id == Plan?.Favoured ? raided ? 2 : 0 : 1)) // stable: roster order after it
         {
             if (b.Building is not { ConstructionRemaining: 0 } bs || bs.Queue.Count >= depth) continue;
             var options = m.UnitsCatalog.All.Where(p => p.BuiltFrom == bs.Id).ToList();
             if (options.Count == 0) continue;
             if (options.FirstOrDefault(p => p.Harvest) is { } hv)
             {
-                if (harvesters < refineries * 2 && credits >= hv.Cost + (harvesters < 2 ? 0 : 300))
+                if (harvesters < Math.Max(refineries * 2, refineries > 0 ? Plan?.Harvesters ?? 0 : 0) && credits >= hv.Cost + (harvesters < 2 ? 0 : 300))
                 {
                     cmds.Add(new TrainCommand(tick, Faction, b.Id, hv.Id));
                     credits -= hv.Cost;
@@ -169,7 +171,7 @@ public sealed partial class AiBrain
                 }
                 continue;
             }
-            if ((Lookout(m, mine, options) ?? Repairer(mine, options) ?? Saboteur(mine, options, focus) ?? Spotter(mine, options, focus)) is { } eye && eye.Cost + spare <= credits)
+            if ((Lookout(m, mine, options) ?? SiegeScout(m, mine, options, focus) ?? Repairer(mine, options) ?? Saboteur(mine, options, focus) ?? Spotter(mine, options, focus)) is { } eye && eye.Cost + spare <= credits)
             {
                 cmds.Add(new TrainCommand(tick, Faction, b.Id, eye.Id));
                 credits -= eye.Cost;
@@ -189,10 +191,11 @@ public sealed partial class AiBrain
         var soldiers = mine.Where(u => u.Building == null && u.Inside == EntityId.None && u.CarrierId == EntityId.None
             && (u.Damage.Raw > 0 || u.Ability.IsCarrier || u.Ability.ShieldPercent > 0 || u.MarkRadius.Raw > 0 || u.Ability.DetectRadius.Raw > 0) && !u.Harvest && u.DeploysTo == null).ToList();
         Watch(tick, m, mine, soldiers, cmds);
+        Scout(tick, m, mine, soldiers, cmds);
         Repairers(tick, m, mine, home, soldiers, cmds);
         // ships and an air plan's strike aircraft fight as groups of their own
-        Fleet(tick, m, soldiers, cmds);
         var threat = Threat(m, mine);
+        Fleet(tick, m, threat != null, soldiers, cmds);
         Wing(tick, m, home, threat != null, soldiers, cmds);
         Spies(tick, m, mine, home, soldiers, cmds);
         HuntRepairers(tick, m, soldiers, cmds);
@@ -202,7 +205,6 @@ public sealed partial class AiBrain
             CrewBunkers(tick, m, mine, soldiers, oreGone && credits < 1000 && threat == null && !mine.Any(u => u.Building is { Queue.Count: > 0 }), cmds);
             Sortie(tick, m, mine, home, soldiers, cmds);
         }
-        var broke = threat == null && _attacked >= 4;
         _attacked = threat != null ? _attacked + 1 : 0;
         if (threat != null)
         {
@@ -221,7 +223,7 @@ public sealed partial class AiBrain
             // no more money is coming: waiting for a full wave would be waiting for ever
             var lastPush = gathered > 0 && oreGone && credits < 1000 && !mine.Any(u => u.Building is { Queue.Count: > 0 });
             var full = WaveReady(m, mine, soldiers, rally, gathered, focus);
-            if ((full || lastPush || broke && Plan is { CounterAt: > 0 } p && gathered >= p.CounterAt) && Target(m, home) is { } target)
+            if ((full || lastPush) && Target(m, home) is { } target)
             {
                 cmds.Add(new AttackMoveCommand(tick, Faction, soldiers.Select(u => u.Id).ToArray(), target.Position, false));
                 Waves++;
@@ -233,7 +235,7 @@ public sealed partial class AiBrain
             if (SuperweaponSystem.Ready(sw, tick) && (Plan is { LatePush: > 0 } ? Target(m, home) : Costliest(m)) is { } t)
             {
                 cmds.Add(new FireCommand(tick, Faction, sw.Id, t.Position));
-                if (Plan is { LatePush: > 0 } && soldiers.Count >= 8)
+                if (Plan is { LatePush: > 0 } && soldiers.Count >= PushParty && Upper(m, soldiers))
                 {
                     cmds.Add(new AttackMoveCommand(tick, Faction, soldiers.Select(u => u.Id).ToArray(), t.Position, false)); // in behind the shot
                     Waves++;
@@ -258,10 +260,13 @@ public sealed partial class AiBrain
     /// <summary>A yard further than this from the first one is an outpost.</summary>
     private static readonly Fix64 OutpostFrom = Fix64.FromInt(24);
 
-    /// <summary>Where the ground army of an air or navy plan gathers: in front of its newest outpost. Those
-    /// plans keep few ground troops, and without them there the outposts and their harvesters are lost.</summary>
+    /// <summary>A plan whose money goes to planes or ships, so it keeps few ground troops.</summary>
+    private bool SmallArmy => Plan is { AirWave: > 0 } or { FleetWave: > 0 };
+
+    /// <summary>Where the ground army gathers once there is an outpost: in front of the newest one, or it and
+    /// its harvesters are lost to every small raid. A fortress stays home; a turret guards its outposts.</summary>
     private FixVec2? Post(MatchWorld m, List<Unit> mine, FixVec2 home) =>
-        Plan is { AirWave: > 0 } or { FleetWave: > 0 }
+        Plan is { Fortress: false }
             && mine.LastOrDefault(u => u.Building is { } b && m.BuildingsCatalog.Get(b.Id).Category == "construction-yard" && (u.Position - home).Length > OutpostFrom) is { } outpost
             ? Toward(outpost.Position, Centre(m), 7) : null;
 
