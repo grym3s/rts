@@ -13,6 +13,10 @@ mono_crash.*.json
 # Drive-backed binaries (docs/asset-storage.md): .glb models live in Google
 # Drive 'RTS Assets', fetched with rclone; never committed to GitHub.
 *.glb
+# .blend sources, preview/review renders and asset sheets likewise. The one
+# tracked UI png stays tracked — ignore rules only bite untracked files.
+*.blend
+*.png
 
 # OS / editors
 .DS_Store

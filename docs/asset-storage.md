@@ -34,3 +34,14 @@ Use one Drive subfolder per asset ID and mirror `art/export/<asset-id>/`.
 1. Fetch models from Drive, not from a GitHub checkout. A fresh clone may contain no models.
 2. Store new or updated binaries in Drive. Do not commit new `.glb`, `.blend`, or audio binaries to GitHub.
 3. Manifests and `CONTEXT.md` files stay in the repo. They describe assets; they do not replace them.
+
+## Sync script
+
+`art/sync-assets.sh` (also `make asset-sync`) pulls the Drive binaries into the repo mirror:
+`gdrive:RTS Assets/game/assets` → `game/assets/` and `gdrive:RTS Assets/art/export` →
+`art/export/`. `.blend` sources stay on Drive. Upload one subtree with
+`art/sync-assets.sh --push <subtree>`.
+
+Run `make asset-sync` after a fresh clone and before `make godot-test`: the model coverage
+check (`res://render/model-coverage.tscn`, wired into `godot-test`) fails when a unit id's
+fallback key matches an archetype whose GLB was never fetched.

@@ -9,7 +9,7 @@ else
 DOTNET := dotnet
 endif
 
-.PHONY: asset-build asset-install
+.PHONY: asset-build asset-install asset-sync
 
 test:
 	$(DOTNET) test sim/tests/Sim.Tests.csproj --nologo
@@ -31,6 +31,9 @@ asset-install:
 	@test -n "$(ASSET_ID)" || (echo "Set ASSET_ID, e.g. make asset-install ASSET_ID=rifleman" >&2; exit 2)
 	art/build-asset.sh "$(ASSET_ID)" --install
 
+asset-sync:
+	@art/sync-assets.sh
+
 scenario:
 	$(DOTNET) run --project tools/scenario/Scenario.csproj -- $(S)
 
@@ -48,6 +51,7 @@ godot-test:
 	godot --path game --headless --import --quit
 	godot --path game --headless --quit
 	godot --path game --headless -- --smoke | grep -q "SMOKE PASS"
+	godot --path game --headless res://render/model-coverage.tscn | grep -q "MODEL_COVERAGE PASS"
 
 # Release exports need 4.7.2.stable.mono templates and Drive-synced .glb assets first:
 #   rclone copy "gdrive:RTS Assets/game/assets" game/assets/
