@@ -22,11 +22,14 @@ public sealed record AiPlan(string Name, string[] BuildOrder)
     /// <summary>Plays behind its walls: crews its bunkers, meets attackers on its own line, sends cheap
     /// infantry out at guns that outrange the turrets, and puts a turret beside each outpost.</summary>
     public bool Fortress { get; init; }
-    /// <summary>Late in the match: it saves its army for a finishing push, and goes (behind the
-    /// superweapon's shot if there is one) once that army is worth this percentage of the enemy's army and
-    /// ground turrets: right after an attack has broken on its walls (0 = no late phase). Small
-    /// counter-attacks before that only threw its tanks away.</summary>
-    public int LatePush { get; init; }
+    /// <summary>Minute at which a fortress leaves its walls and fights like any other plan (`Marching`; 0 = never).
+    /// Waiting longer, or for a stronger army than the enemy's, only let its income run out first.</summary>
+    public int MarchAt { get; init; }
+    /// <summary>The same plan once it marches: the army guards the newest outpost and goes out in waves from 12 up.
+    /// No Micro: pulling hurt tanks back home only breaks up the attack.</summary>
+    public AiPlan Marching() => this with { Fortress = false, FirstWave = 12, Micro = false };
+    /// <summary>Ore near its yards under which it founds an outpost.</summary>
+    public int ExpandAt { get; init; } = AiBrain.LowOre;
     /// <summary>Sends anti-air along with its siege units, one per armed enemy aircraft. Coalition only: when
     /// Ascendant did it too it beat Hegemony 48-7.</summary>
     public bool Escort { get; init; }
@@ -63,7 +66,7 @@ public sealed record AiPlan(string Name, string[] BuildOrder)
         })
     { Favoured = "hegemony-war-factory", InfantryReserve = 300, HeavyShare = 3, Flak = true };
 
-    /// <summary>Walls first, then one finishing blow. Loses to artillery with a spotter and to massed aircraft.</summary>
+    /// <summary>Walls first, a second income early, then wave after wave of tanks. Loses to artillery with a spotter and to massed aircraft.</summary>
     public static readonly AiPlan HegemonyTurtle = new("turtle", new[]
         {
             "hegemony-furnace", "hegemony-refinery", "hegemony-conscription-hall", "hegemony-furnace", "hegemony-war-factory", "hegemony-refinery",
@@ -72,7 +75,7 @@ public sealed record AiPlan(string Name, string[] BuildOrder)
             "hegemony-furnace", "hegemony-flak-cannon", "hegemony-furnace", "hegemony-siege-cannon", "hegemony-cannon-tower", "hegemony-furnace", "hegemony-artillery-tower",
             "hegemony-spotlight-bunker", "hegemony-furnace", "hegemony-war-factory", "hegemony-conscription-hall",
         })
-    { Favoured = "hegemony-war-factory", InfantryReserve = 300, HeavyShare = 3, Flak = true, Micro = true, Fortress = true, LatePush = 110, FirstWave = 24 };
+    { Favoured = "hegemony-war-factory", InfantryReserve = 300, HeavyShare = 3, Flak = true, Micro = true, Fortress = true, MarchAt = 9, ExpandAt = 70_000, FirstWave = 24 };
 
     public static readonly AiPlan CoalitionAir = new("airforce", new[]
         {

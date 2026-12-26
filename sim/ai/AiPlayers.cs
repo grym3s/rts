@@ -82,9 +82,11 @@ public sealed partial class AiBrain
     public void Think(int tick, MatchWorld m, List<Command> cmds)
     {
         var units = m.Units;
-        var mine = units.Units.Where(u => u.Faction == Faction && u.Hp.Raw > 0).ToList();
+        // the rig is never part of the base: nobody defends it like one or builds around it (AiRig)
+        var mine = units.Units.Where(u => u.Faction == Faction && u.Hp.Raw > 0 && !u.Ability.HoldCapture).ToList();
         if (mine.Count == 0) return;
         Plan ??= AiPlan.For(Faction, m.World.Rng);
+        if (Plan is { Fortress: true, MarchAt: > 0 } && tick >= Plan.MarchAt * 60 * SimWorld.TicksPerSecond) Plan = Plan.Marching();
         var yard = mine.FirstOrDefault(u => u.Building is { } b && m.BuildingsCatalog.Get(b.Id).Category == "construction-yard");
         var credits = m.Econ.Credits(Faction);
 
@@ -106,7 +108,7 @@ public sealed partial class AiBrain
         var outpost = Expand(tick, m, mine, home, cmds, ref credits);
 
         var oreGone = m.Econ.Veins.Sum(v => (long)v.Pool) < NoOre;
-        var focus = Focus(tick, m, home, oreGone);
+        var focus = Focus(tick, m, home);
 
         // 2. build: one at a time (two when rich), power first when the next building would sink it
         if (yard != null && mine.Count(u => u.Building is { ConstructionRemaining: > 0 }) < Sites(credits))
@@ -171,7 +173,7 @@ public sealed partial class AiBrain
                 }
                 continue;
             }
-            if ((Lookout(m, mine, options) ?? SiegeScout(m, mine, options, focus) ?? Repairer(mine, options) ?? Saboteur(mine, options, focus) ?? Spotter(mine, options, focus)) is { } eye && eye.Cost + spare <= credits)
+            if ((Lookout(m, mine, options) ?? SiegeScout(m, mine, options, focus) ?? Repairer(mine, options) ?? Saboteur(mine, options, focus) ?? Spotter(mine, options, focus) ?? RigEngineer(m, mine, options)) is { } eye && eye.Cost + spare <= credits)
             {
                 cmds.Add(new TrainCommand(tick, Faction, b.Id, eye.Id));
                 credits -= eye.Cost;
@@ -195,11 +197,12 @@ public sealed partial class AiBrain
         Repairers(tick, m, mine, home, soldiers, cmds);
         // ships and an air plan's strike aircraft fight as groups of their own
         var threat = Threat(m, mine);
+        Rig(tick, m, threat != null, soldiers, cmds);
         Fleet(tick, m, threat != null, soldiers, cmds);
         Wing(tick, m, home, threat != null, soldiers, cmds);
         Spies(tick, m, mine, home, soldiers, cmds);
         HuntRepairers(tick, m, soldiers, cmds);
-        Micro(tick, m, mine, home, threat, focus.Late, soldiers, cmds);
+        Micro(tick, m, mine, home, threat, soldiers, cmds);
         if (Plan is { Fortress: true })
         {
             CrewBunkers(tick, m, mine, soldiers, oreGone && credits < 1000 && threat == null && !mine.Any(u => u.Building is { Queue.Count: > 0 }), cmds);
@@ -220,8 +223,9 @@ public sealed partial class AiBrain
             var away = idle.Where(u => (u.Position - rally).Length > Fix64.FromInt(6)).Select(u => u.Id).ToArray();
             if (away.Length > 0) cmds.Add(new MoveCommand(tick, Faction, away, rally, false));
             var gathered = soldiers.Count(u => (u.Position - rally).Length <= Fix64.FromInt(8));
-            // no more money is coming: waiting for a full wave would be waiting for ever
-            var lastPush = gathered > 0 && oreGone && credits < 1000 && !mine.Any(u => u.Building is { Queue.Count: > 0 });
+            // no more money is coming: waiting for a full wave would be waiting for ever. With the rig's
+            // trickle it saves up a squad each time, or one by one they die at the turrets
+            var lastPush = gathered >= (HoldsRig(m) ? RigSquad : 1) && oreGone && credits < 1000 && !mine.Any(u => u.Building is { Queue.Count: > 0 });
             var full = WaveReady(m, mine, soldiers, rally, gathered, focus);
             if ((full || lastPush) && Target(m, home) is { } target)
             {
@@ -232,15 +236,8 @@ public sealed partial class AiBrain
 
         // 6. superweapons
         foreach (var sw in mine)
-            if (SuperweaponSystem.Ready(sw, tick) && (Plan is { LatePush: > 0 } ? Target(m, home) : Costliest(m)) is { } t)
-            {
+            if (SuperweaponSystem.Ready(sw, tick) && Costliest(m) is { } t)
                 cmds.Add(new FireCommand(tick, Faction, sw.Id, t.Position));
-                if (Plan is { LatePush: > 0 } && soldiers.Count >= PushParty && Upper(m, soldiers))
-                {
-                    cmds.Add(new AttackMoveCommand(tick, Faction, soldiers.Select(u => u.Id).ToArray(), t.Position, false)); // in behind the shot
-                    Waves++;
-                }
-            }
     }
 
     /// <summary>Credits at which it builds three buildings at once: the opening income outruns one site
@@ -314,7 +311,7 @@ public sealed partial class AiBrain
         }
         long ore = 0;
         foreach (var v in m.Econ.Veins) if (yards.Any(y => (y.Position - v.Position).Length <= HomeOre)) ore += v.Pool;
-        if (field == null || ore >= LowOre || yards.Count >= MaxYards) return null;
+        if (field == null || ore >= (Plan?.ExpandAt ?? LowOre) || yards.Count >= MaxYards) return null;
         if (mine.Count(u => u.Harvest && u.Building == null) < 2) return null; // harvesters first: saving for an MCV with nothing earning never ends
         if (m.UnitsCatalog.All.FirstOrDefault(p => p.DeploysTo != null && p.Faction == Faction) is not { } kind) return null;
         if (mine.Any(u => u.Building is { } b && b.Queue.Contains(kind.Id))) return null;
@@ -414,7 +411,7 @@ public sealed partial class AiBrain
                     var d = (at - front).LengthSquared;
                     if (best != null && (forward ? d >= bestD : d <= bestD)) continue;
                     var v = ProductionSystem.CheckPlace(m.BuildingsCatalog, m.Units, m.Map, Faction, id, at, int.MaxValue);
-                    if (v.Verdict == ProductionSystem.PlaceVerdict.Ok) { best = at; bestD = d; }
+                    if (v.Verdict == ProductionSystem.PlaceVerdict.Ok && (bp.OnWater || !Cuts(m.Map, ox, oy, bp.FootprintW, bp.FootprintH))) { best = at; bestD = d; }
                 }
             if (best != null) return best;
         }
@@ -428,6 +425,34 @@ public sealed partial class AiBrain
             for (var x = ox - 1; x <= ox + w; x++)
                 if (map.StructureAt(x, y) >= 0) return true;
         return false;
+    }
+
+    /// <summary>How far around a building ground units may have to walk to get past it.</summary>
+    private const int DetourCells = 10;
+
+    /// <summary>With this footprint filled, some open ground beside it could no longer be reached from the rest
+    /// without a detour of more than DetourCells: the building would plug a passage. Sides used to wall
+    /// themselves in at the map's narrow strips, and then no army ever got out again.</summary>
+    public static bool Cuts(GameMap map, int ox, int oy, int w, int h)
+    {
+        var (x0, y0, x1, y1) = (ox - DetourCells, oy - DetourCells, ox + w + DetourCells, oy + h + DetourCells);
+        bool Free(int x, int y) => x >= x0 && y >= y0 && x < x1 && y < y1
+            && !(x >= ox && x < ox + w && y >= oy && y < oy + h) && map.IsWalkable(x, y, MoveDomain.Land);
+        var beside = new List<(int X, int Y)>();
+        for (var y = oy - 1; y <= oy + h; y++)
+            for (var x = ox - 1; x <= ox + w; x++)
+                if (Free(x, y)) beside.Add((x, y));
+        if (beside.Count == 0) return false;
+        var seen = new HashSet<(int, int)> { beside[0] };
+        var next = new Queue<(int X, int Y)>();
+        next.Enqueue(beside[0]);
+        while (next.Count > 0)
+        {
+            var (x, y) = next.Dequeue();
+            foreach (var c in new[] { (x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1) })
+                if (Free(c.Item1, c.Item2) && seen.Add(c)) next.Enqueue(c);
+        }
+        return !beside.All(c => seen.Contains(c));
     }
 
     private Unit? Threat(MatchWorld m, List<Unit> mine)
@@ -444,17 +469,18 @@ public sealed partial class AiBrain
         return null;
     }
 
-    /// <summary>The nearest enemy building (not neutral), else the nearest enemy unit.</summary>
+    /// <summary>The nearest enemy building (not neutral), else the nearest enemy unit, else the rig: a party
+    /// takes that one, shooting it only wrecks it.</summary>
     private Unit? Target(MatchWorld m, FixVec2 from)
     {
-        foreach (var buildings in new[] { true, false })
+        foreach (var pass in new[] { 0, 1, 2 }) // buildings, units, the rig
         {
             Unit? best = null;
             var bestD = Fix64.Zero;
             foreach (var e in m.Units.Units)
             {
                 if (e.Faction == Faction || e.Faction == Factions.Neutral || e.Hp.Raw <= 0 || e.Inside != EntityId.None) continue;
-                if ((e.Building != null) != buildings) continue;
+                if ((e.Ability.HoldCapture ? 2 : e.Building != null ? 0 : 1) != pass) continue;
                 var d = (e.Position - from).LengthSquared;
                 if (best == null || d < bestD) { best = e; bestD = d; }
             }

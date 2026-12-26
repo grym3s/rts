@@ -345,27 +345,109 @@ public class AiTests
         Assert.True(eye, "nobody looks at the wall for the guns");
     }
 
-    [Fact]
-    public void A_turtle_holds_its_push_until_its_army_is_worth_more_than_the_rivals()
+    [Theory]
+    [InlineData(2, true)]
+    [InlineData(0, false)]
+    public void A_turtle_attacks_with_a_dozen_tanks_only_once_it_marches(int marchAt, bool goes)
     {
-        var m = Playing(1, AiPlan.HegemonyTurtle);
-        foreach (var u in m.Units.Units) if (u.Faction != 1) u.Hp = Fix64.FromInt(1_000_000); // still there when the late phase starts
-        Run(m, 9 * 60 * SimWorld.TicksPerSecond);
+        Assert.Equal(9, AiPlan.HegemonyTurtle.MarchAt);
+        var m = Playing(1, AiPlan.HegemonyTurtle with { MarchAt = marchAt });
+        Run(m, 2 * 60 * SimWorld.TicksPerSecond);
+        // on the open ground where the army gathers, 10 cells toward the way out
         var home = Home(m, 1);
-        var line = AiBrain.FindWayOut(m, home);
-        var waves = m.Ai.Waves;
-        var rivals = new List<Unit>();
-        foreach (var f in new[] { 0, 2 })
+        var way = AiBrain.FindWayOut(m, home) - home;
+        var rally = home + way * (Fix64.FromInt(10) / way.Length);
+        var open = Enumerable.Range(0, m.Map.Width * m.Map.Height).Select(i => (X: i % m.Map.Width, Y: i / m.Map.Width))
+            .Where(c => m.Map.IsWalkable(c.X, c.Y, MoveDomain.Land)).OrderBy(c => (GameMap.CellCenter(c.X, c.Y) - rally).LengthSquared).Take(18).ToList(); // four of them go to the oil rig
+        foreach (var c in open) Spawn(m, 1, "bulwark", GameMap.CellCenter(c.X, c.Y));
+        Run(m, 30 * SimWorld.TicksPerSecond);
+        Assert.Equal(goes, m.Ai.Waves > 0);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_turtle_goes_for_new_ore_while_a_tank_plan_still_waits(bool turtle)
+    {
+        var m = Playing(1, turtle ? AiPlan.HegemonyTurtle : AiPlan.Hegemony);
+        Run(m, 60 * SimWorld.TicksPerSecond);
+        var home = Home(m, 1);
+        m.Econ.Deposit(1, 20_000);
+        var went = false;
+        for (var i = 0; i < 6 * 60 && !went; i++)
         {
-            var at = m.Units.Units.First(u => u.Faction == f).Position;
-            for (var i = 0; i < 60; i++) rivals.Add(Spawn(m, f, f == 0 ? "lancer-mbt" : "rift-lance", at + new FixVec2(Fix64.Ratio(i % 8, 2), Fix64.Ratio(i / 8, 2))));
+            var near = m.Econ.Veins.Where(v => (v.Position - home).Length <= Fix64.FromInt(48)).ToList();
+            foreach (var v in near) v.Pool = 55_000 / near.Count; // neither rich nor low
+            Run(m, SimWorld.TicksPerSecond);
+            went = m.Units.Units.Any(u => u.Faction == 1 && u.Building?.Queue.Contains("foundry-crawler") == true);
         }
-        for (var i = 0; i < 12; i++) Spawn(m, 1, "bulwark", line + new FixVec2(Fix64.FromInt(i % 4), Fix64.FromInt(i / 4)));
-        Run(m, 20 * SimWorld.TicksPerSecond);
-        Assert.Equal(waves, m.Ai.Waves);
-        foreach (var u in rivals) u.Hp = Fix64.Zero;
-        Run(m, 20 * SimWorld.TicksPerSecond);
-        Assert.True(m.Ai.Waves > waves, "it never went");
+        Assert.Equal(turtle, went);
+    }
+
+    [Theory]
+    [InlineData(22, 4, false)] // a free lane on both sides
+    [InlineData(20, 4, false)] // against one wall: the other side is open
+    [InlineData(20, 7, true)]  // wall to wall
+    [InlineData(40, 5, false)] // open ground
+    public void A_building_may_not_plug_a_passage(int y, int size, bool cuts)
+    {
+        // open ground left and right, joined by a passage 7 cells high (rows 20 to 26) and 12 long
+        var rows = Enumerable.Range(0, 48).Select(r => r is >= 20 and <= 26 || r >= 38 ? new string('.', 48) : new string('.', 18) + new string('#', 12) + new string('.', 18));
+        var m = new Arena(map: $$"""{"width":48,"height":48,"terrain":["{{string.Join("\",\"", rows)}}"]}""").M;
+        Assert.Equal(cuts, AiBrain.Cuts(m.Map, 22, y, size, size));
+    }
+
+    [Fact]
+    public void A_second_building_may_not_close_the_lane_the_first_one_left()
+    {
+        var rows = Enumerable.Range(0, 48).Select(r => r is >= 20 and <= 26 ? new string('.', 48) : new string('.', 18) + new string('#', 12) + new string('.', 18));
+        var m = new Arena(map: $$"""{"width":48,"height":48,"terrain":["{{string.Join("\",\"", rows)}}"]}""").M;
+        PutBuilding(m, "hegemony-furnace", At(23, 21)); // 3x3 on rows 20 to 22
+        Assert.False(m.Map.IsWalkable(23, 20));
+        Assert.True(AiBrain.Cuts(m.Map, 25, 23, 4, 4));
+        Assert.False(AiBrain.Cuts(m.Map, 25, 24, 2, 2));
+    }
+
+    private static Unit TheRig(MatchWorld m) => m.Units.Units.Single(u => u.Ability.HoldCapture);
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void A_side_takes_the_oil_rig_with_part_of_its_army_and_leaves_a_guard(int faction)
+    {
+        var m = Playing(faction, AiPlan.Of(faction)[0]);
+        Run(m, 60 * SimWorld.TicksPerSecond);
+        var spot = Home(m, faction);
+        for (var i = 0; i < 10; i++) Spawn(m, faction, faction switch { 0 => "rifleman", 1 => "conscript", _ => "adept" }, AiBrain.FindWayOut(m, spot));
+        for (var i = 0; i < 4 * 60 && TheRig(m).Faction != faction; i++) Run(m, SimWorld.TicksPerSecond);
+        Assert.Equal(faction, TheRig(m).Faction);
+        Run(m, 30 * SimWorld.TicksPerSecond);
+        Assert.InRange(m.Units.Units.Count(u => u.Faction == faction && u.Building == null && (u.Position - TheRig(m).Position).Length <= Fix64.FromInt(8)), 1, 8);
+    }
+
+    [Fact]
+    public void A_turtle_leaves_the_oil_rig_alone_until_it_marches()
+    {
+        var m = Playing(1, AiPlan.HegemonyTurtle with { MarchAt = 5 });
+        Run(m, 60 * SimWorld.TicksPerSecond);
+        for (var i = 0; i < 10; i++) Spawn(m, 1, "conscript", AiBrain.FindWayOut(m, Home(m, 1)));
+        Run(m, 4 * 60 * SimWorld.TicksPerSecond - 1);
+        Assert.Equal(Factions.Neutral, TheRig(m).Faction);
+        for (var i = 0; i < 4 * 60 && TheRig(m).Faction != 1; i++) Run(m, SimWorld.TicksPerSecond);
+        Assert.Equal(1, TheRig(m).Faction);
+    }
+
+    [Fact]
+    public void A_wrecked_rig_gets_an_engineer()
+    {
+        var m = Playing(1, AiPlan.Hegemony);
+        Run(m, 60 * SimWorld.TicksPerSecond);
+        TheRig(m).Hp = Fix64.Zero;
+        for (var i = 0; i < 10; i++) Spawn(m, 1, "conscript", AiBrain.FindWayOut(m, Home(m, 1)));
+        for (var i = 0; i < 6 * 60 && TheRig(m).Faction != 1; i++) Run(m, SimWorld.TicksPerSecond);
+        Assert.Equal(1, TheRig(m).Faction);
+        Assert.False(TheRig(m).Building!.Wrecked);
     }
 
     [Fact]

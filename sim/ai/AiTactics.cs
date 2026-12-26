@@ -11,7 +11,7 @@ namespace Rts.Sim.Ai;
 
 /// <summary>What a computer side does because of its plan or because of what it faces: breaking a
 /// wall of turrets, answering a navy or massed aircraft, sending its own fleet and air raids, and playing a fortress
-/// (bunker crews, sorties, a late finishing push). Integer maths and store order only.</summary>
+/// (bunker crews, sorties, turrets at its outposts). Integer maths and store order only.</summary>
 public sealed partial class AiBrain
 {
     /// <summary>Armed enemy buildings from which a side turns to siege weapons.</summary>
@@ -21,7 +21,7 @@ public sealed partial class AiBrain
     /// <summary>Enemy ships from which a side turns its money to what can sink them. Lower and one
     /// shipyard is enough to be buried by the rival's best units (navy then won 1 in 3).</summary>
     private const int NavyShips = 6;
-    private const int CoastGuns = 2, Lookouts = 2, Carriers = 1, SortiePool = 15, SortieParty = 5;
+    private const int CoastGuns = 2, Lookouts = 2, Carriers = 1, SortieParty = 5;
     /// <summary>Strike aircraft from which a side adds anti-air turrets, and how many at most.</summary>
     private const int RaidStart = 3, FlakTurrets = 2;
     /// <summary>Aircraft are massed when they make up this share (percent) of the enemy's army by cost: an
@@ -46,7 +46,6 @@ public sealed partial class AiBrain
     private const int FreeSpending = 3000;
     /// <summary>Dearest infantry worth sitting in a bunker, and dearest worth throwing away on a sortie.</summary>
     private const int CrewCost = 300, SortieCost = 100;
-    private const int LateTicks = 9 * 60 * SimWorld.TicksPerSecond;
 
     private int _attacked, _fleetWaves, _airWaves;
 
@@ -55,9 +54,9 @@ public sealed partial class AiBrain
         ^ ((ulong)(uint)Math.Min(_attacked, 255) << 32) ^ ((ulong)(uint)_fleetWaves << 40) ^ ((ulong)(uint)_airWaves << 52);
 
     /// <summary>What the side's money and waves are bent toward right now.</summary>
-    private readonly record struct Aim(bool Late, bool Siege, bool Ships, bool Planes, int Raiders, bool Massed, bool Sniped, bool Stalked, int Flyers, bool Carrier);
+    private readonly record struct Aim(bool Siege, bool Ships, bool Planes, int Raiders, bool Massed, bool Sniped, bool Stalked, int Flyers, bool Carrier);
 
-    private Aim Focus(int tick, MatchWorld m, FixVec2 home, bool oreGone)
+    private Aim Focus(int tick, MatchWorld m, FixVec2 home)
     {
         var rival = Target(m, home)?.Faction ?? -1;
         int turrets = 0, ships = 0, planes = 0, raiders = 0, flyers = 0, carriers = 0; // raiders: aircraft that hit the ground; flyers: any armed aircraft
@@ -91,8 +90,7 @@ public sealed partial class AiBrain
                 if ((u.Targets & TargetMask.Ground) != 0) raiders++;
             }
         }
-        var patient = Plan is { LatePush: > 0 };
-        return new(patient && tick >= LateTicks && !oreGone, !patient && turrets >= SiegeTurrets, ships >= NavyShips, planes > 0, raiders,
+        return new(Plan is not { Fortress: true } && turrets >= SiegeTurrets, ships >= NavyShips, planes > 0, raiders,
             raiders >= RaidStart && air * 100 >= army * MassedShare,
             snipers >= Snipers, snipers >= Snipers && hidden, flyers, carriers > 0);
     }
@@ -125,9 +123,6 @@ public sealed partial class AiBrain
                 && m.UnitsCatalog.All.Any(p => p.BuiltFrom == b.Id && p.Armor != ArmorClass.Infantry && p.Damage.Raw > 0)))
             army.RemoveAll(p => p.Armor == ArmorClass.Infantry && p.Cost >= DearFoot && p.Hp <= Fix64.FromInt(OneShotHp) && p.Range < SniperRange && !HitsAircraft(p));
         if (credits >= FreeSpending) return true;
-        if (aim.Late) // everything into the finishing push, bar aircraft and a handful for sorties
-            army.RemoveAll(p => p.Armor != ArmorClass.Heavy && m.BuildingsCatalog.Get(factory.Building!.Id).Category != "air"
-                && !(p.Cost <= SortieCost && Have(p) < SortiePool));
         if (aim.Siege)
         {
             if (Plan is { Escort: true } && aim.Flyers >= EscortStart && army.Any(HitsAircraft) && AntiAir(mine) < aim.Flyers
@@ -244,28 +239,9 @@ public sealed partial class AiBrain
         }
     }
 
-    /// <summary>Fewest units in a finishing push.</summary>
-    private const int PushParty = 10;
-
-    /// <summary>Its army is worth at least LatePush percent of the rival's army and ground turrets.</summary>
-    private bool Upper(MatchWorld m, List<Unit> soldiers)
-    {
-        long own = 0, foe = 0;
-        foreach (var u in soldiers) own += m.UnitsCatalog.Get(u.TypeId!).Cost;
-        var rival = Target(m, soldiers[0].Position)?.Faction ?? -1;
-        foreach (var u in m.Units.Units)
-        {
-            if (u.Faction != rival || u.Hp.Raw <= 0 || u.TypeId == null || u.Damage.Raw <= 0 || u.CarrierId != EntityId.None) continue;
-            if (u.Building == null) foe += m.UnitsCatalog.Get(u.TypeId).Cost;
-            else if ((u.Targets & TargetMask.Ground) != 0) foe += m.BuildingsCatalog.Get(u.Building.Id).Cost;
-        }
-        return own * 100 >= foe * Plan!.LatePush;
-    }
-
     /// <summary>Whether the gathered army should go now.</summary>
     private bool WaveReady(MatchWorld m, List<Unit> mine, List<Unit> soldiers, FixVec2 rally, int gathered, Aim aim)
     {
-        if (aim.Late) return soldiers.Count(u => (u.Position - rally).Length <= Fix64.FromInt(12)) >= PushParty && Upper(m, soldiers);
         if (gathered < WaveSize) return false;
         return !aim.Siege || gathered >= SiegeCrowd
             || soldiers.Count(u => Breaks(m.UnitsCatalog.Get(u.TypeId!)) && (u.Position - rally).Length <= Fix64.FromInt(10)) >= SiegeWave;

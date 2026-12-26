@@ -111,11 +111,10 @@ public sealed partial class AiBrain
 
     /// <summary>For a plan with Micro, near home only: hurt tanks go to the repairer and wait there, tanks
     /// drawn past the line come back, and the rest shoot at what they can kill together.</summary>
-    private void Micro(int tick, MatchWorld m, List<Unit> mine, FixVec2 home, Unit? threat, bool late, List<Unit> soldiers, List<Command> cmds)
+    private void Micro(int tick, MatchWorld m, List<Unit> mine, FixVec2 home, Unit? threat, List<Unit> soldiers, List<Command> cmds)
     {
         if (Plan is not { Micro: true }) return;
-        var near = soldiers.Where(u => u.Domain is MoveDomain.Land or MoveDomain.Hover && (u.Position - home).Length <= HomeOre
-            && !(late && u.AttackMoving)).ToList(); // the finishing push doesn't turn back
+        var near = soldiers.Where(u => u.Domain is MoveDomain.Land or MoveDomain.Hover && (u.Position - home).Length <= HomeOre).ToList();
 
         // hurt tanks to the repairer; no repairer, no retreat: they would wait for ever
         var shop = mine.FirstOrDefault(u => RepairSystem.Switches(u) && u.Building is { ConstructionRemaining: 0 }) ?? mine.FirstOrDefault(Mobile);
