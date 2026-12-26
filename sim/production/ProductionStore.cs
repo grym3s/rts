@@ -18,6 +18,12 @@ public sealed class BuildingState
     public int QueueEnqueuedAtTick { get; set; }
     /// <summary>T37: where trained units walk after spawning; null = they stay at the door.</summary>
     public FixVec2? Rally { get; set; }
+    /// <summary>Switched off by its owner (SwitchCommand).</summary>
+    public bool Off { get; set; }
+    /// <summary>Being sold (SellCommand): ticks until it is gone; 0 = not for sale.</summary>
+    public int SellLeft { get; set; }
+    /// <summary>Finished, switched on and not being sold. Low power and sabotage are separate checks.</summary>
+    public bool Working => ConstructionRemaining == 0 && !Off && SellLeft == 0;
     /// <summary>T28: destroyed, it becomes a wreck instead of leaving (the oil derrick, content
     /// `verbs.restoredByEngineer`).</summary>
     public bool Restorable { get; init; }
@@ -44,7 +50,7 @@ public sealed class ProductionStore
     {
         var touched = false;
         foreach (var u in units.Units)
-            if (u.Building is { } b && (b.Queue.Count > 0 || b.ConstructionRemaining > 0 || b.QueueHeadRemaining > 0 || b.Rally is not null))
+            if (u.Building is { } b && (b.Queue.Count > 0 || b.ConstructionRemaining > 0 || b.QueueHeadRemaining > 0 || b.Rally is not null || b.Off || b.SellLeft > 0))
             { touched = true; break; }
         if (!touched) return h;
         foreach (var u in units.Units)
@@ -60,6 +66,8 @@ public sealed class ProductionStore
                 h = (h ^ (ulong)r.X.Raw) * 1099511628211UL;
                 h = (h ^ (ulong)r.Y.Raw) * 1099511628211UL;
             }
+            if (b.Off) h = (h ^ 0x0FFUL) * 1099511628211UL;
+            if (b.SellLeft > 0) h = (h ^ (uint)b.SellLeft ^ 0x5E11UL) * 1099511628211UL;
         }
         return h;
     }

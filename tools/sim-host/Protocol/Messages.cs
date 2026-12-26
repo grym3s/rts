@@ -140,7 +140,9 @@ public sealed record HostUnit(
     int? HoldFaction = null, // the side taking it
     int? Hold = null, // ticks it has held
     int? HoldNeed = null, // ticks it needs
-    bool? RepairMode = null); // Repair Tower only: true = repairing, false = shooting
+    bool? RepairMode = null, // Repair Tower only: true = repairing, false = shooting
+    bool? Off = null, // switched off by its owner
+    int? SellLeft = null); // being sold: ticks until it is gone
 
 /// <summary>T30: credits and the power ledger (net = supply − draw; low power when net &lt; 0).</summary>
 public sealed record HostFaction(int Faction, int Credits, int PowerSupply = 0, int PowerDraw = 0,

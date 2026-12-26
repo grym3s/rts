@@ -52,6 +52,14 @@ public sealed record RallyCommand(int Tick, int Faction, EntityId BuildingId, Fi
 /// Ignored for a dry or unknown vein and for units that are not your live harvesters.</summary>
 public sealed record HarvestCommand(int Tick, int Faction, EntityId[] Units, int Vein) : Command(Tick, Faction);
 
+/// <summary>Step-1 command: take down an own finished building for part of its price
+/// (`ProductionSystem.SellRefund`). It stops working at once and is gone after `SellTicks`; no way back.</summary>
+public sealed record SellCommand(int Tick, int Faction, EntityId Building) : Command(Tick, Faction);
+
+/// <summary>Step-1 command: switch an own finished building off or on. Off, it does nothing and neither
+/// draws nor supplies power.</summary>
+public sealed record SwitchCommand(int Tick, int Faction, EntityId Building, bool On) : Command(Tick, Faction);
+
 /// <summary>T29 Phase: phase-capable units go untargetable for 2 s (10 s cooldown after).</summary>
 public sealed record PhaseCommand(int Tick, int Faction, EntityId[] Units) : Command(Tick, Faction);
 

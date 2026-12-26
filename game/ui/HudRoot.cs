@@ -10,8 +10,8 @@ public partial class HudRoot : Control
 
     private Label _economy = null!;
     private VBoxContainer _buildList = null!;
-    private HBoxContainer _production = null!;
-    private HBoxContainer _abilities = null!;
+    private HFlowContainer _production = null!;
+    private HFlowContainer _abilities = null!;
     private MiniMapControl _minimap = null!;
     private Control _faction = null!;
     private Control _result = null!;
@@ -32,16 +32,19 @@ public partial class HudRoot : Control
         _economy.HorizontalAlignment = HorizontalAlignment.Center;
         _economy.AddThemeColorOverride("font_color", new Color(0.94f, 0.75f, 0.34f));
 
-        var build = Panel("BuildSidebar", new Vector2(1, 0), new Vector2(0, 54), new Vector2(-12, 430), new Vector2(12, 12));
+        var build = Panel("BuildSidebar", new Vector2(1, 0), new Vector2(-290, 54), new Vector2(-12, 430), new Vector2(12, 12));
+        build.GrowHorizontal = GrowDirection.Begin; // never off the right edge
         var buildScroll = new ScrollContainer { Name = "BuildScroll", CustomMinimumSize = new Vector2(250, 330), SizeFlagsVertical = SizeFlags.ExpandFill };
         _buildList = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         buildScroll.AddChild(_buildList);
         build.AddChild(buildScroll);
         _buildList.SizeFlagsVertical = SizeFlags.ExpandFill;
 
-        var bottom = Panel("ProductionAndAbilities", new Vector2(0.5f, 1), new Vector2(-310, -152), new Vector2(310, -12), Vector2.Zero);
-        _production = new HBoxContainer { Name = "ProductionQueue", SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        _abilities = new HBoxContainer { Name = "Abilities", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        var bottom = Panel("ProductionAndAbilities", new Vector2(0.5f, 1), new Vector2(-370, -152), new Vector2(370, -12), Vector2.Zero);
+        bottom.GrowHorizontal = GrowDirection.Both; // rows wrap, and the panel grows upward for them
+        bottom.GrowVertical = GrowDirection.Begin;
+        _production = new HFlowContainer { Name = "ProductionQueue", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _abilities = new HFlowContainer { Name = "Abilities", SizeFlagsHorizontal = SizeFlags.ExpandFill };
         var stack = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         stack.AddChild(_abilities);
         stack.AddChild(_production);
@@ -146,7 +149,7 @@ public partial class HudRoot : Control
     private void RebuildAbilities(HudSnapshot data)
     {
         foreach (var child in _abilities.GetChildren()) child.QueueFree();
-        foreach (var (ability, label) in new[] { (HudAbility.Phase, "Q PHASE"), (HudAbility.Conscript, "C CONSCRIPT"), (HudAbility.Unload, "U UNLOAD"), (HudAbility.Teleport, "T TELEPORT"), (HudAbility.Superweapon, "G SUPERWEAPON"), (HudAbility.Deploy, "E DEPLOY"), (HudAbility.RepairMode, "REPAIR / SHOOT") })
+        foreach (var (ability, label) in new[] { (HudAbility.Phase, "Q PHASE"), (HudAbility.Conscript, "C CONSCRIPT"), (HudAbility.Unload, "U UNLOAD"), (HudAbility.Teleport, "T TELEPORT"), (HudAbility.Superweapon, "G SUPERWEAPON"), (HudAbility.Deploy, "E DEPLOY"), (HudAbility.RepairMode, "REPAIR / SHOOT"), (HudAbility.Power, "P SWITCH OFF"), (HudAbility.Sell, "DEL SELL") })
         {
             HudAbilityState? state = null;
             foreach (var candidate in data.Abilities)
@@ -155,7 +158,14 @@ public partial class HudRoot : Control
             if (ability == HudAbility.Superweapon && state is { IncomingStrikeTicks: > 0 }) detail += $"  IN {state.IncomingStrikeTicks}";
             if (ability == HudAbility.Superweapon && state is { BlastRadius: > 0 }) detail += $"  R{state.BlastRadius:0.#}";
             var available = state?.Available ?? true;
-            var button = new Button { Text = label + detail, Disabled = !available, CustomMinimumSize = new Vector2(118, 34), TooltipText = label + detail };
+            var text = (state?.Label ?? label) + detail;
+            var tip = ability switch
+            {
+                HudAbility.Sell => "Takes the selected building down in 3 seconds and pays back half its price, less if it is damaged. This can't be undone.",
+                HudAbility.Power => "A building that is off does nothing and uses no power. Press again to switch it on.",
+                _ => text,
+            };
+            var button = new Button { Text = text, Disabled = !available, CustomMinimumSize = new Vector2(118, 34), TooltipText = tip };
             button.Pressed += () => _model?.UseAbility(ability);
             _abilities.AddChild(button);
         }

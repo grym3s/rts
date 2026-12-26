@@ -313,6 +313,8 @@ public static class CaptureSystem
             b.Queue.Clear();
             b.QueueHeadRemaining = 0;
             b.Rally = null;
+            b.Off = false; // the new owner stops a sale, and it works
+            b.SellLeft = 0;
         }
         else
         {

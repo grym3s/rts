@@ -241,6 +241,12 @@ public partial class OrdersInput : Node
             case Key.F:
                 _attackMoveMode = !_attackMoveMode;
                 break;
+            case Key.P:
+                foreach (var c in BuildingOrders.Switch(SelectedUnits(), Faction, CurrentTick())) Emit(c);
+                break;
+            case Key.Delete:
+                foreach (var c in BuildingOrders.Sell(SelectedUnits(), Faction, CurrentTick())) Emit(c);
+                break;
             case Key.E:
                 foreach (var id in SelectedIds().Select(id => new EntityId(id)))
                     if (Units.Find(id) is { DeploysTo: not null } u && u.Faction == Faction)
@@ -248,6 +254,9 @@ public partial class OrdersInput : Node
                 break;
         }
     }
+
+    private List<Unit> SelectedUnits() =>
+        SelectedIds().Select(id => Units.Find(new EntityId(id))).Where(u => u != null).Select(u => u!).ToList();
 
     private void FocusCameraOnGroup(int group)
     {

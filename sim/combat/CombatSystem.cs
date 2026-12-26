@@ -21,9 +21,9 @@ public static class CombatSystem
         {
             if (u.Hp.Raw <= 0) continue; // killed earlier this tick: no actions
             if (u.Building is { ConstructionRemaining: > 0 }) continue; // a turret fires once it is built
-            if (u.Building != null && u.Damage.Raw != 0 && (lowPower?.Invoke(u.Faction) == true || u.IsSabotaged(tick)))
+            if (u.Building != null && u.Damage.Raw != 0 && (lowPower?.Invoke(u.Faction) == true || u.IsDown(tick)))
             {
-                u.TargetId = EntityId.None; // offline: no power (or sabotaged)
+                u.TargetId = EntityId.None; // offline: no power, sabotaged or switched off
                 continue;
             }
             if (u.Inside != EntityId.None) { Garrisoned(u, units, tick, events); continue; } // a passenger (sim/transport)
@@ -115,7 +115,7 @@ public static class CombatSystem
     {
         if (u.Damage.Raw == 0) return;
         if (u.CooldownRemaining > 0) u.CooldownRemaining--;
-        if (units.Find(u.Inside) is not { Ability.Garrison: true } h || h.Hp.Raw <= 0 || h.IsSabotaged(tick)) { u.TargetId = EntityId.None; return; }
+        if (units.Find(u.Inside) is not { Ability.Garrison: true } h || h.Hp.Raw <= 0 || h.IsDown(tick)) { u.TargetId = EntityId.None; return; }
         var reach = u.Range + GarrisonRangeBonus + Fix64.One;
         bool Ok(Unit? e) => e is { Hp.Raw: > 0 } && e.Faction != u.Faction && e.Faction != Factions.Neutral && e.Inside == EntityId.None
             && CanHit(u, e) && !e.IsPhased(tick) && Support.CanSee(u.Faction, e, tick) && (e.Position - h.Position).Length <= reach + e.HitRadius;

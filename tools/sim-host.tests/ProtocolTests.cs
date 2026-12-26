@@ -790,6 +790,23 @@ public class ProtocolTests
         for (var i = 0; i < 500; i++) last = Step(t++);
         var rifle = last.State!.Units.Single(u => u.BuildingId == null && u.Faction == 0 && !u.Harvest);
         Assert.Equal((18, 18), ((int)(rifle.X >> 32), (int)(rifle.Y >> 32)));
+
+        // Switched off, the barracks draws no power; sold, it counts down and pays half its price.
+        Assert.Null(last.State.Units.Single(u => u.Id == barracks.Id).Off);
+        Step(t, $$"""[{"tick":{{t}},"faction":0,"type":"switch","building":{{barracks.Id}},"on":false}]""");
+        t++;
+        last = Step(t++);
+        Assert.True(last.State!.Units.Single(u => u.Id == barracks.Id).Off);
+        Assert.Equal(0, last.State.Factions![0].PowerDraw);
+        var credits = last.State.Factions[0].Credits;
+        last = Step(t, $$"""[{"tick":{{t}},"faction":0,"type":"sell","building":{{barracks.Id}}}]""");
+        t++;
+        Assert.InRange(last.State!.Units.Single(u => u.Id == barracks.Id).SellLeft!.Value, 50, 60);
+        var sold = false;
+        for (var i = 0; i < 70; i++) { last = Step(t++); sold |= last.Events!.Any(e => e.Kind == "sold" && e.Subject == barracks.Id); }
+        Assert.True(sold);
+        Assert.DoesNotContain(last.State!.Units, u => u.Id == barracks.Id);
+        Assert.Equal(credits + 200, last.State.Factions![0].Credits);
     }
 
     // ---------- harvest command (T38) ----------

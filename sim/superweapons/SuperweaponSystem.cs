@@ -10,7 +10,7 @@ public static class SuperweaponSystem
 {
     public static bool Ready(Unit b, int tick) =>
         b.Ability.IsSuperweapon && b.Hp.Raw > 0 && b.Building is { ConstructionRemaining: 0 }
-        && b.ChargeLeft == 0 && b.StrikeTick == 0 && !b.IsSabotaged(tick);
+        && b.ChargeLeft == 0 && b.StrikeTick == 0 && !b.IsDown(tick);
 
     public static void Step(UnitStore units, IReadOnlyList<Command> due, int tick, Func<int, bool>? lowPower = null, SimWorld? events = null)
     {
@@ -37,8 +37,8 @@ public static class SuperweaponSystem
                 b.ChargeLeft = b.Ability.ChargeTicks; // and it charges again
                 continue;
             }
-            // charging stops while its side is low on power or it is sabotaged (economy.md)
-            if (b.ChargeLeft > 0 && lowPower?.Invoke(b.Faction) != true && !b.IsSabotaged(tick)) b.ChargeLeft--;
+            // charging stops while its side is low on power or it is sabotaged or switched off (economy.md)
+            if (b.ChargeLeft > 0 && lowPower?.Invoke(b.Faction) != true && !b.IsDown(tick)) b.ChargeLeft--;
         }
     }
 

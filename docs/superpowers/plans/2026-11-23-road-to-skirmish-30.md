@@ -114,9 +114,9 @@ Our rifleman (1.8 cells/s) and 0.3-cell unit radius are close to SC2's own scale
 ## After the demo (not in scope)
 
 - Economy and production polish beyond T30–T38 (sell, repair, superweapons, tech tiers).
-- **Sell and switch off buildings** (asked for 2026-12-26; neither exists yet, both need a new Command in `sim/`):
-  - [ ] **Sell:** a side takes down its own finished building and gets part of its price back (share to decide). It leaves the map after a short delay, so selling under fire is no escape. HUD button and hotkey.
-  - [ ] **Switch off / on:** a building stops working and stops drawing power until it is switched on again, so a side short of power chooses what goes dark. HUD button, and it must look switched off.
+- **Sell and switch off buildings** (asked for 2026-12-26):
+  - [x] **Sell:** `SellCommand`, HUD button and Delete. Gone after 3 seconds for half its price, less if damaged.
+  - [x] **Switch off / on:** `SwitchCommand`, HUD button and P. An off building does nothing, uses no power and is drawn dark.
   - [ ] **The computer's turtle sells turrets for its last push** (after Sell): once it can tell the enemy has no money and no army left, some walls are worth more as tanks. It keeps enough to stop a raid.
 - Power, the other factions and fog of war.
 - **Multiplayer (lockstep).** Nothing to build now: the tick-stamped, faction-tagged Commands, fixed-point maths and pinned replay hashes keep it possible. Two things will need changing when it starts:

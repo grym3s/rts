@@ -7,7 +7,7 @@ Reads: `content/buildings` (BuildingCatalog: cost, buildTicks, prereq, category)
 Writes: building Units (`Unit.Building` state, Structure armor, speed 0, raidable), spawned units,
 money via the spend/refund callbacks it is given. Nothing else — never touches EconomyStore directly.
 Runs at: tick step 2, after economy harvest in the same slot (`../CONTEXT.md`). Commands it consumes:
-PlaceBuilding / Train / CancelProduction / Deploy / Rally / Conscript (delivered via the due list alongside OrderSystem).
+PlaceBuilding / Train / CancelProduction / Deploy / Rally / Conscript / Sell / Switch (delivered via the due list alongside OrderSystem).
 Conscription (T29, Hegemony, `docs/factions/owned-verbs.md`): `ConscriptCommand` cashes in own,
 living, conscriptable units (they leave the roster at cleanup): `OwnedVerbs.Refund` = floor(cost ×
 50%) within 10 of the faction's own finished building flagged `conscriptionHall`, else 30%. A unit
@@ -17,7 +17,14 @@ Tests: `sim/tests/ProductionTests.cs`, `make test`.
 Numbers: canon lives in `docs/factions/CONTEXT.md` (timing ladders) + `docs/factions/economy.md`;
 this folder cites, never restates. Queue cap 5 is our tuning const (canon silent).
 Do NOT: add power gating (slice 2b), rally-point paths (ring scan only until the game layer
-demands otherwise) or refund-on-sell (no sell command exists).
+demands otherwise).
+Sell and switch (`SellCommand`, `SwitchCommand`; `CanSell`: your own finished building, never map furniture
+such as the oil rig): a sold building stops at once, returns its queue's money, lets its crew out
+(sim/transport) and after `SellTicks` (3 s) is gone with a `Sold` event and no death, paying `SellPercent`
+(50%) of its price times its share of hit points left (`SellRefund`). Shot down first it pays nothing;
+captured first it works again for its new owner. Switched off, a building does nothing (`Unit.IsDown`,
+`BuildingState.Working`): no training, shooting, mending, charging, detecting, teleporting or ore, and
+neither draws nor supplies power. It still counts as a prereq and for the build radius. Tests: `sim/tests/SellTests.cs`.
 Change impact: `map/effects/CONTEXT.md` (production row).
 Footprints (T31): each building covers `footprint: [w,h]` cells (default by category, see
 `content/CONTEXT.md`) centred on the placement cell (origin = at − w/2); placement refuses unless

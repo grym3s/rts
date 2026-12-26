@@ -27,7 +27,7 @@ public static class TransportSystem
     {
         if (!h.Ability.Holds || h == p || h.Faction != p.Faction || p.Building != null || p.Ability.Holds) return false;
         if (p.Domain is MoveDomain.Air or MoveDomain.Naval) return false;
-        if (h.Building is { ConstructionRemaining: > 0 }) return false;
+        if (h.Building is { ConstructionRemaining: > 0 } or { SellLeft: > 0 }) return false;
         return h.Ability.Carries == "ground" || p.Armor == ArmorClass.Infantry;
     }
 
@@ -77,17 +77,24 @@ public static class TransportSystem
             if (u.Inside != EntityId.None || u.BoardTarget != EntityId.None) { any = true; break; }
         if (!any) return;
 
+        // a holder being sold lets everyone out (a tunnel's crew moves to another tunnel, if there is one)
+        foreach (var h in units.Units)
+            if (h.Building is { SellLeft: > 0 } && h.Ability.Holds && h.Hp.Raw > 0)
+            {
+                if (h.Ability.Tunnel && OtherTunnel(units, h.Faction) is { } next)
+                {
+                    foreach (var p in units.Units) if (p.Inside == h.Id) p.Inside = next.Id;
+                }
+                else Unload(h, units, orders, map, tick, events);
+            }
+
         // holders that died this tick: passengers die with them (a tunnel's move to another tunnel)
         foreach (var p in units.Units)
         {
             if (p.Inside == EntityId.None || p.Hp.Raw <= 0) continue;
             var h = units.Find(p.Inside);
             if (h is { Hp.Raw: > 0 } && h.Faction == p.Faction) continue;
-            Unit? other = null;
-            if (h is { Ability.Tunnel: true })
-                foreach (var t in units.Units)
-                    if (t.Ability.Tunnel && t.Hp.Raw > 0 && t.Faction == p.Faction && t.Building is { ConstructionRemaining: 0 }) { other = t; break; }
-            if (other != null) { p.Inside = other.Id; continue; }
+            if (h is { Ability.Tunnel: true } && OtherTunnel(units, p.Faction) is { } other) { p.Inside = other.Id; continue; }
             p.Inside = EntityId.None;
             p.Hp = Fix64.Zero;
             events?.Emit(SimEventKind.Death, p.Id, h?.Id ?? EntityId.None, faction: p.Faction);
@@ -127,6 +134,14 @@ public static class TransportSystem
             p.BridgeTarget = -1;
             if (!h.Ability.Garrison) p.TargetId = EntityId.None;
         }
+    }
+
+    /// <summary>The first standing, finished tunnel of `faction` that is not being sold.</summary>
+    private static Unit? OtherTunnel(UnitStore units, int faction)
+    {
+        foreach (var t in units.Units)
+            if (t.Ability.Tunnel && t.Hp.Raw > 0 && t.Faction == faction && t.Building is { ConstructionRemaining: 0, SellLeft: 0 }) return t;
+        return null;
     }
 
     private static bool Reached(Unit p, Unit h, GameMap map)
@@ -189,7 +204,7 @@ public static class TransportSystem
     }
 
     private static bool Node(Unit n, int faction, int tick) =>
-        n.Ability.Teleport && n.Faction == faction && n.Hp.Raw > 0 && n.Building is { ConstructionRemaining: 0 } && !n.IsSabotaged(tick);
+        n.Ability.Teleport && n.Faction == faction && n.Hp.Raw > 0 && n.Building is { ConstructionRemaining: 0 } && !n.IsDown(tick);
 
     /// <summary>The nearest cell centre within UnloadRings of `at` that `domain` can stand on and
     /// nobody stands on (ring scan order breaks ties); null when there is none.</summary>

@@ -228,7 +228,7 @@ public sealed partial class AiBrain
             {
                 int Power(Unit e) => m.BuildingsCatalog.Get(e.Building!.Id).Power;
                 var way = m.Units.Units.Where(e => e.Building is { ConstructionRemaining: 0 } && e.Faction == goal.Faction && e.Hp.Raw > 0
-                        && !e.IsSabotaged(tick) && !taken.Contains(e.Id) && (Power(e) > 0 || (e.Damage.Raw > 0 && e.Range > Fix64.FromInt(8))))
+                        && !e.IsDown(tick) && !taken.Contains(e.Id) && (Power(e) > 0 || (e.Damage.Raw > 0 && e.Range > Fix64.FromInt(8))))
                     .OrderBy(e => Power(e) > m.Power.Net(goal.Faction) ? 0 : 1).ThenBy(e => (e.Position - s.Position).LengthSquared).FirstOrDefault();
                 if (way == null) continue;
                 cmds.Add(new CaptureCommand(tick, Faction, new[] { s.Id }, way.Id));

@@ -37,6 +37,8 @@ public static class ProductionSystem
                 case DeployCommand d: Deploy(buildings, units, map, ids, d); break;
                 case CancelProductionCommand x: Cancel(unitsCatalog, units, x, refund); break;
                 case RallyCommand r: Rally(units, r); break;
+                case SellCommand s: Sell(unitsCatalog, units, s, refund); break;
+                case SwitchCommand sw: if (units.Find(sw.Building) is { } t2 && CanSell(t2, sw.Faction)) t2.Building!.Off = !sw.On; break;
                 case ConscriptCommand k: Conscript(buildings, unitsCatalog, units, k, refund, events); break;
             }
 
@@ -50,6 +52,15 @@ public static class ProductionSystem
                 foreach (var q in b.Queue) refund(u.Faction, unitsCatalog.Get(q).Cost);
                 b.Queue.Clear();
                 b.QueueHeadRemaining = 0;
+                continue;
+            }
+            if (b.SellLeft > 0) // at full speed whatever the power
+            {
+                if (--b.SellLeft > 0) continue;
+                var paid = SellRefund(buildings, u);
+                refund(u.Faction, paid);
+                u.Hp = Fix64.Zero; // gone at cleanup, without a death
+                events?.Emit(SimEventKind.Sold, u.Id, EntityId.None, Fix64.FromInt(paid), u.Faction);
                 continue;
             }
             // Power gate: while net < 0, production countdown ticks only when
@@ -69,7 +80,7 @@ public static class ProductionSystem
                 continue;
             }
             if (b.Queue.Count == 0) continue;
-            if (u.IsSabotaged(tick)) continue; // Operative: production stands still
+            if (u.IsDown(tick)) continue; // sabotaged or switched off: production stands still
             // Countdown starts the tick AFTER the command: skip the decrement on the enqueue tick.
             if (b.QueueEnqueuedAtTick == tick) continue;
             if (--b.QueueHeadRemaining > 0) continue;
@@ -303,7 +314,7 @@ public static class ProductionSystem
                 }
                 continue;
             }
-            var atHall = units.Units.Any(h => h.Faction == u.Faction && h.Hp.Raw > 0 && h.Building is { ConstructionRemaining: 0 } hb
+            var atHall = units.Units.Any(h => h.Faction == u.Faction && h.Hp.Raw > 0 && h.Building is { Working: true } hb
                 && buildings.Get(hb.Id).ConscriptionHall
                 && (h.Position - u.Position).LengthSquared <= Rts.Sim.Combat.OwnedVerbs.HallRadius * Rts.Sim.Combat.OwnedVerbs.HallRadius);
             refund(u.Faction, Rts.Sim.Combat.OwnedVerbs.Refund(unitsCatalog.Get(u.TypeId).Cost, atHall));
@@ -313,7 +324,7 @@ public static class ProductionSystem
     private static void Train(UnitCatalog unitsCatalog, UnitStore units, TrainCommand t, TryOp spend, int tick)
     {
         if (units.Find(t.BuildingId) is not { Building: { } b } bu) return;
-        if (bu.Faction != t.Faction || bu.Hp.Raw <= 0 || b.ConstructionRemaining > 0) return;
+        if (bu.Faction != t.Faction || bu.Hp.Raw <= 0 || !b.Working) return;
         if (b.Queue.Count >= ProductionStore.MaxQueue) return;
         if (!unitsCatalog.Builds(b.Id, t.UnitId)) return;
         // T28: no faction check on the unit: you own this building, so you may field what it
@@ -334,6 +345,32 @@ public static class ProductionSystem
         b.Queue.RemoveAt(x.Index);
         b.QueueHeadRemaining = x.Index == 0 && b.Queue.Count > 0
             ? unitsCatalog.Get(b.Queue[0]).BuildTicks : b.QueueHeadRemaining;
+    }
+
+    /// <summary>How long a sold building still stands (3 s): it can be shot down, or captured, first.</summary>
+    public const int SellTicks = 3 * SimWorld.TicksPerSecond;
+    /// <summary>Share of the price paid back for an undamaged building.</summary>
+    public const int SellPercent = 50;
+
+    /// <summary>`faction` may sell this building, or switch it: its own, finished, not already being sold,
+    /// and not map furniture (the oil rig, seam radars, bridge huts).</summary>
+    public static bool CanSell(Unit u, int faction) =>
+        u.Faction == faction && u.Hp.Raw > 0 && u.SpawnFaction != Rts.Sim.World.Factions.Neutral
+        && u.Building is { ConstructionRemaining: 0, SellLeft: 0 };
+
+    /// <summary>What a sale pays now: SellPercent of the price, times the share of hit points left. So nobody
+    /// cashes in a building that is about to fall.</summary>
+    public static int SellRefund(BuildingCatalog buildings, Unit u) =>
+        (int)((long)buildings.Get(u.Building!.Id).Cost * SellPercent / 100 * Math.Min(u.Hp.Raw, u.MaxHp.Raw) / u.MaxHp.Raw);
+
+    private static void Sell(UnitCatalog unitsCatalog, UnitStore units, SellCommand s, TryOp refund)
+    {
+        if (units.Find(s.Building) is not { } u || !CanSell(u, s.Faction)) return;
+        var b = u.Building!;
+        foreach (var q in b.Queue) refund(u.Faction, unitsCatalog.Get(q).Cost);
+        b.Queue.Clear();
+        b.QueueHeadRemaining = 0;
+        b.SellLeft = SellTicks;
     }
 
     private static void Rally(UnitStore units, RallyCommand r)

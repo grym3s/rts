@@ -5,7 +5,7 @@ using Godot;
 namespace Rts.Game.Ui;
 
 public enum HudFaction { Coalition, Hegemony, Ascendant }
-public enum HudAbility { Phase, Conscript, Unload, Teleport, Superweapon, Deploy, RepairMode }
+public enum HudAbility { Phase, Conscript, Unload, Teleport, Superweapon, Deploy, RepairMode, Power, Sell }
 public enum HudOrderKind { Move, Attack }
 
 public sealed record HudBuildOption(string Id, string Name, string Description, int Cost, bool Available, bool LowPower = false);
@@ -13,7 +13,7 @@ public sealed record HudTrainOption(string Id, string Name, int Cost, string Des
 public sealed record HudQueueItem(string Name, double Progress);
 public sealed record HudMapUnit(Vector2 Position, Color Color, bool Selected = false);
 public sealed record HudMapCell(Vector2I Cell, Color TerrainColor, float FogAlpha = 0, bool Ore = false);
-public sealed record HudAbilityState(HudAbility Ability, bool Available = true, int CooldownTicks = 0, int ChargeTicks = 0, float BlastRadius = 0, int IncomingStrikeTicks = 0);
+public sealed record HudAbilityState(HudAbility Ability, bool Available = true, int CooldownTicks = 0, int ChargeTicks = 0, float BlastRadius = 0, int IncomingStrikeTicks = 0, string? Label = null);
 
 /// <summary>Read-only presentation values plus typed UI intents for the game integration layer.</summary>
 public sealed class HudSnapshot

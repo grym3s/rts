@@ -108,6 +108,8 @@ public sealed class HostedWorld
                 "teleport" => new TeleportCommand(tick, faction, unitIds, new EntityId(c.GetProperty("node").GetInt32())),
                 "fire" => new FireCommand(tick, faction, new EntityId(c.GetProperty("building").GetInt32()), tgt),
                 "repair-mode" => new RepairModeCommand(tick, faction, new EntityId(c.GetProperty("building").GetInt32()), c.GetProperty("on").GetBoolean()),
+                "sell" => new SellCommand(tick, faction, new EntityId(c.GetProperty("building").GetInt32())),
+                "switch" => new SwitchCommand(tick, faction, new EntityId(c.GetProperty("building").GetInt32()), c.GetProperty("on").GetBoolean()),
                 "conscript" => new ConscriptCommand(tick, faction, unitIds),
                 "rally" => new RallyCommand(tick, faction, new EntityId(c.GetProperty("building").GetInt32()),
                     new FixVec2(Fix64.FromDouble(c.GetProperty("at")[0].GetDouble()), Fix64.FromDouble(c.GetProperty("at")[1].GetDouble()))),
@@ -251,7 +253,9 @@ public sealed class HostedWorld
                 a.HoldCapture && u.HoldProgress > 0 ? u.HoldFaction : null,
                 a.HoldCapture ? u.HoldProgress : null,
                 a.HoldCapture ? Rts.Sim.Combat.Control.HoldTicks : null,
-                Rts.Sim.Combat.RepairSystem.Switches(u) ? u.Repairing : null));
+                Rts.Sim.Combat.RepairSystem.Switches(u) ? u.Repairing : null,
+                u.Building is { Off: true } ? true : null,
+                u.Building is { SellLeft: > 0 } sold ? sold.SellLeft : null));
         }
 
         var factions = new List<HostFaction>(2);
@@ -301,6 +305,7 @@ public sealed class HostedWorld
         SimEventKind.Sabotaged => "sabotaged",
         SimEventKind.SuperweaponFired => "superweapon_fired",
         SimEventKind.Teleported => "teleported",
+        SimEventKind.Sold => "sold",
         _ => throw new ArgumentOutOfRangeException(nameof(k), k, "no wire name"),
     };
 }

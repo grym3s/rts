@@ -406,6 +406,19 @@ public partial class RenderSelfTest : Node3D
                 ArmorClass.Structure, Domain: MoveDomain.Land, TypeId: "coalition-guard-turret"));
         turretBuilding.Building = new Rts.Sim.Production.BuildingState { Id = "coalition-guard-turret", ConstructionRemaining = 0 };
 
+        // switched off: a dark film over the model, gone again when it is on
+        _renderer.CaptureSnapshot(13);
+        _renderer._Process(0.05);
+        bool Filmed() => _renderer.ViewForTest(11) is { } v
+            && v.Model.FindChildren("*", nameof(GeometryInstance3D), true, false).Any(n => n is GeometryInstance3D { MaterialOverlay: not null });
+        Check(!Filmed(), "a working building has no dark film");
+        turretBuilding.Building.Off = true;
+        _renderer._Process(0.05);
+        Check(Filmed(), "a building that is switched off is drawn dark");
+        turretBuilding.Building.Off = false;
+        _renderer._Process(0.05);
+        Check(!Filmed(), "and bright again once it is on");
+
         lancerTank.TargetId = new EntityId(4); // marked enemy far east at (40, 5)
         lancerTank.CooldownRemaining = 5;
         _renderer.CaptureSnapshot(15);

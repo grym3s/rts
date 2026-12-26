@@ -206,6 +206,10 @@ public partial class HudBridge : Node
             new(HudAbility.Deploy, selected.Any(u => u.DeploysTo != null)),
             new(HudAbility.RepairMode, selected.Any(Rts.Sim.Combat.RepairSystem.Switches)),
         };
+        var forSale = BuildingOrders.Eligible(selected, PlayerFaction);
+        states.Add(new(HudAbility.Power, forSale.Count > 0, Label: BuildingOrders.SwitchesOn(forSale) ? "P SWITCH ON" : null));
+        states.Add(new(HudAbility.Sell, forSale.Count > 0,
+            Label: forSale.Count > 0 ? $"DEL SELL  +{forSale.Sum(u => ProductionSystem.SellRefund(Buildings, u)):N0}" : null));
         var sw = own.FirstOrDefault(u => u.Ability.IsSuperweapon && u.Building is { ConstructionRemaining: 0 });
         if (sw != null)
             states.Add(new HudAbilityState(HudAbility.Superweapon, SuperweaponSystem.Ready(sw, World.Tick),
@@ -289,7 +293,7 @@ public partial class HudBridge : Node
     // --- intents → Commands ---
 
     private bool IsOwnProduction(Unit u) =>
-        u.Faction == PlayerFaction && u.Building is { ConstructionRemaining: 0 } && u.Hp.Raw > 0;
+        u.Faction == PlayerFaction && u.Building is { Working: true } && u.Hp.Raw > 0;
 
     private bool CanTrain(Unit u) =>
         IsOwnProduction(u) && UnitCatalog.All.Any(p => UnitCatalog.Builds(u.Building!.Id, p.Id));
@@ -352,6 +356,12 @@ public partial class HudBridge : Node
                 var on = towers.Any(u => !u.Repairing); // a mixed selection all goes to repairing
                 foreach (var tower in towers)
                     Emit(new RepairModeCommand(tick, PlayerFaction, tower.Id, on));
+                break;
+            case HudAbility.Power:
+                foreach (var c in BuildingOrders.Switch(sel, PlayerFaction, tick)) Emit(c);
+                break;
+            case HudAbility.Sell:
+                foreach (var c in BuildingOrders.Sell(sel, PlayerFaction, tick)) Emit(c);
                 break;
             case HudAbility.Deploy:
                 foreach (var mcv in sel.Where(u => u.DeploysTo != null))

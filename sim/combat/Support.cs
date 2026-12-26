@@ -81,10 +81,10 @@ public static class Support
         }
     }
 
-    /// <summary>A live source that is not carried; a building one must be finished, powered and not sabotaged.</summary>
+    /// <summary>A live source that is not carried; a building one must be finished, powered, switched on and not sabotaged.</summary>
     internal static bool Active(Unit s, Func<int, bool>? lowPower, int tick) =>
         s.Hp.Raw > 0 && s.Inside == EntityId.None
-        && (s.Building == null || (s.Building.ConstructionRemaining == 0 && lowPower?.Invoke(s.Faction) != true && !s.IsSabotaged(tick)));
+        && (s.Building == null || (s.Building.ConstructionRemaining == 0 && lowPower?.Invoke(s.Faction) != true && !s.IsDown(tick)));
 
     /// <summary>A partly hidden unit with an enemy inside its RevealRadius. It is then visible to all sides.</summary>
     private static bool SeenUpClose(Unit u, UnitStore units)

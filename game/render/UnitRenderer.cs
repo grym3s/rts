@@ -137,6 +137,7 @@ public partial class UnitRenderer : Node3D
         /// must be parent-local, not hull-space (GRY-931).</summary>
         public Vector3 BarrelBack { get; set; } = Vector3.Back;
         public Vector3 ModelRest { get; init; }
+        public bool Dark { get; set; }
         public float Yaw { get; set; }
         public float PrevYaw { get; set; }
         public float TurretYaw { get; set; }
@@ -391,7 +392,9 @@ public partial class UnitRenderer : Node3D
                 if (!_buildTotal.TryGetValue(id, out var total) || building.ConstructionRemaining > total)
                     _buildTotal[id] = Math.Max(1, building.ConstructionRemaining);
                 total = _buildTotal[id];
-                var progress = 1f - Mathf.Clamp((float)building.ConstructionRemaining / total, 0f, 1f);
+                // a building being sold sinks the way it rose
+                var progress = building.SellLeft > 0 ? (float)building.SellLeft / Rts.Sim.Production.ProductionSystem.SellTicks
+                    : 1f - Mathf.Clamp((float)building.ConstructionRemaining / total, 0f, 1f);
                 // Smooth rise: the sim progress is a coarse tick countdown; ease the drawn height.
                 if (!_buildRise.TryGetValue(id, out var rise)) rise = progress;
                 rise = Mathf.Lerp(rise, progress, 1f - Mathf.Exp(-3f * dt));
@@ -407,6 +410,7 @@ public partial class UnitRenderer : Node3D
                         _views.Add(id, view);
                     }
                     view.Root.Position = ground;
+                    SetDark(view, building.Off);
                     view.Model.Scale = new Vector3(1f, Mathf.Max(0.05f, height / (size * 0.8f)), 1f);
                     UpdateView(view, unit, ground, 0f, false, dt);
                     UpdateAnimation(view.Animator, unit, false);
@@ -414,6 +418,7 @@ public partial class UnitRenderer : Node3D
                 else
                 {
                     var color = building.Wrecked ? new Color(0.4f, 0.38f, 0.36f) : RenderPalette.Faction(unit.Faction);
+                    if (building.Off) color = color.Darkened(0.65f);
                     _buildings.Add(new Transform3D(Basis.FromScale(new Vector3(cells.X * 0.92f, height, cells.Y * 0.92f)), ground + Vector3.Up * (height / 2f)), color);
                 }
                 if (building.ConstructionRemaining > 0)
@@ -504,6 +509,22 @@ public partial class UnitRenderer : Node3D
     /// <summary>Per-frame presentation motion on one GLB view: smooth hull yaw, independent
     /// turret aim at the attack target, barrel recoil on shot cues, rotor spin, hover bob,
     /// air banking from yaw rate, and vehicle pitch tilt on start / stop.</summary>
+    private static readonly StandardMaterial3D OffOverlay = new()
+    {
+        AlbedoColor = new Color(0.01f, 0.012f, 0.02f, 0.72f),
+        Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+        ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+    };
+
+    /// <summary>Switched off: a dark film over the whole model, which also covers its lit parts.</summary>
+    private static void SetDark(UnitView view, bool dark)
+    {
+        if (view.Dark == dark) return;
+        view.Dark = dark;
+        foreach (var node in view.Model.FindChildren("*", nameof(GeometryInstance3D), true, false).Prepend(view.Model))
+            if (node is GeometryInstance3D mesh) mesh.MaterialOverlay = dark ? OffOverlay : null;
+    }
+
     private void UpdateView(UnitView view, Unit unit, Vector3 position, float targetYaw, bool moving, float dt)
     {
         var speed = moving ? (float)Math.Sqrt((double)(unit.Velocity.X * unit.Velocity.X + unit.Velocity.Y * unit.Velocity.Y).ToDouble()) : 0f;

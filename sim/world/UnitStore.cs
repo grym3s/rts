@@ -162,6 +162,8 @@ public sealed class Unit
     /// <summary>Operative sabotage: a building is offline while tick &lt; SabotagedUntilTick.</summary>
     public int SabotagedUntilTick { get; set; }
     public bool IsSabotaged(int tick) => tick < SabotagedUntilTick;
+    /// <summary>A building that does nothing right now: sabotaged, switched off or being sold.</summary>
+    public bool IsDown(int tick) => IsSabotaged(tick) || Building is { Off: true } or { SellLeft: > 0 };
     /// <summary>Repair Tower: switched to repairing (RepairModeCommand); it doesn't shoot meanwhile.</summary>
     public bool Repairing { get; set; }
     /// <summary>Stealth: a cloaked unit that fired is visible until this tick.</summary>

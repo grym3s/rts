@@ -21,7 +21,7 @@ public static class PowerSystem
             if (u.Hp.Raw <= 0) continue; // dead
             if (u.Faction == Rts.Sim.World.Factions.Neutral) continue; // T28: unowned structures
             if (b.ConstructionRemaining > 0) continue; // under construction
-            if (u.IsSabotaged(tick)) continue; // Operative: a sabotaged building neither makes nor draws power
+            if (u.IsDown(tick)) continue; // sabotaged, switched off or being sold: neither makes nor draws power
             var p = buildings.Get(b.Id).Power;
             supply.TryAdd(u.Faction, 0);
             draw.TryAdd(u.Faction, 0);

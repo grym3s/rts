@@ -196,7 +196,7 @@ public static class EconomySystem
         if (isRefinery == null) return best;
         foreach (var b in units.Units)
         {
-            if (b.Faction != u.Faction || b.Hp.Raw <= 0 || b.Building is not { ConstructionRemaining: 0 } bs || !isRefinery(bs.Id)) continue;
+            if (b.Faction != u.Faction || b.Hp.Raw <= 0 || b.Building is not { Working: true } bs || !isRefinery(bs.Id)) continue;
             var d = Dist(u, b.Position);
             if (best == null || d < bestD) { best = new DropOff(b.Position, b.Id.Value); bestD = d; }
         }
@@ -224,7 +224,7 @@ public static class EconomySystem
         Span<int> held = stackalloc int[3];
         foreach (var b in units.Units)
         {
-            if (b.Building is not { ConstructionRemaining: 0 } bs || b.Hp.Raw <= 0 || (uint)b.Faction >= 3) continue;
+            if (b.Building is not { Working: true } bs || b.Hp.Raw <= 0 || (uint)b.Faction >= 3) continue;
             var income = oilIncome(bs.Id);
             if (income <= 0) continue;
             var pct = held[b.Faction]++ switch { 0 => 100, 1 => 70, _ => 50 };
