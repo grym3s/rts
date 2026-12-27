@@ -196,6 +196,19 @@ public class CombatTests
     }
 
     [Fact]
+    public void An_attack_move_that_ends_with_an_enemy_in_sight_but_out_of_reach_goes_after_it()
+    {
+        var (w, units, _) = World();
+        // range 3, sight 8: the route ends 6 short of the enemy
+        var a = units.Spawn(w.Ids.Next(), new FixVec2(Fix64.FromInt(2), Fix64.FromInt(4)), Fix64.FromInt(2), Fix64.Half, Profile(0, range: 3, sight: 8));
+        var enemy = units.Spawn(w.Ids.Next(), new FixVec2(Fix64.FromInt(12), Fix64.FromInt(4)), Fix64.Zero, Fix64.Half, Profile(1, hp: 500, dmg: 0, sight: 0));
+        w.Step(new Command[] { new AttackMoveCommand(w.Tick, 0, new[] { a.Id }, new FixVec2(Fix64.FromInt(6), Fix64.FromInt(4)), false) });
+        for (var i = 0; i < 200; i++) w.Step(Array.Empty<Command>());
+        Assert.False(a.AttackMoving);
+        Assert.True(enemy.Hp < Fix64.FromInt(500), $"stood at {a.Position}");
+    }
+
+    [Fact]
     public void StopClearsTargetAndOrder()
     {
         var (w, units, orders) = World();

@@ -408,6 +408,53 @@ public class AiTests
         Assert.False(AiBrain.Cuts(m.Map, 25, 24, 2, 2));
     }
 
+    /// <summary>A marched turtle with a yard, power, a war factory and six turrets, no ore on the map, and a rival (side 2)
+    /// with a yard and `army` tanks.</summary>
+    private static MatchWorld BrokeTurtle(int army, int credits, int marchAt = 1)
+    {
+        var m = Skirmish(1);
+        m.Ai.SetPlan(1, AiPlan.HegemonyTurtle with { MarchAt = marchAt });
+        Run(m, 60 * SimWorld.TicksPerSecond);
+        foreach (var v in m.Econ.Veins) v.Pool = 0;
+        m.Econ.TrySpend(1, m.Econ.Credits(1));
+        m.Econ.Deposit(1, credits);
+        var home = Home(m, 1);
+        foreach (var (id, count) in new[] { ("hegemony-furnace", 5), ("hegemony-war-factory", 1), ("hegemony-cannon-tower", 6) })
+            for (var i = 0; i < count; i++)
+            {
+                var at = Enumerable.Range(0, 60 * 60).Select(k => home + new FixVec2(Fix64.FromInt(k % 60 - 30), Fix64.FromInt(k / 60 - 30)))
+                    .Where(p => m.Map.CanOccupy(p.X.ToIntFloor() - 3, p.Y.ToIntFloor() - 3, 7, 7)).OrderBy(p => (p - home).LengthSquared).First();
+                PutBuilding(m, id, at);
+            }
+        var far = new FixVec2(Fix64.FromInt(130), Fix64.FromInt(30));
+        PutBuilding(m, "ascendant-construction-yard", far);
+        for (var i = 0; i < army; i++) Spawn(m, 2, "glaive", far + new FixVec2(Fix64.FromInt(5), Fix64.FromInt(i - 5)));
+        return m;
+    }
+
+    private static int Walls(MatchWorld m) => m.Units.Units.Count(u => u.Faction == 1 && u.Building?.Id == "hegemony-cannon-tower");
+
+    [Theory]
+    [InlineData(0, 200, 1, true)]   // the rival is spent
+    [InlineData(12, 200, 1, false)] // it still has an army
+    [InlineData(0, 5000, 1, false)] // the turtle has money for tanks anyway
+    [InlineData(0, 200, 20, false)] // not marching yet
+    public void A_turtle_sells_walls_for_tanks_once_its_enemy_is_drained(int army, int credits, int marchAt, bool sells)
+    {
+        var m = BrokeTurtle(army, credits, marchAt);
+        Assert.Equal(6, Walls(m));
+        Run(m, 6 * SimWorld.TicksPerSecond);
+        if (!sells) { Assert.Equal(6, Walls(m)); return; }
+        Assert.Equal(3, Walls(m)); // it keeps a few against a raid
+        // whoever is already out goes on instead of walking home
+        var scout = Spawn(m, 1, "bulwark", new FixVec2(Fix64.FromInt(130), Fix64.FromInt(120)));
+        Run(m, 2 * SimWorld.TicksPerSecond);
+        Assert.True(scout.AttackMoving);
+        Run(m, 60 * SimWorld.TicksPerSecond);
+        Assert.Equal(3, Walls(m)); // and builds no new ones
+        Assert.Contains(m.Units.Units, u => u.Faction == 1 && u.Building == null && u.Armor == ArmorClass.Heavy && u.Damage.Raw > 0);
+    }
+
     private static Unit TheRig(MatchWorld m) => m.Units.Units.Single(u => u.Ability.HoldCapture);
 
     [Theory]

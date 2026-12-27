@@ -51,7 +51,7 @@ public sealed partial class AiBrain
 
     /// <summary>Everything this brain remembers that decides its commands, for the world hash.</summary>
     internal ulong Memory => (ulong)(uint)(Faction * 1000 + Waves + 100_000 * (Array.IndexOf(AiPlan.Of(Faction), Plan) + 1))
-        ^ ((ulong)(uint)Math.Min(_attacked, 255) << 32) ^ ((ulong)(uint)_fleetWaves << 40) ^ ((ulong)(uint)_airWaves << 52);
+        ^ ((ulong)(uint)Math.Min(_attacked, 255) << 32) ^ ((ulong)(uint)_fleetWaves << 40) ^ ((ulong)(uint)_airWaves << 52) ^ (_sold ? 1UL << 60 : 0);
 
     /// <summary>What the side's money and waves are bent toward right now.</summary>
     private readonly record struct Aim(bool Siege, bool Ships, bool Planes, int Raiders, bool Massed, bool Sniped, bool Stalked, int Flyers, bool Carrier);

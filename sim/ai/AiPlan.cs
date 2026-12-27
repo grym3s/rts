@@ -27,7 +27,9 @@ public sealed record AiPlan(string Name, string[] BuildOrder)
     public int MarchAt { get; init; }
     /// <summary>The same plan once it marches: the army guards the newest outpost and goes out in waves from 12 up.
     /// No Micro: pulling hurt tanks back home only breaks up the attack.</summary>
-    public AiPlan Marching() => this with { Fortress = false, FirstWave = 12, Micro = false };
+    public AiPlan Marching() => this with { Fortress = false, FirstWave = 12, Micro = false, SellsWalls = true };
+    /// <summary>Marching, and its enemies drained of money and army, it sells turrets to pay for tanks (AiSell).</summary>
+    public bool SellsWalls { get; init; }
     /// <summary>Ore near its yards under which it founds an outpost.</summary>
     public int ExpandAt { get; init; } = AiBrain.LowOre;
     /// <summary>Sends anti-air along with its siege units, one per armed enemy aircraft. Coalition only: when

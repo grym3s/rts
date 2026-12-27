@@ -208,6 +208,8 @@ public sealed partial class AiBrain
             CrewBunkers(tick, m, mine, soldiers, oreGone && credits < 1000 && threat == null && !mine.Any(u => u.Building is { Queue.Count: > 0 }), cmds);
             Sortie(tick, m, mine, home, soldiers, cmds);
         }
+        if (_sold) CrewBunkers(tick, m, mine, soldiers, true, cmds); // everyone out for the last push
+        SellWalls(tick, m, mine, home, threat != null, oreGone, m.Econ.Credits(Faction), cmds);
         _attacked = threat != null ? _attacked + 1 : 0;
         if (threat != null)
         {
@@ -221,11 +223,18 @@ public sealed partial class AiBrain
             var rally = Post(m, mine, home) ?? Toward(home, WayOut(m, home), 10);
             var idle = soldiers.Where(u => !m.Orders.ContainsKey(u.Id) && u.TargetId == EntityId.None && !u.Guarding).ToList();
             var away = idle.Where(u => (u.Position - rally).Length > Fix64.FromInt(6)).Select(u => u.Id).ToArray();
+            // with its walls sold there is nothing to go home to: whoever is out there goes on to the next target
+            if (_sold && Target(m, home) is { } goal)
+            {
+                var onward = idle.Where(u => (u.Position - home).Length > HomeOre).Select(u => u.Id).ToArray();
+                if (onward.Length > 0) cmds.Add(new AttackMoveCommand(tick, Faction, onward, goal.Position, false));
+                away = away.Except(onward).ToArray();
+            }
             if (away.Length > 0) cmds.Add(new MoveCommand(tick, Faction, away, rally, false));
             var gathered = soldiers.Count(u => (u.Position - rally).Length <= Fix64.FromInt(8));
             // no more money is coming: waiting for a full wave would be waiting for ever. With the rig's
             // trickle it saves up a squad each time, or one by one they die at the turrets
-            var lastPush = gathered >= (HoldsRig(m) ? RigSquad : 1) && oreGone && credits < 1000 && !mine.Any(u => u.Building is { Queue.Count: > 0 });
+            var lastPush = gathered >= (HoldsRig(m) ? RigSquad : 1) && oreGone && credits < 1000 && !mine.Any(u => u.Building is { Queue.Count: > 0 } or { SellLeft: > 0 });
             var full = WaveReady(m, mine, soldiers, rally, gathered, focus);
             if ((full || lastPush) && Target(m, home) is { } target)
             {
@@ -376,6 +385,7 @@ public sealed partial class AiBrain
             if (have.GetValueOrDefault(id) >= seen[id]) continue;
             if (!ProductionRules.PrereqSatisfied(m.BuildingsCatalog, id, req => have.ContainsKey(req))) continue;
             var bp = m.BuildingsCatalog.Get(id);
+            if (_sold && bp.Category == "defense") continue; // it just sold those
             if (bp.Power < 0 && m.Power.Net(Faction) + bp.Power < 0)
                 return order.FirstOrDefault(o => m.BuildingsCatalog.Get(o).Power > 0);
             return id;

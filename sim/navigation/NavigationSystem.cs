@@ -462,7 +462,8 @@ public static class NavigationSystem
         {
             if (u.Velocity == FixVec2.Zero) continue;
             var dt = Fix64.Ratio(1, SimWorld.TicksPerSecond);
-            var nextPos = u.Position + u.Velocity * dt;
+            var from = u.Position;
+            var nextPos = from + u.Velocity * dt;
             // slide: reject per axis against blocked cells (a unit's point must stay in walkable cells)
             if (IsPointWalkable(map, nextPos, u.Radius, u.Domain)) u.Position = nextPos;
             else
@@ -474,6 +475,8 @@ public static class NavigationSystem
                     var nextY = new FixVec2(u.Position.X, nextPos.Y);
                     if (IsPointWalkable(map, nextY, u.Radius, u.Domain)) { u.Position = nextY; u.Velocity = new FixVec2(Fix64.Zero, u.Velocity.Y); }
                 }
+                // ordered to a spot so close to a wall that its body does not fit: this is as near as it gets
+                if (u.Position == from && orders.TryGetValue(u.Id, out var o) && o.Path.Count > 0 && o.Waypoint == o.Path.Count - 1) orders.Remove(u.Id);
             }
         }
     }

@@ -52,6 +52,19 @@ public class NavigationTests
     }
 
     [Fact]
+    public void A_unit_sent_right_up_against_a_wall_arrives_as_near_as_its_body_fits()
+    {
+        var map = EmptyMap();
+        map.BlockRect(4, 6, 8, 7);
+        var (world, units, orders, _) = Build(map);
+        var u = units.Spawn(world.Ids.Next(), new FixVec2(Fix64.Ratio(11, 2), C(1)), C(4), Fix64.Ratio(3, 5));
+        var spot = new FixVec2(Fix64.Ratio(11, 2), Fix64.Ratio(59, 10)); // a tenth of a cell from the wall
+        for (var t = 0; t < 120; t++) world.Step(t == 0 ? new Command[] { new MoveCommand(0, 0, new[] { u.Id }, spot, false) } : Array.Empty<Command>());
+        Assert.False(orders.ContainsKey(u.Id));
+        Assert.True((u.Position - spot).Length <= Fix64.One);
+    }
+
+    [Fact]
     public void Two_units_head_on_never_end_overlapping()
     {
         var map = EmptyMap();

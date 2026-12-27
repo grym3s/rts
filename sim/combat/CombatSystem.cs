@@ -79,6 +79,13 @@ public static class CombatSystem
                 // static guard or a defense building: out of reach, look again next tick
                 if (u.Guarding || u.Building != null) { u.TargetId = EntityId.None; u.Guarding = false; }
             }
+            else if (u.AttackMoving && !orders.ContainsKey(u.Id))
+            {
+                // route finished with an enemy in sight but out of reach: guard here, which goes after it (on a leash)
+                u.AttackMoving = false;
+                u.Guarding = true;
+                u.GuardAnchor = u.Position;
+            }
             else if (!u.AttackMoving)
             {
                 // chase: walk to the target unless already pathing there
