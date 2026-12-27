@@ -78,6 +78,7 @@ public partial class RenderSelfTest : Node3D
         _renderer.CaptureSnapshot(2);
         _renderer._Process(0.05);
         Check(_renderer.Visibility.CellVisible(8, 5), "enemy cell inside sight is visible");
+        Check(_renderer.NoticedEvents.Count == 1, "a shot in sight is noticed");
 
         // Tick 3: the enemy dies and disappears; the death cue must not throw.
         _events.Clear();
@@ -90,9 +91,12 @@ public partial class RenderSelfTest : Node3D
         // Tick 4: cloaked enemy inside sight stays hidden; marked far enemy is visible.
         _events.Clear();
         cloaked.RevealedUntilTick = 0;
+        _events.Add(new SimEvent(4, SimEventKind.Shot, new EntityId(4), new EntityId(4), Fix64.One, 1)); // far off in the fog
         _renderer.CaptureSnapshot(4);
         Check(!_renderer.Visibility.IsUnitVisible(cloaked, 4), "cloaked enemy hidden without detector");
         Check(_renderer.Visibility.IsUnitVisible(marked, 4), "marked enemy visible through fog");
+        Check(_renderer.NoticedEvents.Count == 0, "a shot in the fog is neither drawn nor heard");
+        _events.Clear();
         _renderer._Process(0.05);
 
         // Low frame with real hulls: vehicle-radius units are batched, not animated.

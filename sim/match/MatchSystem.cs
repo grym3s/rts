@@ -15,6 +15,11 @@ public sealed class MatchState
     /// <summary>Factions that have had a living unit at some point this match.</summary>
     public IReadOnlyCollection<int> Factions => _factions;
 
+    /// <summary>Tick on which a side dropped out while others fight on (or at the end); -1 while it is still in.
+    /// A side that wins a base back (a captured building) is in again.</summary>
+    public int OutAt(int faction) => _outAt.GetValueOrDefault(faction, -1);
+
+    internal readonly SortedDictionary<int, int> _outAt = new();
     internal readonly SortedSet<int> _factions = new();
     /// <summary>Factions that have had a base at some point: they need one to stay in the match.</summary>
     internal readonly SortedSet<int> _based = new();
@@ -46,6 +51,10 @@ public static class MatchSystem
         // a side wiped out this tick is already despawned: its Death events still count it in
         foreach (var e in world.Events)
             if (e.Kind == SimEventKind.Death && e.Faction != Factions.Neutral) match._factions.Add(e.Faction);
+
+        foreach (var f in match._factions)
+            if (alive.Contains(f)) match._outAt.Remove(f);
+            else match._outAt.TryAdd(f, world.Tick);
 
         if (match._factions.Count < 2 || alive.Count > 1) return;
 

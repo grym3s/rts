@@ -41,6 +41,9 @@ public partial class HudBridge : Node
 
     public HudViewModel Model { get; } = new();
 
+    /// <summary>The faction picker is still up: nobody has a side yet.</summary>
+    public bool WaitingForFaction => !_factionChosen;
+
     private const double PublishInterval = 0.5;
     private double _sincePublish;
     private bool _factionChosen;
@@ -143,6 +146,8 @@ public partial class HudBridge : Node
         var abilities = BuildAbilities(ownSelected, own);
         if (_placing != null) UpdateGhost();
 
+        // knocked out of a three-way match: the player has lost even while the others fight on
+        var outAt = _factionChosen ? Match.OutAt(PlayerFaction) : -1;
         var survivingUnits = own.Count(u => u.Building == null);
         var survivingBuildings = own.Count(u => u.Building != null);
 
@@ -163,9 +168,9 @@ public partial class HudBridge : Node
             MapSize = new Vector2I(Map.Width, Map.Height),
             CameraBounds = CameraGroundRect(),
             FactionPickerVisible = !_factionChosen,
-            ResultVisible = Match.Over,
-            ResultTitle = Match.Winner == PlayerFaction ? "VICTORY" : Match.Winner == -1 ? "DRAW" : "DEFEAT",
-            MatchDuration = FormatDuration(Match.EndTick),
+            ResultVisible = Match.Over || outAt >= 0,
+            ResultTitle = !Match.Over ? "DEFEAT" : Match.Winner == PlayerFaction ? "VICTORY" : Match.Winner == -1 ? "DRAW" : "DEFEAT",
+            MatchDuration = FormatDuration(outAt >= 0 ? outAt : Match.EndTick),
             LossSummary = $"Surviving: {survivingUnits} units, {survivingBuildings} buildings",
             PlacementActive = _placing != null,
             PlacementValid = _placementValid,

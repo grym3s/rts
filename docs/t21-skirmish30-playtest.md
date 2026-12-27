@@ -4,7 +4,7 @@ Purpose: a human plays the live Tri-Point skirmish and judges the six pillars in
 `docs/game-design-pillars.md`. This document is prep only; it records how to run the
 build, what to try, and the machine-measured numbers. It does not judge fun.
 
-> **Update 2026-12-27.** Still open: nobody has done this play-test. Since it was written: buildings can be sold (Delete) and switched off (P), models are drawn at one scale, and a Windows build with the full-size models exists (`tools/test-build/CONTEXT.md`). **The Godot game has no opponent yet** (`game/CONTEXT.md`, Known limits), so pillars 4 to 6 can only be judged against sides that don't move. That needs fixing first.
+> **Update 2026-12-27.** Still open: nobody has done this play-test. Since it was written: buildings can be sold (Delete) and switched off (P), models are drawn at one scale, and a Windows build with the full-size models exists (`tools/test-build/CONTEXT.md`). The two sides you don't pick are now played by the computer, with new plans each match.
 
 ## Build to run
 

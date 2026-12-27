@@ -8,4 +8,4 @@ Lists in `kit/`: `models.json` = models in Drive (unit or building id, Drive fil
 Tests: none automatic; `build.sh` fails if the export does. Look at a side with `2 Look at <side>.bat` (`--lineup`, `game/render/CONTEXT.md`).
 Do NOT: shrink or simplify models here (that is for the owners to decide); put rules or content here; add personal paths or keys to the kit.
 Change impact: none in `sim/`. `Main.LoadModelPack` loads the pack.
-Known limits (2026-12-27): the exe is unsigned, so Windows warns. Export is made on Linux; the maintainers' checks never ran it on Windows. The game has no computer opponent yet (`game/CONTEXT.md`).
+Known limits (2026-12-27): the exe is unsigned, so Windows warns. Export is made on Linux; the maintainers' checks never ran it on Windows.

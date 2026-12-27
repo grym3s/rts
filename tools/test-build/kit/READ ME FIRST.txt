@@ -22,8 +22,8 @@ RTS TEST BUILD (Windows)
    at a time: the full-size models use a lot of memory.
 
 4. Double-click "3 Play" for the actual game.
-   There is no computer opponent in it yet: the two sides you do not pick
-   stand still.
+   Pick a side and the computer plays the other two. Expect the first attack
+   from about minute 3 to 5, so build some defence early.
 
 If Windows warns about an unknown program, that is because this build is not
 signed: choose "More info", then "Run anyway".

@@ -113,7 +113,7 @@ Our rifleman (1.8 cells/s) and 0.3-cell unit radius are close to SC2's own scale
 
 ## After the demo (not in scope)
 
-> **2026-12-27:** most of this list got built early: selling, repairs, superweapons, tech tiers, power, all three factions, and fog of war (drawn by the game; the sim has none). What is still missing for the demo itself: computer opponents switched on in the Godot game, T21 (a human play-test), T22's second machine and T24 on real Windows. Current picture: `docs/current-state.md`.
+> **2026-12-27:** most of this list got built early: selling, repairs, superweapons, tech tiers, power, all three factions, and fog of war (drawn by the game; the sim has none). Computer opponents play in the Godot game since the same day. What is still missing for the demo itself: T21 (a human play-test), T22's second machine and T24 on real Windows. Current picture: `docs/current-state.md`.
 
 - [x] Economy and production polish beyond T30–T38 (sell, repair, superweapons, tech tiers).
 - **Sell and switch off buildings** (asked for 2026-12-26):

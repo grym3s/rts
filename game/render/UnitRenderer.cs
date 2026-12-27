@@ -206,9 +206,16 @@ public partial class UnitRenderer : Node3D
         IngestDiffs();
     }
 
+    private readonly List<SimEvent> _noticed = new();
+    /// <summary>This tick's events the player may know about: shots and deaths only where they can see
+    /// them, everything else as it is. The sound follows this list.</summary>
+    public IReadOnlyList<SimEvent> NoticedEvents => _noticed;
+
+    private bool CanSee(Vector3 pos) => _fog.CellVisible((int)Math.Floor(pos.X), (int)Math.Floor(pos.Z));
+
     private void IngestEvents()
     {
-        _shotCued.Clear(); _shotTargets.Clear(); _deathCued.Clear();
+        _shotCued.Clear(); _shotTargets.Clear(); _deathCued.Clear(); _noticed.Clear();
         var evs = Events?.Invoke();
         if (evs == null) return;
         foreach (var e in evs)
@@ -219,17 +226,22 @@ public partial class UnitRenderer : Node3D
                     _shotCued.Add(e.Subject.Value);
                     if (_lastPos.TryGetValue(e.Subject.Value, out var from) && _lastPos.TryGetValue(e.Target.Value, out var to))
                     {
+                        _shotTargets.Add(e.Target.Value);
+                        if (!CanSee(from) && !CanSee(to)) break; // a fight in the fog stays there
+                        _noticed.Add(e);
                         var a = from + Vector3.Up * 1.0f;
                         var b = to + Vector3.Up * 0.9f;
                         _fx.Tracer(a, b, RenderPalette.TracerFor(ShooterFaction(e)));
                         _fx.MuzzleFlash(a, (b - a).Normalized());
                         _fx.HitSpark(b);
-                        _shotTargets.Add(e.Target.Value);
                     }
                     break;
                 case SimEventKind.Death:
                     _deathCued.Add(e.Subject.Value);
-                    DeathCue(e.Subject.Value);
+                    if (DeathCue(e.Subject.Value)) _noticed.Add(e);
+                    break;
+                default:
+                    _noticed.Add(e);
                     break;
             }
         }
@@ -249,7 +261,7 @@ public partial class UnitRenderer : Node3D
             _liveIds.Add(id);
             var pos = _lastPos[id];
 
-            if (_lastHp.TryGetValue(id, out var oldHp) && unit.Hp < oldHp && !_shotTargets.Contains(id))
+            if (_lastHp.TryGetValue(id, out var oldHp) && unit.Hp < oldHp && !_shotTargets.Contains(id) && CanSee(pos))
                 _fx.HitSpark(pos + Vector3.Up * 0.9f);
             _lastHp[id] = unit.Hp;
 
@@ -261,8 +273,8 @@ public partial class UnitRenderer : Node3D
             {
                 _shotCued.Add(id); // cue the fire clip too; _lastCooldown is overwritten below
                 var from = pos + Vector3.Up * 1.0f;
-                _fx.MuzzleFlash(from, Vector3.Zero);
-                if (unit.TargetId != EntityId.None && _lastPos.TryGetValue(unit.TargetId.Value, out var target))
+                if (CanSee(pos)) _fx.MuzzleFlash(from, Vector3.Zero);
+                if (CanSee(pos) && unit.TargetId != EntityId.None && _lastPos.TryGetValue(unit.TargetId.Value, out var target))
                     _fx.Tracer(from, target + Vector3.Up * 0.9f, RenderPalette.TracerFor(unit.Faction));
             }
             _lastCooldown[id] = unit.CooldownRemaining;
@@ -299,16 +311,16 @@ public partial class UnitRenderer : Node3D
     }
 
     /// <summary>Infantry fall; vehicles, buildings and superweapon strikes explode. Only plays
-    /// where the local faction could see the death.</summary>
-    private void DeathCue(int id)
+    /// where the local faction could see the death; false when it could not.</summary>
+    private bool DeathCue(int id)
     {
-        if (!_lastLook.TryGetValue(id, out var look) || !_lastPos.TryGetValue(id, out var pos)) return;
-        if (look.Faction != LocalFaction &&
-            !_fog.CellVisible((int)Math.Floor(pos.X), (int)Math.Floor(pos.Z))) return;
+        if (!_lastLook.TryGetValue(id, out var look) || !_lastPos.TryGetValue(id, out var pos)) return false;
+        if (look.Faction != LocalFaction && !CanSee(pos)) return false;
         if (look.Building || look.Radius >= InfantryRadius)
             _fx.Explosion(pos + Vector3.Up * 0.3f, Mathf.Max(0.8f, look.Radius * 2.2f));
         else
             _fx.DeathTopple(pos, 0f, RenderPalette.Faction(look.Faction));
+        return true;
     }
 
     public Vector2 ScreenPosition(Vector2 screenPoint, RtsCamera camera)

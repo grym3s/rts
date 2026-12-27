@@ -645,4 +645,20 @@ public class AiTests
         Run(m, 200);
         Assert.Contains(m.Units.Units, u => u.DeploysTo != null); // the MCVs never deployed
     }
+
+    [Fact]
+    public void With_two_rivals_a_side_sends_its_waves_at_each_in_turn()
+    {
+        var m = Skirmish(0, 1, 2);
+        m.Ai.SetPlan(1, AiPlan.Hegemony);
+        var goals = new HashSet<int>();
+        m.World.Systems.Add((_, due) =>
+        {
+            foreach (var c in due.OfType<AttackMoveCommand>().Where(c => c.Faction == 1 && c.Units.Length >= 6))
+                if (m.Units.Units.FirstOrDefault(u => u.Building != null && u.Faction is 0 or 2 && u.Position == c.Target) is { } goal)
+                    goals.Add(goal.Faction);
+        });
+        for (var i = 0; i < 14 * 60 && goals.Count < 2; i++) Run(m, SimWorld.TicksPerSecond);
+        Assert.Equal(new[] { 0, 2 }, goals.OrderBy(f => f));
+    }
 }

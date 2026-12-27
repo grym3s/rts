@@ -18,7 +18,7 @@ First-order only. If a row and a folder contract disagree, fix the contract and 
 | Tri-Point geometry or fields (`tools/mapgen`) | `tools/mapgen/CONTEXT.md` | `tri-point-30` hash (CI + `tools/sim-host.tests`), Unreal `RtsBridge.Content.TriPoint`, minimap/terrain | sim rules |
 | combat | `sim/combat/CONTEXT.md` | balance scenarios; `shot` / `death` events (health bars, tracers) | navigation, presentation |
 | match rules (win / lose) | `sim/match/CONTEXT.md` | the host snapshot `match` field, the turtle and every other computer plan (a side with no base is out, ADR 0008) and `match_end` event; Unreal win/lose screen (T19); `match-end` scenario | golden replay hashes (match state is derived, not hashed) |
-| the computer players or their plans | `sim/ai/CONTEXT.md` | every balance number in `docs/current-state.md`; `AiTests`; hashes of scenarios with an `ai` list | scripted scenarios (hash unchanged); the Godot game until it switches them on |
+| the computer players or their plans | `sim/ai/CONTEXT.md` | every opponent in the Godot game; every balance number in `docs/current-state.md`; `AiTests`; hashes of scenarios with an `ai` list | scripted scenarios (hash unchanged) |
 | repairs | `docs/factions/repair.md`, `sim/combat/CONTEXT.md` | balance (the Hegemony turtle most), what the computer shoots first | capture rules |
 | model sizes | `game/render/CONTEXT.md` (`ModelSizing`) | drawing only. A building is drawn at its `footprint`, so change that in `content/` and the pathing and build room move with it | sim, unless a footprint changes |
 | how things look/control | `game/CONTEXT.md` | nothing in `sim/` | sim |

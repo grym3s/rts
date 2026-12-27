@@ -140,6 +140,28 @@ public class MatchTests
     }
 
     [Fact]
+    public void A_side_knocked_out_of_a_three_way_match_is_out_while_the_others_fight_on()
+    {
+        var (w, units, m) = World();
+        Building(w, units, 0, "coalition-construction-yard", 2);
+        Building(w, units, 1, "hegemony-construction-yard", 12);
+        var mcv = units.Spawn(w.Ids.Next(), At(20, 20), Fix64.One, Fix64.FromInt(1), Profile(2, dmg: 0) with { DeploysTo = "ascendant-construction-yard" });
+        w.Step(Array.Empty<Command>());
+        Assert.Equal(-1, m.OutAt(2));
+        mcv.Hp = Fix64.Zero;
+        w.Step(Array.Empty<Command>());
+        Assert.False(m.Over);
+        Assert.Equal(1, m.OutAt(2));
+        Assert.Equal(-1, m.OutAt(0));
+        w.Step(Array.Empty<Command>());
+        Assert.Equal(1, m.OutAt(2)); // the tick it happened, not the latest one
+
+        Building(w, units, 2, "ascendant-conduit", 20);
+        w.Step(Array.Empty<Command>());
+        Assert.Equal(-1, m.OutAt(2)); // a base again: back in
+    }
+
+    [Fact]
     public void SingleFactionWorldNeverEnds()
     {
         var (w, units, m) = World();

@@ -4,7 +4,7 @@ A real-time strategy game built by two humans and their coding agents. Determini
 
 ## Where it stands
 
-`docs/current-state.md` says what works, what doesn't and the latest balance numbers. In short: three sides, 86 units and 53 buildings, economy, power, ships, aircraft, superweapons, repairs and selling all work, and computer players with nine plans play full matches in headless runs. The Godot game does not switch those computer players on yet, so a match there has no opponent.
+`docs/current-state.md` says what works, what doesn't and the latest balance numbers. In short: three sides, 86 units and 53 buildings, economy, power, ships, aircraft, superweapons, repairs and selling all work, and you can play a match in the Godot game against two computer players that pick from nine plans. No person has tested the balance yet.
 
 To hand someone a Windows build with the full-size models, see `tools/test-build/CONTEXT.md`.
 

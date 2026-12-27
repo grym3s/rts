@@ -67,6 +67,9 @@ public partial class Main : Node3D
     private readonly List<double> _frameMs = new();
     private string _scenarioId = "";
     private bool _lineup;
+    private MatchWorld _world = null!;
+    /// <summary>A person is playing: the match waits for their side, then every other side gets a computer player.</summary>
+    private bool _skirmish;
 
     public override void _Ready()
     {
@@ -79,8 +82,16 @@ public partial class Main : Node3D
         var scenarioId = OS.GetEnvironment("RTS_SCENARIO");
         var loaded = ScenarioLoader.Load(string.IsNullOrEmpty(scenarioId) ? null : scenarioId);
         if (_lineup) loaded = ModelLineup.Build(loaded.RepoRoot, userArgs.ElementAtOrDefault(lineupAt + 1) ?? "");
+        _skirmish = !_lineup && !userArgs.Any(a => a is "--shots" or "--fps-test" or "--smoke");
+        if (_skirmish)
+        {
+            // a new seed each match, or each computer player plays the same plan every time; RTS_SEED repeats one
+            if (!ulong.TryParse(OS.GetEnvironment("RTS_SEED"), out var seed)) seed = (ulong)System.Random.Shared.NextInt64(1, long.MaxValue);
+            loaded = ScenarioLoader.WithSeed(loaded, seed);
+            GD.Print($"match seed: {seed}");
+        }
         _scenarioId = loaded.Id;
-        var match = MatchWorld.FromScenario(loaded.Scenario, loaded.RepoRoot);
+        var match = _world = MatchWorld.FromScenario(loaded.Scenario, loaded.RepoRoot);
         _sim = match.World;
         _units = match.Units;
         _map = match.Map;
@@ -246,8 +257,19 @@ public partial class Main : Node3D
         return best;
     }
 
+    /// <summary>Gives every other side that has, or can deploy, a base a computer player (sim/ai). Sides without
+    /// one, in scenarios that are only a fight between units, stay as the scenario left them.</summary>
+    private void AddOpponents(int player)
+    {
+        foreach (var u in _units.Units)
+            if (u.Faction >= 0 && u.Faction != player && u.Hp.Raw > 0 && (u.DeploysTo != null || u.Building != null))
+                _world.Ai.Add(u.Faction);
+        GD.Print($"computer players: {string.Join(", ", _world.Ai.Factions)}");
+    }
+
     private void OnLocalFactionChanged(int faction)
     {
+        AddOpponents(faction);
         _localFaction = faction;
         _renderer.LocalFaction = faction;
         _input.Faction = faction;
@@ -474,6 +496,7 @@ public partial class Main : Node3D
     /// through the canonical wiring, steps the world cleanly and asserts the sim reacts.</summary>
     private void RunSmoke()
     {
+        _bridge.Model.ChooseFaction(HudFaction.Coalition); // as a player does: the other sides get computer players
         var startTick = _sim.Tick;
         var startUnits = _units.Units.Count;
         var startVeins = _econ.Veins.Count;
@@ -483,11 +506,13 @@ public partial class Main : Node3D
             _outbox.Clear();
         }
         var tickAdvanced = _sim.Tick > startTick;
-        var ok = tickAdvanced && _units.Units.Count > 0 && _econ.Veins.Count == startVeins;
+        // every computer side has unpacked its base and started building
+        var opponents = _world.Ai.Factions.All(f => _units.Units.Count(u => u.Faction == f && u.Building != null) >= 2);
+        var ok = tickAdvanced && _units.Units.Count > 0 && _econ.Veins.Count == startVeins && opponents;
         if (ok)
-            GD.Print($"SMOKE PASS tick {startTick}->{_sim.Tick}, {_units.Units.Count} units, {_econ.Veins.Count} veins");
+            GD.Print($"SMOKE PASS tick {startTick}->{_sim.Tick}, {_units.Units.Count} units, {_econ.Veins.Count} veins, {_world.Ai.Factions.Count} computer players");
         else
-            GD.PrintErr($"SMOKE FAIL tick {startTick}->{_sim.Tick}, units {_units.Units.Count}, veins {_econ.Veins.Count}");
+            GD.PrintErr($"SMOKE FAIL tick {startTick}->{_sim.Tick}, units {_units.Units.Count}, veins {_econ.Veins.Count}, computer players building: {opponents}");
         GetTree().Quit();
     }
 
@@ -499,9 +524,11 @@ public partial class Main : Node3D
         var sw = Stopwatch.StartNew();
         var stepSw = new Stopwatch();
         var snapSw = new Stopwatch();
+        var audioSw = new Stopwatch();
         const double step = 1.0 / SimWorld.TicksPerSecond;
         _accumulator += delta;
         if (_lineup) _accumulator = 0; // a display stand: the sim never steps, so nothing fights
+        if (_skirmish && _bridge.WaitingForFaction) _accumulator = 0; // the match starts when the player has a side
         while (_accumulator >= step)
         {
             stepSw.Start();
@@ -511,16 +538,17 @@ public partial class Main : Node3D
             snapSw.Start();
             _renderer.CaptureSnapshot(_sim.Tick);
             snapSw.Stop();
+            audioSw.Start();
+            _audio.OnSimEvents(_renderer.NoticedEvents); // once a step: a frame may show the same step again
+            audioSw.Stop();
             _accumulator -= step;
         }
         _stepMs = _stepMs * 0.9 + stepSw.Elapsed.TotalMilliseconds * 0.1;
         _snapMs = _snapMs * 0.9 + snapSw.Elapsed.TotalMilliseconds * 0.1;
         stepSw.Reset();
         snapSw.Reset();
+        RenderProbe.Ema(ref RenderProbe.AudioMs, audioSw.Elapsed.TotalMilliseconds);
         var seg = Stopwatch.StartNew();
-        _audio.OnSimEvents(_sim.Events);
-        RenderProbe.Ema(ref RenderProbe.AudioMs, seg.Elapsed.TotalMilliseconds);
-        seg.Restart();
         AudioDiffs();
         RenderProbe.Ema(ref RenderProbe.DiffsMs, seg.Elapsed.TotalMilliseconds);
         seg.Restart();

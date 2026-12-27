@@ -479,10 +479,26 @@ public sealed partial class AiBrain
         return null;
     }
 
+    /// <summary>With two or more rivals that have a building: the nearest building of the one whose turn it is. Null otherwise.</summary>
+    private Unit? RivalInTurn(MatchWorld m, FixVec2 from)
+    {
+        var nearest = new SortedDictionary<int, (Unit Building, Fix64 D)>();
+        foreach (var e in m.Units.Units)
+        {
+            if (!Enemy(e) || e.Building == null || e.Ability.HoldCapture) continue;
+            var d = (e.Position - from).LengthSquared;
+            if (!nearest.TryGetValue(e.Faction, out var b) || d < b.D) nearest[e.Faction] = (e, d);
+        }
+        if (nearest.Count < 2) return null;
+        return nearest.Values.OrderBy(b => b.D).ElementAt(Waves % nearest.Count).Building;
+    }
+
     /// <summary>The nearest enemy building (not neutral), else the nearest enemy unit, else the rig: a party
-    /// takes that one, shooting it only wrecks it.</summary>
+    /// takes that one, shooting it only wrecks it. With two rivals left it takes them in turn, wave by wave
+    /// (nearest first), or the two nearest bases would only ever fight each other.</summary>
     private Unit? Target(MatchWorld m, FixVec2 from)
     {
+        if (RivalInTurn(m, from) is { } next) return next;
         foreach (var pass in new[] { 0, 1, 2 }) // buildings, units, the rig
         {
             Unit? best = null;

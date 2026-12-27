@@ -1,17 +1,18 @@
 # Current state
 
-As of 2026-12-27, branch `claude/fervent-shannon-6pebu9` at `e27417a` (24 commits ahead of `main`, not merged). Update this page when something on it changes, and change the date.
+As of 2026-12-27, branch `claude/fervent-shannon-6pebu9` (not merged into `main`). Update this page when something on it changes, and change the date.
 
 ## What works
 
 - **Simulation (`sim/`):** three sides, 86 units, 53 buildings (50 for the sides, 3 neutral). Harvesting, power, tech tiers, land, sea and air units, transports, tunnels and teleports, stealth and detection, captures, bridges that break, superweapons, repairs, selling and switching off, win and lose. All fixed-point, so a replay always gives the same result.
-- **Godot game (`game/`):** pick a side, build, train, fight, minimap, fog of war, sound, result screen. Models are drawn at one scale, and a building is exactly as large as the ground it blocks.
-- **Computer players (`sim/ai`):** play full matches in the headless runners and the host.
+- **Godot game (`game/`):** pick a side, build, train, fight two computer opponents, minimap, fog of war, sound, result screen. Models are drawn at one scale, and a building is exactly as large as the ground it blocks.
+- **Computer players (`sim/ai`):** play in the Godot game, the headless runners and the host. In the game they start when you pick a side, and each match draws new plans.
 - **Test builds:** a Windows folder that fetches the full-size models from Google Drive (`tools/test-build/`).
 
 ## What does not
 
-- **The Godot game has no opponent.** Nothing there switches the computer players on, so the two sides you don't pick stand still in their starting vehicle. Details in `game/CONTEXT.md`, Known limits. This is the next thing a playable match needs.
+- **The Bastion UI is not wired in.** The newer main menu, skirmish setup and HUD (`game/ui/bastion/`, complete with its art) run on their own; the game still shows the older HUD.
+- **You always face both other sides**, at one strength. There is no choice of opponents or difficulty yet.
 - **No person has tested the balance or the fun.** Every balance number here comes from computer players against each other. `t21-skirmish30-playtest.md` is still open.
 - **No build check on Windows by us.** Exports are made on Linux and only smoke-tested there.
 - 58 units and buildings have no model yet and show a stand-in or a box. 82 have one.
@@ -34,11 +35,11 @@ Each side draws one plan per match from the scenario's `seed`. The rules are in 
 | | rush | A first attack of 5, second refinery late |
 | | air | Aircraft first |
 
-Whatever the plan, a computer side also answers what it sees: artillery and aircraft against walls, coastal guns with spotters against ships, anti-air against aircraft, detectors against snipers. It founds new bases when ore runs low, contests the oil rig, repairs, and never walls itself in.
+With two rivals left, a computer side attacks each in turn, so a player is not left alone while the computers fight each other. Whatever the plan, it also answers what it sees: artillery and aircraft against walls, coastal guns with spotters against ships, anti-air against aircraft, detectors against snipers. It founds new bases when ore runs low, contests the oil rig, repairs, and never walls itself in.
 
 ## Balance
 
-One-on-one matches, 30 minutes at most, every pair of plans from every seating, 312 matches at `e27417a`:
+One-on-one matches (the three-way match the game starts has not been balanced), 30 minutes at most, every pair of plans from every seating, 312 matches at `e27417a`:
 
 | Pair | Wins | Unfinished |
 |---|---|---|
@@ -73,4 +74,4 @@ Weakest now: the Hegemony turtle and Ascendant armour. Half the Coalition and He
 
 ## Checks
 
-`make check test host-test` and `make godot-test`; CI also runs the pinned replays. At `e27417a`: 365 sim tests, 58 host tests and all 9 pinned replays pass.
+`make check test host-test` and `make godot-test`; CI also runs the pinned replays. On 2026-12-27: 367 sim tests, 58 host tests and all 9 pinned replays pass.
