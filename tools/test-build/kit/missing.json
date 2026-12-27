@@ -1,0 +1,292 @@
+[
+{
+"id": "ascendant-aerie",
+"words": "aerie",
+"side": "ascendant"
+},
+{
+"id": "ascendant-anchor-spire",
+"words": "anchor spire",
+"side": "ascendant"
+},
+{
+"id": "ascendant-ascendancy",
+"words": "ascendancy",
+"side": "ascendant"
+},
+{
+"id": "ascendant-conduit",
+"words": "conduit",
+"side": "ascendant"
+},
+{
+"id": "ascendant-construction-yard",
+"words": "construction yard",
+"side": "ascendant"
+},
+{
+"id": "ascendant-drift-platform",
+"words": "drift platform",
+"side": "ascendant"
+},
+{
+"id": "ascendant-forge",
+"words": "forge",
+"side": "ascendant"
+},
+{
+"id": "ascendant-manifold",
+"words": "manifold",
+"side": "ascendant"
+},
+{
+"id": "ascendant-nexus",
+"words": "nexus",
+"side": "ascendant"
+},
+{
+"id": "ascendant-phase-turret",
+"words": "phase turret",
+"side": "ascendant"
+},
+{
+"id": "ascendant-rift-node",
+"words": "rift node",
+"side": "ascendant"
+},
+{
+"id": "ascendant-rift",
+"words": "rift",
+"side": "ascendant"
+},
+{
+"id": "ascendant-skyward-spire",
+"words": "skyward spire",
+"side": "ascendant"
+},
+{
+"id": "ascendant-teleport-node",
+"words": "teleport node",
+"side": "ascendant"
+},
+{
+"id": "ascendant-tidal-forge",
+"words": "tidal forge",
+"side": "ascendant"
+},
+{
+"id": "ascendant-wellspring",
+"words": "wellspring",
+"side": "ascendant"
+},
+{
+"id": "coalition-aerospace-command",
+"words": "aerospace command",
+"side": "coalition"
+},
+{
+"id": "coalition-airbase",
+"words": "airbase",
+"side": "coalition"
+},
+{
+"id": "coalition-barracks",
+"words": "barracks",
+"side": "coalition"
+},
+{
+"id": "coalition-coastal-lance",
+"words": "coastal lance",
+"side": "coalition"
+},
+{
+"id": "coalition-orbital-lance",
+"words": "orbital lance",
+"side": "coalition"
+},
+{
+"id": "coalition-precision-turret",
+"words": "precision turret",
+"side": "coalition"
+},
+{
+"id": "coalition-reactor",
+"words": "reactor",
+"side": "coalition"
+},
+{
+"id": "coalition-sam-site",
+"words": "sam site",
+"side": "coalition"
+},
+{
+"id": "coalition-sea-platform",
+"words": "sea platform",
+"side": "coalition"
+},
+{
+"id": "coalition-sensor-command",
+"words": "sensor command",
+"side": "coalition"
+},
+{
+"id": "coalition-shipyard",
+"words": "shipyard",
+"side": "coalition"
+},
+{
+"id": "coalition-vehicle-bay",
+"words": "vehicle bay",
+"side": "coalition"
+},
+{
+"id": "hegemony-artillery-tower",
+"words": "artillery tower",
+"side": "hegemony"
+},
+{
+"id": "hegemony-industrial-works",
+"words": "industrial works",
+"side": "hegemony"
+},
+{
+"id": "hegemony-repair-tower",
+"words": "repair tower",
+"side": "hegemony"
+},
+{
+"id": "hegemony-war-factory",
+"words": "war factory",
+"side": "hegemony"
+},
+{
+"id": "neutral-bridge-hut",
+"words": "bridge hut",
+"side": "neutral"
+},
+{
+"id": "neutral-oil-derrick",
+"words": "oil derrick",
+"side": "neutral"
+},
+{
+"id": "neutral-seam-radar",
+"words": "seam radar",
+"side": "neutral"
+},
+{
+"id": "at-squad",
+"words": "at squad",
+"side": "hegemony"
+},
+{
+"id": "bastion-carrier",
+"words": "bastion carrier",
+"side": "hegemony"
+},
+{
+"id": "bastion",
+"words": "bastion",
+"side": "hegemony"
+},
+{
+"id": "champion",
+"words": "champion",
+"side": "hegemony"
+},
+{
+"id": "colossus",
+"words": "colossus",
+"side": "hegemony"
+},
+{
+"id": "cultivator",
+"words": "cultivator",
+"side": "ascendant"
+},
+{
+"id": "field-repair",
+"words": "field repair",
+"side": "hegemony"
+},
+{
+"id": "fixer",
+"words": "fixer",
+"side": "coalition"
+},
+{
+"id": "flak-barge",
+"words": "flak barge",
+"side": "hegemony"
+},
+{
+"id": "flak-squad",
+"words": "flak squad",
+"side": "hegemony"
+},
+{
+"id": "heavy-bomber",
+"words": "heavy bomber",
+"side": "hegemony"
+},
+{
+"id": "heavy-lander",
+"words": "heavy lander",
+"side": "hegemony"
+},
+{
+"id": "heavy-lifter",
+"words": "heavy lifter",
+"side": "hegemony"
+},
+{
+"id": "hijacker",
+"words": "hijacker",
+"side": "hegemony"
+},
+{
+"id": "hind",
+"words": "hind",
+"side": "hegemony"
+},
+{
+"id": "mig",
+"words": "mig",
+"side": "hegemony"
+},
+{
+"id": "monolith",
+"words": "monolith",
+"side": "ascendant"
+},
+{
+"id": "nest-drone",
+"words": "nest drone",
+"side": "ascendant"
+},
+{
+"id": "pike",
+"words": "pike",
+"side": "hegemony"
+},
+{
+"id": "siege-barge",
+"words": "siege barge",
+"side": "hegemony"
+},
+{
+"id": "skylift",
+"words": "skylift",
+"side": "coalition"
+},
+{
+"id": "spotter-drone",
+"words": "spotter drone",
+"side": "coalition"
+},
+{
+"id": "troop-carrier",
+"words": "troop carrier",
+"side": "hegemony"
+}
+]

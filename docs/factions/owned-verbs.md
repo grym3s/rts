@@ -8,7 +8,7 @@ One owned verb per faction is the strongest identity tool we use (ADR 0005: iden
 - **Units** are Fix64 world units; **times** are seconds with the tick count alongside (sim runs at 20 ticks/s, `SimWorld.TicksPerSecond`).
 - **Every verb pays a power budget** (reference Part 5, "cool ability = reduced stats") — the tax is written next to the verb. The most common indie-RTS failure is a cool ability *on top of* comparable stats.
 - **Every verb is deniable** (ADR 0005 hard constraint) — the opponent can contest it. The counter is written next to the verb; an answer the opponent cannot interact with is a hole seen from the other side.
-- **All three are post-slice** (`CONTEXT.md`, *Scope note*). The ground slice ships without owned verbs; this file specifies them so the owned-verb systems are buildable when they land.
+- **All three are built** (T29); what still differs from this text is listed under *Implementation status*.
 
 ---
 

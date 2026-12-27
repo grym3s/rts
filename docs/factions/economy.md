@@ -8,7 +8,7 @@ Credits, power, the harvest loop, and the tier gates — the whole economic spin
 - **Structural knobs are fixed here** (starting credits, capacities, power values, field pools, the low-power rule). **Effective rates** (credits/sec) are tuning targets — the balance pass sets them via `../../tools/scenario`, same split as `counter-matrix.md`.
 - **Units** are Fix64 world units; **times** are seconds with ticks alongside (20 ticks/s).
 - **Economy runs in tick-order step 2** (`../../sim/CONTEXT.md`, "production / economy") — harvest income, power recompute, and production progress all resolve there, after commands (1) and before movement (3).
-- **Slice scope:** the ground slice needs credits + the harvest loop + power + the T1 gate. Intel, Conscription income, offshore oil, and superweapon charge are **post-slice** and marked.
+- **Slice scope:** the ground slice needs credits + the harvest loop + power + the T1 gate. Conscription income, the oil rig and superweapon charge have been built since; **Intel is the one part that is not** (2026-12-27).
 
 ## Starting state (skirmish)
 
@@ -91,7 +91,7 @@ The global cost/production/HP dials live at the top of each faction file; collec
 | **Hegemony** | ×0.8 | vehicles/air ×1.1, basic infantry fast | ×1.1 / HP +25% | **Conscription income** (`owned-verbs.md`) |
 | **Ascendant** | ×1.4 | ×0.85 | ×0.7 / HP −25% | **never-depleting fields** (below) |
 
-### Intel — Coalition (post-slice)
+### Intel — Coalition (not built)
 
 A secondary **meter**, not a currency. It fills as Coalition units **deal and take combat damage**, so a Coalition that never fights never reaches its late game.
 
@@ -105,15 +105,21 @@ This resolves the hook `owned-verbs.md` deferred: the per-mark effect (radius, +
 
 ### Never-depleting fields — Ascendant
 
-The Ascendant Wellspring's field (worked by the Cultivator) **never runs dry**. A Cultivator wears a field down like any harvester, but the last credit stays: a **worn** field keeps giving at two thirds of its speed. The Ascendant income is *lower early* (smaller Cultivator load, slower cycle) and *infinite late*: it never has to relocate its economy, so a defended Ascendant base out-scales the other two on a long game. The trade is the slow start and the fragility (−20% HP, ×1.2 cost) that makes defending that static economy costly. Deniable like any economy — raid the Cultivators and the Wellspring; the field is permanent, the harvester and refinery are not.
+The Ascendant Wellspring's field (worked by the Cultivator) **never runs dry**. A Cultivator wears a field down like any harvester, but the last credit stays: a **worn** field keeps giving at two thirds of its speed. The Ascendant income is *lower early* (smaller Cultivator load, slower cycle) and *infinite late*: it never has to relocate its economy, so a defended Ascendant base out-scales the other two on a long game. The trade is the slow start and the fragility (−20% HP, ×1.4 cost) that makes defending that static economy costly. Deniable like any economy — raid the Cultivators and the Wellspring; the field is permanent, the harvester and refinery are not.
 
 ### Conscription income — Hegemony
 
 Fully specified in `owned-verbs.md` (50% refund at a Hall, 30% in the field). Economically it is a **sunk-cost recovery** income source, never a profit: it puts a credit floor under infantry spam without printing money, which is why the ×0.8-cost faction can trade bodies freely without going broke.
 
-## Offshore economy — oil (post-slice, with naval)
+## Selling and switching off
 
-When naval lands, offshore income makes the sea worth fighting over (reference Part 6.7–6.8). Summary, canon deferred to the naval slice:
+Any finished building of yours can be sold: gone after 3 seconds, for half its price times the share of health it has left. It can also be switched off: it then does nothing and draws no power. Rules: `../../sim/production/CONTEXT.md`.
+
+## Offshore economy — oil
+
+**As built:** the Tri-Point map has one neutral oil rig in the middle. A side takes it by holding the ground around it for 15 seconds, and it then pays 5 credits a second. A wrecked rig needs an engineer. Players can't build rigs of their own yet. The plan below goes further than that.
+
+Offshore income makes the sea worth fighting over (reference Part 6.7–6.8). The plan:
 
 - **Same currency** (credits), different acquisition: a **passive drip**, no harvester trip — safe from raiding but exposed to naval attack (harvester income is the reverse).
 - **Buildable rigs on indestructible sites:** an engineer/construction unit builds a rig (~60–90s) on a neutral, always-visible oil site; the **rig is destructible, the site is not**, so contesting it is a renewable fight, not a one-time kill.
@@ -122,4 +128,4 @@ When naval lands, offshore income makes the sea worth fighting over (reference P
 
 ## Encoding hook & change impact
 
-Economy is **sim behaviour + content**. It needs: a `content/buildings/*.json` schema (cost, power `+/−` value, prereq, build time), a resource-field / scenario schema (field pools, harvester start), and `startingCredits` in the scenario file (`content/CONTEXT.md` — bump `schemaVersion` with the loader in the same PR). The sim gains an economy system in step 2 (harvest income, power net, production progress) and, post-slice, the Intel meter and offshore drip. Change impact: economy numbers move build orders, timing, and every balance scenario — see `../../map/effects/CONTEXT.md` (economy row). When a knob changes, re-run the affected build-order/balance scenario.
+Economy is **sim behaviour + content**, in `sim/economy`, `sim/power` and `content/buildings`; the hook as it was first planned: a `content/buildings/*.json` schema (cost, power `+/−` value, prereq, build time), a resource-field / scenario schema (field pools, harvester start), and `startingCredits` in the scenario file (`content/CONTEXT.md` — bump `schemaVersion` with the loader in the same PR). The sim gains an economy system in step 2 (harvest income, power net, production progress) and, post-slice, the Intel meter and offshore drip. Change impact: economy numbers move build orders, timing, and every balance scenario — see `../../map/effects/CONTEXT.md` (economy row). When a knob changes, re-run the affected build-order/balance scenario.

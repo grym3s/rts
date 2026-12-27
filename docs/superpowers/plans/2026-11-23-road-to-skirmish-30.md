@@ -113,12 +113,14 @@ Our rifleman (1.8 cells/s) and 0.3-cell unit radius are close to SC2's own scale
 
 ## After the demo (not in scope)
 
-- Economy and production polish beyond T30–T38 (sell, repair, superweapons, tech tiers).
+> **2026-12-27:** most of this list got built early: selling, repairs, superweapons, tech tiers, power, all three factions, and fog of war (drawn by the game; the sim has none). What is still missing for the demo itself: computer opponents switched on in the Godot game, T21 (a human play-test), T22's second machine and T24 on real Windows. Current picture: `docs/current-state.md`.
+
+- [x] Economy and production polish beyond T30–T38 (sell, repair, superweapons, tech tiers).
 - **Sell and switch off buildings** (asked for 2026-12-26):
   - [x] **Sell:** `SellCommand`, HUD button and Delete. Gone after 3 seconds for half its price, less if damaged.
   - [x] **Switch off / on:** `SwitchCommand`, HUD button and P. An off building does nothing, uses no power and is drawn dark.
   - [x] **The computer's turtle sells turrets for its last push** (after Sell): once it can tell the enemy has no money and no army left, some walls are worth more as tanks. It keeps enough to stop a raid (3 turrets). Rules in `sim/ai/CONTEXT.md`.
-- Power, the other factions and fog of war.
+- [x] Power, the other factions and fog of war.
 - **Multiplayer (lockstep).** Nothing to build now: the tick-stamped, faction-tagged Commands, fixed-point maths and pinned replay hashes keep it possible. Two things will need changing when it starts:
   - Unreal assumes the player is faction 0 and stamps each order with the current tick, but lockstep needs orders stamped a few ticks ahead (input delay).
   - Cross-OS determinism (Windows vs Linux) has never been checked. Run one scenario on both machines and compare hashes.

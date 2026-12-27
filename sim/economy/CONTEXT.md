@@ -1,4 +1,4 @@
-# sim/economy — credits, harvest loop, (later: power, production)
+# sim/economy — credits, harvest loop, oil income
 
 Owns: credit balances per faction (start 5000), vein pools (finite; size per scenario), refinery registry
 (legacy scenario drop-off points; T33: refinery *buildings* are drop-offs too, read from UnitStore), harvester load/carry state transitions on `Unit`.

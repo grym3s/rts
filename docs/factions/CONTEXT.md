@@ -34,7 +34,7 @@ Factions differ by *profile and distinctive answers* — never by lacking an ans
 | 8 | **Tech Center II** | T3 gate | unlocks T3 units + the Superweapon |
 | 9 | **Superweapon** | T3 | the faction finisher power |
 | — | **Defenses** (basic / AA / advanced) | T1–T2 | static defense |
-| — | **Shipyard / Coastal Battery / Sea Platform** | T1–T3 | naval (post-slice; see reference Part 6) |
+| — | **Shipyard / Coastal Battery / Sea Platform** | T1–T3 | naval (see reference Part 6) |
 
 ## Answers, not holes
 
@@ -103,6 +103,8 @@ Sim runs at **20 ticks/second** (`SimWorld.TicksPerSecond`). Times below are sec
 Each file has: **one-line pitch → global modifier → economy → building table → unit tables (by domain) → capability profile → build orders → where it's strong and weak**. The building table's "Produces" column is the production graph. The unit tables give tier, built-from, production time, cost, and counter-class; exact combat HP/damage is left to the balance pass (reference Part 8).
 
 ## Scope note
+
+> **2026-12-27: everything in these files is built** except Intel (`economy.md`). The game holds 86 units and 53 buildings, and every cost, build time and tier in the three faction tables was checked against `content/` on that date. Where a file below still says "post-slice", it records the order things were planned in. Balance: `../current-state.md`.
 
 The **vertical slice** (`../game-design-pillars.md`) needs only T1 ground: workers, basic infantry, scout, MBT, and the buildings that make them. Air, naval, superweapons, and the owned faction verbs are documented here in full so the faction is *identified*, but they are **post-slice** — build the ground core first.
 

@@ -1,0 +1,32 @@
+RTS TEST BUILD (Windows)
+
+1. Unzip this folder to a short path with about 20 GB free, such as
+   C:\RTS (Windows has trouble with very long folder names). Open it.
+
+2. Double-click "1 Get the models". If you already downloaded the Google
+   Drive folder, drag it into the window and press Enter (the zips Google
+   makes are fine as they are). Otherwise just press Enter and it downloads
+   the models itself, about 4.6 GB. It then prepares them, which takes a while
+   the first time. Leave the window open until it says Done.
+
+   Models that are not in Google Drive yet: copy them into the
+   "my models" folder. The file name must contain the unit or building name,
+   such as "war factory 3d model.glb". You can add more later and open
+   "1 Get the models" again; it only prepares the new ones.
+
+3. Double-click "2 Look at Coalition", "... Hegemony" or "... Ascendant".
+   Every unit and building of that side stands in rows with its name. White
+   names are your own models. Orange names have no model yet and show a
+   stand-in or a plain box. Each model plays its animations in turn. Move
+   with WASD or the screen edges, zoom with the mouse wheel. Open one side
+   at a time: the full-size models use a lot of memory.
+
+4. Double-click "3 Play" for the actual game.
+   There is no computer opponent in it yet: the two sides you do not pick
+   stand still.
+
+If Windows warns about an unknown program, that is because this build is not
+signed: choose "More info", then "Run anyway".
+
+If it runs slowly, close it and tell me your graphics card and how it felt.
+When everything works you can delete the "models-work" folder to free space.

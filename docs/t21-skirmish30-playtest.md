@@ -4,6 +4,8 @@ Purpose: a human plays the live Tri-Point skirmish and judges the six pillars in
 `docs/game-design-pillars.md`. This document is prep only; it records how to run the
 build, what to try, and the machine-measured numbers. It does not judge fun.
 
+> **Update 2026-12-27.** Still open: nobody has done this play-test. Since it was written: buildings can be sold (Delete) and switched off (P), models are drawn at one scale, and a Windows build with the full-size models exists (`tools/test-build/CONTEXT.md`). **The Godot game has no opponent yet** (`game/CONTEXT.md`, Known limits), so pillars 4 to 6 can only be judged against sides that don't move. That needs fixing first.
+
 ## Build to run
 
 - Linux export (verified on this machine): `build/rts-linux/rts.x86_64`
@@ -17,7 +19,8 @@ build, what to try, and the machine-measured numbers. It does not judge fun.
 - Left-drag: box select. Shift adds to selection. Ctrl+A selects all combat units.
 - Number keys 1-3: control groups (set with Ctrl+digit, recall jumps the camera).
 - Right-click: move, or attack the clicked enemy. F toggles attack-move mode, then
-  left-click a destination. X stops. E deploys deployable units.
+  left-click a destination. X stops. E deploys deployable units. P switches the
+  selected buildings off or on, Delete sells them.
 - WASD or arrow keys pan; mouse wheel zooms; the minimap pans on click and issues
   orders on right-click.
 - HUD: faction pick at match start, credits/power bar, build sidebar (ghost follows

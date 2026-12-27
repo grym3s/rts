@@ -2,6 +2,12 @@
 
 A real-time strategy game built by two humans and their coding agents. Deterministic .NET simulation, Godot 4.7 .NET presentation (`game/`).
 
+## Where it stands
+
+`docs/current-state.md` says what works, what doesn't and the latest balance numbers. In short: three sides, 86 units and 53 buildings, economy, power, ships, aircraft, superweapons, repairs and selling all work, and computer players with nine plans play full matches in headless runs. The Godot game does not switch those computer players on yet, so a match there has no opponent.
+
+To hand someone a Windows build with the full-size models, see `tools/test-build/CONTEXT.md`.
+
 ## Run
 
 - Install the .NET SDK version in `global.json` and Godot 4.7 .NET (see `docs/workflow.md`).

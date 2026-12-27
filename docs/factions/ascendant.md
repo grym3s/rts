@@ -49,7 +49,7 @@ The Ascendant builds **Teleport Nodes** as its transport answer. Any friendly un
 | Anchor Spire (coastal battery) | T3 | Tidal Forge | 28s | 1200 | med | −− | outranges bombardment ships and carriers (range 42, far past its own sight: another unit has to see the ship) |
 | Drift Platform (Sea Platform) | T2 | Tidal Forge | 18s | 800 | low | − | offshore power/defense/expansion |
 
-\* Naval is post-slice; shown for completeness (reference Part 6).
+\* Needs a shore site (reference Part 6).
 
 ## Units — Infantry (from Manifold)
 
@@ -97,7 +97,7 @@ The Ascendant builds **Teleport Nodes** as its transport answer. Any friendly un
 
 The Ascendant sniper is the Seer: an energy marksman that phases out of retaliation, doubling as a detector — precision *and* concealment in one exotic package.
 
-## Units — Naval (post-slice; from Tidal Forge)
+## Units — Naval (from Tidal Forge)
 
 | Unit | Role | Tier | Time | Cost | Armor / Attack | Notes |
 |---|---|---|---|---|---|---|

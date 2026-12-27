@@ -17,5 +17,5 @@ Design agreed with the owner on 2026-12-24/25. **Built**; the numbers are first 
 
 ## Watch when tuning it
 
-- The Hegemony turtle is already the worst matchup for Coalition's balanced plan. The tower's repair speed must leave attackers a way through.
+- As of 2026-12-27 the turtle is no longer too strong (15 won, 31 lost, 38 unfinished: `../current-state.md`), but its matches are the ones that drag on. The tower's repair speed must leave attackers a way through.
 - Open: does Hegemony keep the Field Repair vehicle beside the tower, or does the tower replace it?

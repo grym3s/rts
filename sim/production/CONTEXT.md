@@ -6,7 +6,7 @@ Reads: `content/buildings` (BuildingCatalog: cost, buildTicks, prereq, category)
 (UnitCatalog: cost, buildTicks, builtFrom — THE production-graph link), map walkability, UnitStore.
 Writes: building Units (`Unit.Building` state, Structure armor, speed 0, raidable), spawned units,
 money via the spend/refund callbacks it is given. Nothing else — never touches EconomyStore directly.
-Runs at: tick step 2, after economy harvest in the same slot (`../CONTEXT.md`). Commands it consumes:
+Runs at: tick step 4 (`../CONTEXT.md`). Commands it consumes:
 PlaceBuilding / Train / CancelProduction / Deploy / Rally / Conscript / Sell / Switch (delivered via the due list alongside OrderSystem).
 Conscription (T29, Hegemony, `docs/factions/owned-verbs.md`): `ConscriptCommand` cashes in own,
 living, conscriptable units (they leave the roster at cleanup): `OwnedVerbs.Refund` = floor(cost ×
@@ -16,8 +16,8 @@ within 3 (Shot / Death events), no refund. Tests: `sim/tests/OwnedVerbsTests.cs`
 Tests: `sim/tests/ProductionTests.cs`, `make test`.
 Numbers: canon lives in `docs/factions/CONTEXT.md` (timing ladders) + `docs/factions/economy.md`;
 this folder cites, never restates. Queue cap 5 is our tuning const (canon silent).
-Do NOT: add power gating (slice 2b), rally-point paths (ring scan only until the game layer
-demands otherwise).
+Do NOT: decide power here (`../power` says when a side is short; training then runs at half speed); path units (rally hands
+the order out, see Rally).
 Sell and switch (`SellCommand`, `SwitchCommand`; `CanSell`: your own finished building, never map furniture
 such as the oil rig): a sold building stops at once, returns its queue's money, lets its crew out
 (sim/transport) and after `SellTicks` (3 s) is gone with a `Sold` event and no death, paying `SellPercent`
@@ -57,6 +57,6 @@ that deploys into one (captured, or deployed from a captured MCV); its prereq ch
 your buildings of that tree. `Trees` lists them (own first) for the host. A captured MCV deploys
 into its own tree's yard for you. `SpawnStructure` places a scenario `structures` entry (unowned map
 furniture: finished, no terrain or radius checks, must fit on the map), after the units.
-Known limits (2026-11-25): scenarios still bootstrap yards by `place` (and a player could too, for
+Known limits (2026-12-27): scenarios still bootstrap yards by `place` (and a player could too, for
 its cost); one queue per
 building; construction is not interruptible.

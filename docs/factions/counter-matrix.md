@@ -76,9 +76,9 @@ Both reference-Part-4 rules must hold for every unit; the matrix is what makes t
 
 **Marking** (Coalition's owned verb) stacks **on top** of this matrix: a marked target takes a flat bonus multiplier from *all* Coalition sources, applied after the armor/damage cell. Precise magnitude, radius, and duration are specified in the owned-verb rules (`owned-verbs.md`, when written). The matrix is the base; Marking is a modifier on the base, and it is deniable (it stops when the target breaks the sensor's line of sight).
 
-## Post-slice extension — naval
+## Naval extension
 
-Naval adds three armor classes and two damage types (reference Part 6.6). Shown for completeness; **not yet tuning canon** — build it with the naval slice.
+Naval adds three armor classes and two damage types (reference Part 6.6). Built with the naval units; the numbers have had only computer-against-computer tuning.
 
 | Damage \ Armor | Light naval | Heavy naval | Submerged |
 |---|---|---|---|

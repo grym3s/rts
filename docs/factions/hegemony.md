@@ -49,7 +49,7 @@ Any Hegemony infantry can be **conscripted** — sacrificed at a Conscription Ha
 | Shore Gun (coastal battery) | T3 | Shipyard | 44s | 1200 | very high | −− | **longest range in the game** (range 45, far past its own sight: another unit has to see the ship) |
 | Sea Platform | T2 | Shipyard | 27s | 800 | high | − | offshore power/defense/expansion |
 
-\* Naval is post-slice; shown for completeness (reference Part 6).
+\* Needs a shore site (reference Part 6).
 
 ## Units — Infantry (from Conscription Hall)
 
@@ -98,7 +98,7 @@ Any Hegemony infantry can be **conscripted** — sacrificed at a Conscription Ha
 
 The Hegemony sniper trades mobility for durability: the Sharpshooter Team roots to fire but survives what kills a Coalition Marksman, and it spots for the rest of the army.
 
-## Units — Naval (post-slice; from Shipyard)
+## Units — Naval (from Shipyard)
 
 | Unit | Role | Tier | Time | Cost | Armor / Attack | Notes |
 |---|---|---|---|---|---|---|

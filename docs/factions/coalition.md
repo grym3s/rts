@@ -17,6 +17,8 @@ Tables below show the Coalition-adjusted numbers directly (costs rounded to 25).
 
 ## Economy
 
+> **Intel is not built (2026-12-27):** T3 needs only its Tech Center, and Marking needs only a powered Sensor Command. The rest of this paragraph is the plan.
+
 Standard harvest (Refinery + Collector) plus **Intel**, a secondary meter that fills as Coalition units deal and take damage in combat. Intel gates the T3 tech and fuels the Marking network — a Coalition that never fights never reaches its late game. Single credit currency otherwise (reference Part 6.7). **Numbers (harvest loop, power, Intel accrual/gate): `economy.md`.**
 
 ## Owned verb — Marking
@@ -43,7 +45,7 @@ A unit spotted by any Coalition sensor (Comms Rig, Spotter Drone, Marksman, Sens
 | Coastal Lance (battery) | T3 | Shipyard | 40s | 1200 | high | −− | outranges bombardment ships and carriers (range 42, far past its own sight: another unit has to see the ship) |
 | Sea Platform | T2 | Shipyard | 25s | 800 | med | − | offshore power/defense/expansion |
 
-\* Naval is post-slice; shown for completeness (reference Part 6).
+\* Needs a shore site (reference Part 6).
 
 ## Units — Infantry (from Barracks)
 
@@ -89,7 +91,7 @@ A unit spotted by any Coalition sensor (Comms Rig, Spotter Drone, Marksman, Sens
 | Ghost | Commando | T3 | 45s | 1375 | Barracks | pop-capped high-value unit |
 | Operative | Infiltrator | T2 | 16s | 700 | Barracks | stealth, sabotage |
 
-## Units — Naval (post-slice; from Shipyard)
+## Units — Naval (from Shipyard)
 
 | Unit | Role | Tier | Time | Cost | Armor / Attack | Notes |
 |---|---|---|---|---|---|---|
