@@ -16,11 +16,14 @@ public sealed class MatchState
     public IReadOnlyCollection<int> Factions => _factions;
 
     internal readonly SortedSet<int> _factions = new();
+    /// <summary>Factions that have had a base at some point: they need one to stay in the match.</summary>
+    internal readonly SortedSet<int> _based = new();
 }
 
 /// <summary>Tick step 9 (after cleanup): a match between two or more factions ends when at most one
-/// of them still has a living unit (buildings and harvesters count). Win = every enemy is dead;
-/// lose = all your units are. A world that has only ever had one faction (economy or production
+/// of them is still in it. A side that has had a base stays in while it has a building or a vehicle that
+/// deploys into one (ADR 0008); a side that never had one, in a fight of units only, while it has a living
+/// unit. A world that has only ever had one faction (economy or production
 /// sandboxes) never ends. Emits one MatchEnded event, then does nothing more; the world keeps
 /// stepping so replays and hashes are unaffected.</summary>
 public static class MatchSystem
@@ -30,9 +33,16 @@ public static class MatchSystem
         if (match.Over) return;
 
         var alive = new SortedSet<int>();
+        var based = new SortedSet<int>();
         foreach (var u in units.Units)
-            if (u.Hp.Raw > 0 && u.Faction != Factions.Neutral) alive.Add(u.Faction); // T28: neutrals aren't a side
-        foreach (var f in alive) match._factions.Add(f);
+        {
+            if (u.Hp.Raw <= 0 || u.Faction == Factions.Neutral) continue; // T28: neutrals aren't a side
+            alive.Add(u.Faction);
+            if (IsBase(u)) based.Add(u.Faction);
+        }
+        match._factions.UnionWith(alive);
+        match._based.UnionWith(based);
+        alive.RemoveWhere(f => match._based.Contains(f) && !based.Contains(f));
         // a side wiped out this tick is already despawned: its Death events still count it in
         foreach (var e in world.Events)
             if (e.Kind == SimEventKind.Death && e.Faction != Factions.Neutral) match._factions.Add(e.Faction);
@@ -44,4 +54,8 @@ public static class MatchSystem
         match.EndTick = world.Tick;
         world.Emit(SimEventKind.MatchEnded, EntityId.None, EntityId.None, faction: match.Winner);
     }
+
+    /// <summary>A building of its own, or a vehicle that deploys into one. A captured oil rig or radar is no base.</summary>
+    private static bool IsBase(Unit u) =>
+        u.DeploysTo != null || (u.Building is { } b && !b.Id.StartsWith("neutral-", StringComparison.Ordinal));
 }

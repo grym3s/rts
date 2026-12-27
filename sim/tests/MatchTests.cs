@@ -94,6 +94,51 @@ public class MatchTests
         Assert.Equal(-1, m.Winner);
     }
 
+    private static Unit Building(SimWorld w, UnitStore units, int faction, string id, int x)
+    {
+        var u = units.Spawn(w.Ids.Next(), At(x, 20), Fix64.Zero, Fix64.FromInt(1), Profile(faction, dmg: 0));
+        u.Building = new Rts.Sim.Production.BuildingState { Id = id };
+        return u;
+    }
+
+    [Theory]
+    [InlineData("nothing", true)]       // a hidden straggler does not keep a side in
+    [InlineData("oil rig", true)]       // nor does a captured rig
+    [InlineData("other building", false)]
+    [InlineData("building site", false)]
+    [InlineData("mcv", false)]
+    public void A_side_that_has_lost_its_base_is_out_even_with_units_left(string left, bool over)
+    {
+        var (w, units, m) = World();
+        Building(w, units, 0, "coalition-construction-yard", 2);
+        var yard = Building(w, units, 1, "hegemony-construction-yard", 20);
+        units.Spawn(w.Ids.Next(), At(20, 2), Fix64.One, Fix64.FromInt(1), Profile(1, dmg: 0));
+        if (left == "oil rig") Building(w, units, 1, "neutral-oil-derrick", 12);
+        if (left == "other building") Building(w, units, 1, "hegemony-furnace", 12);
+        if (left == "building site") Building(w, units, 1, "hegemony-furnace", 12).Building!.ConstructionRemaining = 100;
+        if (left == "mcv") units.Spawn(w.Ids.Next(), At(12, 12), Fix64.One, Fix64.FromInt(1), Profile(1, dmg: 0) with { DeploysTo = "hegemony-construction-yard" });
+        w.Step(Array.Empty<Command>());
+        Assert.False(m.Over);
+        yard.Hp = Fix64.Zero;
+        w.Step(Array.Empty<Command>());
+        Assert.Equal(over, m.Over);
+        if (over) Assert.Equal(0, m.Winner);
+    }
+
+    [Fact]
+    public void Losing_the_mcv_before_it_deploys_loses_the_match()
+    {
+        var (w, units, m) = World();
+        Building(w, units, 0, "coalition-construction-yard", 2);
+        var mcv = units.Spawn(w.Ids.Next(), At(12, 12), Fix64.One, Fix64.FromInt(1), Profile(1, dmg: 0) with { DeploysTo = "hegemony-construction-yard" });
+        units.Spawn(w.Ids.Next(), At(20, 2), Fix64.One, Fix64.FromInt(1), Profile(1, dmg: 0));
+        w.Step(Array.Empty<Command>());
+        mcv.Hp = Fix64.Zero;
+        w.Step(Array.Empty<Command>());
+        Assert.True(m.Over);
+        Assert.Equal(0, m.Winner);
+    }
+
     [Fact]
     public void SingleFactionWorldNeverEnds()
     {
