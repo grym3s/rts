@@ -1,6 +1,6 @@
 # sim/setup — one match's world, wired in the canonical tick order
 
-Owns: `MatchWorld.FromScenario` — builds the stores from a scenario-v2 object (map, bridges, units, veins, structures, bridge huts, refineries, `ai` sides) and registers every system in the tick order of `sim/CONTEXT.md`, plus the hash mixers. The only place that order is wired.
+Owns: `MatchWorld.FromScenario` — builds the stores from a scenario-v2 object (map, bridges, units, veins, structures, bridge huts, refineries, `ai` sides, `startingCredits`) and registers every system in the tick order of `sim/CONTEXT.md`, plus the hash mixers. The only place that order is wired.
 Reads: `content/units`, `content/buildings` (catalogs), the scenario JSON.
 Writes: nothing outside the new world it returns.
 Runs at: load time (wiring only; the systems run in their own steps).

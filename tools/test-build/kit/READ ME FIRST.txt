@@ -22,7 +22,10 @@ RTS TEST BUILD (Windows)
    at a time: the full-size models use a lot of memory.
 
 4. Double-click "3 Play" for the actual game.
-   Pick a side and the computer plays the other two. Expect the first attack
+   Choose Skirmish, pick your side and who else plays, then Deploy.
+   Press E to set up your base, then build from the panel on the right:
+   click a building, then click where it should stand. Left-click or drag to
+   select, right-click to move or attack, Esc pauses. Expect the first attack
    from about minute 3 to 5, so build some defence early.
 
 If Windows warns about an unknown program, that is because this build is not

@@ -13,6 +13,7 @@ signal build_cancelled(item_name: String)  # right-click on a build item
 signal command_selected(command: String)  # "Move", "Stop", "Attack move", ...
 signal control_group_selected(group: int)  # 1..6
 signal minimap_clicked(normalized_pos: Vector2)  # 0..1 across the minimap
+signal minimap_ordered(normalized_pos: Vector2)  # right-click on the minimap
 signal objectives_pressed
 signal menu_pressed
 signal repair_pressed
@@ -131,6 +132,12 @@ var _queue := {}  # item name -> count
 var _progress := {}  # item name -> 0..1 for the item currently building
 var _locks := {}  # item name -> lock reason ("" = unlocked); overrides BUILD_TABS
 var _costs := {}  # item name -> [cost, seconds]
+var _notes := {}  # item name -> what it is, for the tooltip
+var _disabled_commands := {}  # command name -> true
+var _status_dot: ColorRect
+var _status_label: Label
+var _portrait_note: Label
+var _focus_hint: Label
 var _minimap: MinimapOverlay
 
 # Selection panel
@@ -297,6 +304,7 @@ func set_selection(info: Dictionary) -> void:
 		(_sel_stats[k] as Label).text = stats.get(k, "–")
 	var icon_path: String = info.get("icon", "tank_small")
 	_portrait_icon.texture = UIStyle.icon(icon_path, Color("#C9D4DE"), 120, 1.2)
+	_portrait_note.text = info.get("note", "[UNIT PORTRAIT]")
 	var rank: int = info.get("rank", 0)
 	for i in _sel_rank.get_child_count():
 		(_sel_rank.get_child(i) as CanvasItem).visible = i < rank
@@ -306,6 +314,52 @@ func set_selection(info: Dictionary) -> void:
 func clear_selection() -> void:
 	_sel_content.visible = false
 	_sel_empty.visible = true
+
+
+## Everything about the build items in one go, once per update: item name ->
+## {lock, count, progress (-1 = none building), cost, seconds, note}.
+func set_items(states: Dictionary) -> void:
+	for item_name in states:
+		var s: Dictionary = states[item_name]
+		_locks[item_name] = s["lock"]
+		_costs[item_name] = [s["cost"], s["seconds"]]
+		_notes[item_name] = s["note"]
+		if s["count"] > 0:
+			_queue[item_name] = s["count"]
+		else:
+			_queue.erase(item_name)
+		if s["progress"] >= 0.0:
+			_progress[item_name] = s["progress"]
+		else:
+			_progress.erase(item_name)
+	_refresh_items()
+
+
+func select_tab(id: String) -> void:
+	_select_tab(id)
+
+
+## Greys out the commands the selection can't use. Only a hint: pressing one still emits.
+func set_disabled_commands(names: Array) -> void:
+	_disabled_commands.clear()
+	for n in names:
+		_disabled_commands[n] = true
+	_refresh_commands()
+
+
+## Small status beside the faction name; good = green dot, else red.
+func set_status(text: String, good: bool) -> void:
+	_status_label.text = text
+	_status_dot.color = UIStyle.GOOD if good else UIStyle.DANGER
+
+
+## Live minimap picture. map_rect is where the map lies inside it (0..1), so a map of another
+## shape can have a border. Clicks and overlay positions then count across the map alone.
+func set_minimap_live(tex: Texture2D, map_rect: Rect2) -> void:
+	var img := _minimap.get_parent().get_child(0) as TextureRect
+	img.texture = tex
+	img.stretch_mode = TextureRect.STRETCH_SCALE
+	_minimap.map_rect = map_rect
 
 
 ## Locks or unlocks a build item. reason = "" unlocks, e.g. "Needs Radar" locks.
@@ -516,6 +570,9 @@ func _build_top_bar() -> void:
 	menu.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_style_hud_button(menu, false)
 	menu.pressed.connect(func(): menu_pressed.emit())
+	# Buttons in a match never take keyboard focus: Tab, arrows and Space belong to the game.
+	obj.focus_mode = Control.FOCUS_NONE
+	menu.focus_mode = Control.FOCUS_NONE
 	btns.add_child(menu)
 	row.add_child(btns)
 
@@ -577,7 +634,8 @@ func _build_control_groups() -> void:
 	for n in range(1, 7):
 		var b := Button.new()
 		b.custom_minimum_size = Vector2(68, 44)
-		b.tooltip_text = "Control group %d" % n
+		b.tooltip_text = "Control group %d (Ctrl+%d sets it)" % [n, n]
+		b.focus_mode = Control.FOCUS_NONE
 		var inner := HBoxContainer.new()
 		inner.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		inner.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -659,6 +717,7 @@ func _build_selection_panel() -> void:
 	var ph := UIStyle.label("[UNIT PORTRAIT]", 12, UIStyle.TEXT_MUTED, UIStyle.body_font(400, 1))
 	UIStyle.place(ph, Vector2(10, 166))
 	portrait.add_child(ph)
+	_portrait_note = ph
 	_sel_rank = VBoxContainer.new()
 	_sel_rank.add_theme_constant_override("separation", 1)
 	UIStyle.place(_sel_rank, Vector2(162, 10))
@@ -737,6 +796,7 @@ func _build_selection_panel() -> void:
 		var key := UIStyle.label(c[1], 12, UIStyle.TEXT_MUTED, UIStyle.display_font(600))
 		UIStyle.place(key, Vector2(5, 3))
 		b.add_child(key)
+		b.focus_mode = Control.FOCUS_NONE
 		b.pressed.connect(_on_command.bind(String(c[0])))
 		cmds.add_child(b)
 		_command_buttons[c[0]] = [b, c[2]]
@@ -755,11 +815,24 @@ func _refresh_commands() -> void:
 		var parts: Array = _command_buttons[cmd]
 		var b: Button = parts[0]
 		var on: bool = cmd == _active_command
-		b.icon = UIStyle.icon(parts[1], accent if on else UIStyle.TEXT, 26, 2.0)
+		var off: bool = _disabled_commands.has(cmd)
+		b.icon = UIStyle.icon(parts[1], accent if on else (UIStyle.LINE_4 if off else UIStyle.TEXT), 26, 2.0)
 		UIStyle.style_button(b, UIStyle.SEL_BG if on else UIStyle.PANEL, accent if on else UIStyle.LINE_3, 1)
 
 
+var _grid_shows := ""
+
 func _fill_selection_grid(healths: Array, icon_path: String, unit_name: String) -> void:
+	# Same units as last time: only move the health bars, so a click isn't lost to a rebuild.
+	var shows := "%s|%s|%d" % [unit_name, icon_path, healths.size()]
+	if shows == _grid_shows and _sel_grid.get_child_count() == 12:
+		for i in mini(healths.size(), 12):
+			var bar := _sel_grid.get_child(i).get_node("Track/Fill") as ColorRect
+			bar.color = _hp_colour(float(healths[i]))
+			bar.anchor_right = float(healths[i]) / 100.0
+			(_sel_grid.get_child(i) as Button).tooltip_text = "%s %d, %d%% health" % [unit_name, i + 1, roundi(healths[i])]
+		return
+	_grid_shows = shows
 	for c in _sel_grid.get_children():
 		_sel_grid.remove_child(c)
 		c.queue_free()
@@ -769,6 +842,7 @@ func _fill_selection_grid(healths: Array, icon_path: String, unit_name: String) 
 			var b := Button.new()
 			b.custom_minimum_size = Vector2(0, 92)
 			b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			b.focus_mode = Control.FOCUS_NONE
 			b.icon = UIStyle.icon(icon_path, Color("#D5DEE6"), 46, 1.5)
 			b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			b.tooltip_text = "%s %d, %d%% health" % [unit_name, i + 1, roundi(h)]
@@ -787,6 +861,8 @@ func _fill_selection_grid(healths: Array, icon_path: String, unit_name: String) 
 			track.offset_bottom = -6
 			track.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			var fill := ColorRect.new()
+			track.name = "Track"
+			fill.name = "Fill"
 			fill.color = _hp_colour(h)
 			fill.anchor_bottom = 1.0
 			fill.anchor_right = h / 100.0
@@ -862,6 +938,8 @@ func _build_sidebar() -> void:
 	rl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	rl.size_flags_vertical = Control.SIZE_FILL
 	radar.add_child(rl)
+	_status_dot = rdot
+	_status_label = rl
 	head.add_child(radar)
 	col.add_child(head)
 
@@ -880,6 +958,7 @@ func _build_sidebar() -> void:
 	_minimap.accent = accent
 	_minimap.tooltip_text = "Minimap: click to move the camera"
 	_minimap.clicked.connect(func(pos: Vector2): minimap_clicked.emit(pos))
+	_minimap.ordered.connect(func(pos: Vector2): minimap_ordered.emit(pos))
 	mm.add_child(UIStyle.full_rect(_minimap))
 	mm.add_child(UIStyle.full_rect(UIStyle.scanlines(0.16, 3.0)))
 	var mm_tag := PanelContainer.new()
@@ -924,6 +1003,7 @@ func _build_sidebar() -> void:
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.tooltip_text = t[1]
 		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		b.focus_mode = Control.FOCUS_NONE
 		b.pressed.connect(_select_tab.bind(String(t[0])))
 		tabs.add_child(b)
 		_tab_buttons[t[0]] = b
@@ -940,10 +1020,15 @@ func _build_sidebar() -> void:
 
 	_item_grid = GridContainer.new()
 	_item_grid.columns = 3
-	_item_grid.custom_minimum_size = Vector2(0, 412)
+	_item_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_item_grid.add_theme_constant_override("h_separation", 8)
 	_item_grid.add_theme_constant_override("v_separation", 8)
-	col.add_child(_item_grid)
+	# Three rows show; longer lists scroll.
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(0, 412)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.add_child(_item_grid)
+	col.add_child(scroll)
 
 	# Focus info
 	var fbox := PanelContainer.new()
@@ -959,7 +1044,8 @@ func _build_sidebar() -> void:
 	fcol.add_child(frow)
 	_focus_cost = UIStyle.label("Cost [COST] · Build time [TIME]", 13, UIStyle.TEXT_3)
 	fcol.add_child(_focus_cost)
-	fcol.add_child(UIStyle.label("Click to queue · Right-click to cancel", 12, UIStyle.TEXT_MUTED))
+	_focus_hint = UIStyle.label("", 12, UIStyle.TEXT_MUTED)
+	fcol.add_child(_focus_hint)
 	fbox.add_child(fcol)
 	col.add_child(fbox)
 
@@ -981,6 +1067,7 @@ func _build_sidebar() -> void:
 		b.add_theme_font_size_override("font_size", 14)
 		b.add_theme_constant_override("h_separation", 8)
 		UIStyle.style_button(b, UIStyle.PANEL, UIStyle.LINE_3, 1)
+		b.focus_mode = Control.FOCUS_NONE
 		var sig: Signal = a[2]
 		b.pressed.connect(func(): sig.emit())
 		bottom.add_child(b)
@@ -1038,6 +1125,7 @@ func _make_item(i: int, it: Array) -> Button:
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b.set_meta("item_name", item_name)
 	b.button_mask = MOUSE_BUTTON_MASK_LEFT | MOUSE_BUTTON_MASK_RIGHT
+	b.focus_mode = Control.FOCUS_NONE
 
 	var art := Panel.new()
 	art.name = "Art"
@@ -1088,8 +1176,10 @@ func _make_item(i: int, it: Array) -> Button:
 	lrow.alignment = BoxContainer.ALIGNMENT_CENTER
 	lrow.add_theme_constant_override("separation", 5)
 	lrow.add_child(_v_center(UIStyle.icon_rect("lock", UIStyle.TEXT_3, 12, 2.5)))
-	var ltxt := UIStyle.label("", 12, UIStyle.TEXT_3)
+	var ltxt := UIStyle.label("", 11, UIStyle.TEXT_3)
 	ltxt.name = "LockText"
+	ltxt.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	ltxt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	lrow.add_child(ltxt)
 	lock.add_child(lrow)
 	art.add_child(lock)
@@ -1203,13 +1293,14 @@ func _refresh_items() -> void:
 			edge.offset_bottom = h + 2
 			pct.text = "%d%%" % int(progress * 100.0)
 		(art.get_node("Lock") as Control).visible = locked
-		(art.get_node("Lock").get_child(0).get_node("LockText") as Label).text = reason
+		(art.get_node("Lock").get_child(0).get_node("LockText") as Label).text = reason.trim_prefix("Needs ")
 		(art.get_node("Queued") as Control).visible = count > 0
 		(art.get_node("Queued/Count") as Label).text = str(count)
 		(b.get_node("Name") as Label).add_theme_color_override("font_color", UIStyle.TEXT_MUTED if locked else UIStyle.TEXT)
 		var focused := item_name == _focus
 		UIStyle.style_button(b as Button, UIStyle.PANEL, accent if focused else UIStyle.LINE_2, 1)
-		(b as Button).tooltip_text = item_name + (", locked: " + reason if locked else (", %d queued" % count if count > 0 else ""))
+		var note: String = _notes.get(item_name, "")
+		(b as Button).tooltip_text = item_name + ("" if note == "" else "\n" + note) + (", locked: " + reason if locked else (", %d queued" % count if count > 0 else ""))
 	_refresh_focus()
 
 
@@ -1217,12 +1308,14 @@ func _refresh_focus() -> void:
 	if _focus_name == null:
 		return
 	_focus_name.text = _focus
+	var placed := _tab == "structures" or _tab == "defence"
+	_focus_hint.text = "Click, then click where it should stand" if placed else "Click to queue · Shift for five · Right-click to cancel"
 	var c := get_queue_count(_focus)
 	if is_item_locked(_focus):
 		_focus_queue.text = _lock_reason(_focus)
 		_focus_queue.add_theme_color_override("font_color", UIStyle.TEXT_MUTED)
 	else:
-		_focus_queue.text = "%d queued" % c if c > 0 else "Not queued"
+		_focus_queue.text = ("%d building" if placed else "%d queued") % c if c > 0 else ("" if placed else "Not queued")
 		_focus_queue.add_theme_color_override("font_color", accent)
 	if _costs.has(_focus):
 		var cost: Array = _costs[_focus]
@@ -1328,8 +1421,10 @@ class PowerBar extends Control:
 ## Draws bases, units, pings and the camera box over the minimap image.
 class MinimapOverlay extends Control:
 	signal clicked(normalized_pos: Vector2)
+	signal ordered(normalized_pos: Vector2)
 	var accent := Color("#4DA3FF")
 	var data := {}
+	var map_rect := Rect2(0, 0, 1, 1)
 	var _dragging := false
 
 	func _gui_input(event: InputEvent) -> void:
@@ -1340,16 +1435,21 @@ class MinimapOverlay extends Control:
 				clicked.emit(_norm(mb.position))
 			accept_event()
 			return
+		if mb != null and mb.pressed and mb.button_index == MOUSE_BUTTON_RIGHT:
+			ordered.emit(_norm(mb.position))
+			accept_event()
+			return
 		var mm := event as InputEventMouseMotion
 		if mm != null and _dragging:
 			clicked.emit(_norm(mm.position))
 			accept_event()
 
 	func _norm(p: Vector2) -> Vector2:
-		return Vector2(clampf(p.x / size.x, 0.0, 1.0), clampf(p.y / size.y, 0.0, 1.0))
+		var n := (p / size - map_rect.position) / map_rect.size
+		return n.clamp(Vector2.ZERO, Vector2.ONE)
 
 	func _px(n: Vector2) -> Vector2:
-		return Vector2(n.x * size.x, n.y * size.y)
+		return (map_rect.position + n * map_rect.size) * size
 
 	func _diamond(c: Vector2, r: float, col: Color) -> void:
 		var pts := PackedVector2Array([c + Vector2(0, -r), c + Vector2(r, 0), c + Vector2(0, r), c + Vector2(-r, 0)])
@@ -1375,4 +1475,4 @@ class MinimapOverlay extends Control:
 			draw_arc(_px(data["ping"]), 7.0, 0, TAU, 24, Color.WHITE, 2.0)
 		if data.get("camera") is Rect2:
 			var r: Rect2 = data["camera"]
-			draw_rect(Rect2(_px(r.position), _px(r.size)), Color.WHITE, false, 1.5)
+			draw_rect(Rect2(_px(r.position), _px(r.end) - _px(r.position)), Color.WHITE, false, 1.5)

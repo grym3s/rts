@@ -54,7 +54,7 @@ public sealed class MatchWorld
         var roster = units.Units.Select(u => u.Id).ToArray();
 
         var orders = new Dictionary<EntityId, MoveOrder>();
-        var econ = new EconomyStore();
+        var econ = new EconomyStore(scenario.TryGetProperty("startingCredits", out var sc) ? sc.GetInt32() : EconomyStore.StartingCredits);
         if (scenario.TryGetProperty("veins", out var veinsEl))
             foreach (var v in veinsEl.EnumerateArray())
             {

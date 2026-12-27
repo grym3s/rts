@@ -6,7 +6,7 @@ const UIStyle := preload("res://ui/bastion/ui_style.gd")
 const MatchConfig := preload("res://ui/bastion/match_config.gd")
 
 const MAIN_MENU_SCENE := "res://ui/bastion/main_menu/main_menu.tscn"
-const GAME_SCENE := "res://ui/bastion/demo/skirmish_game.tscn"
+const GAME_SCENE := "res://main.tscn"
 const PRESET_PATH := "user://skirmish_preset.cfg"
 var BG_TEXTURE: Texture2D = UIStyle.art("menu_bg.png")
 var MAP_TEXTURE: Texture2D = UIStyle.art("tripoint_map.jpg")
@@ -14,9 +14,12 @@ var MAP_TEXTURE: Texture2D = UIStyle.art("tripoint_map.jpg")
 const FACTION_CHOICES := ["Coalition", "Hegemony", "Ascendant", "Random"]
 const WHO_OPTIONS := [
 	["You", "Open", "Closed"],
-	["AI · Hard", "AI · Normal", "AI · Easy", "Open", "Closed"],
-	["AI · Normal", "AI · Hard", "AI · Easy", "Open", "Closed"],
+	["AI · Normal", "AI · Easy", "AI · Hard", "Open", "Closed"],
+	["AI · Normal", "AI · Easy", "AI · Hard", "Open", "Closed"],
 ]
+# Shown but greyed out: the computer has one strength so far.
+const NOT_YET := ["AI · Easy", "AI · Hard"]
+const NOT_YET_TIP := "Not in the game yet"
 const TEAM_OPTIONS := ["None", "1", "2", "3"]
 const CREDIT_OPTIONS := ["Standard", "Low", "High"]
 const SPEED_OPTIONS := ["Normal", "Slow", "Fast"]
@@ -50,6 +53,7 @@ func _ready() -> void:
 	UIStyle.apply_design_scale(self)
 	theme = UIStyle.get_ui_theme()
 	_load_preset()
+	MatchConfig.sanitize()
 	_build_background()
 
 	var root := VBoxContainer.new()
@@ -374,6 +378,9 @@ func _build_player_row(i: int) -> Control:
 	var opts: Array = WHO_OPTIONS[i] if i < WHO_OPTIONS.size() else WHO_OPTIONS[2]
 	for o in opts:
 		who.add_item(o)
+		if NOT_YET.has(o):
+			who.set_item_disabled(who.item_count - 1, true)
+			who.set_item_tooltip(who.item_count - 1, NOT_YET_TIP)
 	who.select(maxi(opts.find(p["who"]), 0))
 	who.item_selected.connect(func(idx: int):
 		MatchConfig.players[i]["who"] = opts[idx]
@@ -395,8 +402,9 @@ func _build_player_row(i: int) -> Control:
 		fb.tooltip_text = fname
 		fb.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		fb.pressed.connect(func():
-			MatchConfig.players[i]["faction"] = fname
-			_refresh_row(i)
+			MatchConfig.choose_faction(i, fname)
+			for k in MatchConfig.players.size():
+				_refresh_row(k)
 		)
 		group.add_child(fb)
 		buttons.append(fb)
@@ -416,6 +424,8 @@ func _build_player_row(i: int) -> Control:
 	for t in TEAM_OPTIONS:
 		team.add_item(t)
 	team.select(clampi(int(p["team"]), 0, 3))
+	team.disabled = true
+	team.tooltip_text = "Teams: " + NOT_YET_TIP.to_lower()
 	team.item_selected.connect(func(idx: int): MatchConfig.players[i]["team"] = idx)
 	row.add_child(team)
 
@@ -423,30 +433,16 @@ func _build_player_row(i: int) -> Control:
 	var colour := Button.new()
 	colour.custom_minimum_size = Vector2(44, 44)
 	colour.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	colour.pressed.connect(func(): _next_colour(i))
 	row.add_child(colour)
 	row_data["colour_button"] = colour
 	return card
 
 
-func _next_colour(i: int) -> void:
-	var used := []
-	for p in MatchConfig.players:
-		used.append(int(p["colour_index"]))
-	var n: int = int(MatchConfig.players[i]["colour_index"])
-	for _step in UIStyle.PLAYER_COLOURS.size():
-		n = (n + 1) % UIStyle.PLAYER_COLOURS.size()
-		if not used.has(n):
-			break
-	MatchConfig.players[i]["colour_index"] = n
-	_refresh_row(i)
-
-
 func _refresh_row(i: int) -> void:
 	var r: Dictionary = _rows[i]
 	var p: Dictionary = MatchConfig.players[i]
-	var pc: Array = UIStyle.PLAYER_COLOURS[int(p["colour_index"])]
-	var colour: Color = pc[1]
+	# A side's colour is its faction's: the game can't recolour units yet.
+	var colour: Color = UIStyle.faction(p["faction"])["accent"] if p["faction"] != "Random" else UIStyle.TEXT
 
 	var badge: Panel = r["badge"]
 	badge.add_theme_stylebox_override("panel", UIStyle.box(colour, Color(0, 0, 0, 0), 0, 10))
@@ -484,7 +480,7 @@ func _refresh_row(i: int) -> void:
 	cb.add_theme_stylebox_override("hover", UIStyle.box(colour.lightened(0.15), UIStyle.INK, 2))
 	cb.add_theme_stylebox_override("pressed", cbox)
 	cb.add_theme_stylebox_override("hover_pressed", cbox)
-	cb.tooltip_text = "Player %d colour: %s. Click to change" % [i + 1, pc[0]]
+	cb.tooltip_text = "Each faction has its own colour"
 
 
 func _refresh_status() -> void:
@@ -586,6 +582,10 @@ func _toggle_cell(id: String, text: String) -> Control:
 	row.add_child(sw)
 	cell.add_child(row)
 
+	if not MatchConfig.LIVE_RULES.has(id):
+		sw.disabled = true
+		sw.tooltip_text = "Always on: turning it off is " + NOT_YET_TIP.to_lower()
+		cell.modulate.a = 0.6
 	_rule_toggles[id] = {"state": state, "track": track, "knob": knob}
 	sw.pressed.connect(func():
 		MatchConfig.rules[id] = not bool(MatchConfig.rules.get(id, false))

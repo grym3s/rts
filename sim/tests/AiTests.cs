@@ -30,6 +30,16 @@ public class AiTests
     }
 
     [Fact]
+    public void A_scenario_can_set_the_money_every_side_starts_with()
+    {
+        var root = JsonNode.Parse(File.ReadAllText(Path.Combine(Arena.RepoRoot(), "content", "scenarios", "tri-point-skirmish.json")))!.AsObject();
+        root["startingCredits"] = 2500;
+        var m = MatchWorld.FromScenario(JsonDocument.Parse(root.ToJsonString()).RootElement, Arena.RepoRoot());
+        foreach (var f in new[] { 0, 1, 2 }) Assert.Equal(2500, m.Econ.Credits(f));
+        Assert.Equal(5000, Skirmish().Econ.Credits(0));
+    }
+
+    [Fact]
     public void Computer_players_deploy_build_a_base_train_an_army_and_attack()
     {
         var m = Skirmish(0, 1, 2);

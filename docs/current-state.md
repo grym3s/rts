@@ -5,18 +5,17 @@ As of 2026-12-27, branch `claude/fervent-shannon-6pebu9` (not merged into `main`
 ## What works
 
 - **Simulation (`sim/`):** three sides, 86 units, 53 buildings (50 for the sides, 3 neutral). Harvesting, power, tech tiers, land, sea and air units, transports, tunnels and teleports, stealth and detection, captures, bridges that break, superweapons, repairs, selling and switching off, win and lose. All fixed-point, so a replay always gives the same result.
-- **Godot game (`game/`):** pick a side, build, train, fight two computer opponents, minimap, fog of war, sound, result screen. Models are drawn at one scale, and a building is exactly as large as the ground it blocks.
-- **Computer players (`sim/ai`):** play in the Godot game, the headless runners and the host. In the game they start when you pick a side, and each match draws new plans.
+- **Godot game (`game/`):** main menu and skirmish setup (your side, who else plays and where, starting money, speed, oil rig on or off), build, train, fight one or two computer opponents, control groups, minimap, fog of war, sound, pause, result screen. The interface is the Bastion UI (`game/ui/bastion/`). Models are drawn at one scale, and a building is exactly as large as the ground it blocks.
+- **Computer players (`sim/ai`):** play in the Godot game, the headless runners and the host. Each match draws new plans.
 - **Test builds:** a Windows folder that fetches the full-size models from Google Drive (`tools/test-build/`).
 
 ## What does not
 
-- **The Bastion UI is not wired in.** The newer main menu, skirmish setup and HUD (`game/ui/bastion/`, complete with its art) run on their own; the game still shows the older HUD.
-- **You always face both other sides**, at one strength. There is no choice of opponents or difficulty yet.
+- **Computer players have one strength.** Easy and Hard, teams, and switching off bridges, naval units or superweapons are on the skirmish screen, greyed out.
+- Campaign, Multiplayer, Unit Codex and Options on the main menu are not built.
 - **No person has tested the balance or the fun.** Every balance number here comes from computer players against each other. `t21-skirmish30-playtest.md` is still open.
 - **No build check on Windows by us.** Exports are made on Linux and only smoke-tested there.
 - 58 units and buildings have no model yet and show a stand-in or a box. 82 have one.
-- The letters Q, C, U, T and G on HUD buttons do nothing when pressed. The buttons do.
 - Not built: Coalition's Intel meter, oil rigs players build themselves, multiplayer, building-destruction animations.
 
 ## The computer players

@@ -54,6 +54,9 @@ public partial class Main : Node3D
     private BridgeVisuals _bridgeVisuals = null!;
     private RtsAudioController _audio = null!;
     private HudBridge _bridge = null!;
+    /// <summary>The player's HUD in a match from the menu; null in scenario runs, which keep the plain one.</summary>
+    private BastionHud? _bastion;
+    private double _speed = 1;
 
     // audio diff state (no sim events exist for these completions)
     private int _localFaction;
@@ -89,6 +92,12 @@ public partial class Main : Node3D
             if (!ulong.TryParse(OS.GetEnvironment("RTS_SEED"), out var seed)) seed = (ulong)System.Random.Shared.NextInt64(1, long.MaxValue);
             loaded = ScenarioLoader.WithSeed(loaded, seed);
             GD.Print($"match seed: {seed}");
+        }
+        var setup = _lineup || !string.IsNullOrEmpty(scenarioId) ? null : MatchSetup.FromMenu(anyway: userArgs.Contains("--smoke"));
+        if (setup != null)
+        {
+            loaded = setup.ApplyTo(loaded);
+            _speed = setup.Speed;
         }
         _scenarioId = loaded.Id;
         var match = _world = MatchWorld.FromScenario(loaded.Scenario, loaded.RepoRoot);
@@ -141,11 +150,10 @@ public partial class Main : Node3D
         _audio = new RtsAudioController { Name = "Audio" };
         AddChild(_audio);
 
-        var sel = new SelectionController();
         _input = new OrdersInput
         {
             SelectedIds = () => _selection.Selected,
-            Selection = sel,
+            Selection = _selection,
             Units = _units,
             Camera = camera,
             Emit = IssueOrder,
@@ -184,8 +192,6 @@ public partial class Main : Node3D
 
         // --- HUD: hud.tscn bound through HudBridge (snapshot out, Commands back) ---
         var hudLayer = new CanvasLayer { Name = "Hud" };
-        var hud = GD.Load<PackedScene>("res://ui/hud.tscn").Instantiate<HudRoot>();
-        hudLayer.AddChild(hud);
         AddChild(hudLayer);
         _bridge = new HudBridge
         {
@@ -206,7 +212,20 @@ public partial class Main : Node3D
             UiSound = PlayHudSound,
         };
         AddChild(_bridge);
-        hud.Bind(_bridge.Model);
+        if (setup != null)
+        {
+            _overlay.NeedsCtrl = true;
+            _bastion = new BastionHud { Name = "BastionHud", Bridge = _bridge, Orders = _input, Selection = _selection, Fire = _bridge.FireAt, Player = setup.Player };
+            AddChild(_bastion);
+            _bridge.Model.ChooseFaction((HudFaction)setup.Player);
+            _bastion.Begin();
+        }
+        else
+        {
+            var hud = GD.Load<PackedScene>("res://ui/hud.tscn").Instantiate<HudRoot>();
+            hudLayer.AddChild(hud);
+            hud.Bind(_bridge.Model);
+        }
 
         AddEnvironment();
         if (_lineup) StartLineup(hudLayer);
@@ -496,7 +515,7 @@ public partial class Main : Node3D
     /// through the canonical wiring, steps the world cleanly and asserts the sim reacts.</summary>
     private void RunSmoke()
     {
-        _bridge.Model.ChooseFaction(HudFaction.Coalition); // as a player does: the other sides get computer players
+        if (_bastion == null) _bridge.Model.ChooseFaction(HudFaction.Coalition);
         var startTick = _sim.Tick;
         var startUnits = _units.Units.Count;
         var startVeins = _econ.Veins.Count;
@@ -508,11 +527,12 @@ public partial class Main : Node3D
         var tickAdvanced = _sim.Tick > startTick;
         // every computer side has unpacked its base and started building
         var opponents = _world.Ai.Factions.All(f => _units.Units.Count(u => u.Faction == f && u.Building != null) >= 2);
-        var ok = tickAdvanced && _units.Units.Count > 0 && _econ.Veins.Count == startVeins && opponents;
+        var hudFault = _bastion == null ? "no Bastion HUD" : _bastion.SelfCheck();
+        var ok = hudFault == null && tickAdvanced && _units.Units.Count > 0 && _econ.Veins.Count == startVeins && opponents;
         if (ok)
             GD.Print($"SMOKE PASS tick {startTick}->{_sim.Tick}, {_units.Units.Count} units, {_econ.Veins.Count} veins, {_world.Ai.Factions.Count} computer players");
         else
-            GD.PrintErr($"SMOKE FAIL tick {startTick}->{_sim.Tick}, units {_units.Units.Count}, veins {_econ.Veins.Count}, computer players building: {opponents}");
+            GD.PrintErr($"SMOKE FAIL tick {startTick}->{_sim.Tick}, units {_units.Units.Count}, veins {_econ.Veins.Count}, computer players building: {opponents}, hud: {hudFault ?? "ok"}");
         GetTree().Quit();
     }
 
@@ -526,7 +546,7 @@ public partial class Main : Node3D
         var snapSw = new Stopwatch();
         var audioSw = new Stopwatch();
         const double step = 1.0 / SimWorld.TicksPerSecond;
-        _accumulator += delta;
+        _accumulator += delta * _speed;
         if (_lineup) _accumulator = 0; // a display stand: the sim never steps, so nothing fights
         if (_skirmish && _bridge.WaitingForFaction) _accumulator = 0; // the match starts when the player has a side
         while (_accumulator >= step)
@@ -540,6 +560,7 @@ public partial class Main : Node3D
             snapSw.Stop();
             audioSw.Start();
             _audio.OnSimEvents(_renderer.NoticedEvents); // once a step: a frame may show the same step again
+            _bastion?.OnSimEvents(_renderer.NoticedEvents);
             audioSw.Stop();
             _accumulator -= step;
         }

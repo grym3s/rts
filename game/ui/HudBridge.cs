@@ -44,6 +44,24 @@ public partial class HudBridge : Node
     /// <summary>The faction picker is still up: nobody has a side yet.</summary>
     public bool WaitingForFaction => !_factionChosen;
 
+    /// <summary>The building waiting for a place on the map, and its outline on screen.</summary>
+    public string? Placing => _placing;
+    public (Rect2 Bounds, bool Valid) Ghost
+    {
+        get { UpdateGhost(); return (_placementBounds, _placementValid); }
+    }
+    /// <summary>A click tried to place a building where it can't stand.</summary>
+    public Action<ProductionSystem.PlaceVerdict>? PlaceRefused;
+
+    public void CancelPlacing()
+    {
+        _placing = null;
+        _catcher.Visible = false;
+    }
+
+    /// <summary>Publish on the next frame instead of waiting out the half second.</summary>
+    public void Refresh() => _sincePublish = PublishInterval;
+
     private const double PublishInterval = 0.5;
     private double _sincePublish;
     private bool _factionChosen;
@@ -61,7 +79,7 @@ public partial class HudBridge : Node
     public override void _Ready()
     {
         Model.FactionChosen += OnFactionChosen;
-        Model.BuildingChosen += id => { _placing = id; _catcher.Visible = true; };
+        Model.BuildingChosen += id => { _placing = id; _catcher.Visible = true; _mouse = GetViewport().GetMousePosition(); };
         Model.TrainRequested += Train;
         Model.QueueCancelRequested += CancelQueue;
         Model.AbilityRequested += UseAbility;
@@ -308,8 +326,8 @@ public partial class HudBridge : Node
         var sel = SelectedIds().Select(id => Units.Find(new EntityId(id)))
             .Where(u => u is { Building: not null } && IsOwnProduction(u!)).Select(u => u!);
         var building = sel.FirstOrDefault(u => UnitCatalog.Builds(u.Building!.Id, unitId))
-            ?? Units.Units.Where(u => u.Building != null && IsOwnProduction(u))
-                .FirstOrDefault(u => UnitCatalog.Builds(u.Building!.Id, unitId));
+            ?? Units.Units.Where(u => u.Building != null && IsOwnProduction(u) && UnitCatalog.Builds(u.Building!.Id, unitId))
+                .MinBy(u => u.Building!.Queue.Count); // the shortest queue
         if (building == null) return;
         for (var i = 0; i < count; i++)
             Emit(new TrainCommand(World.Tick, PlayerFaction, building.Id, unitId));
@@ -322,6 +340,23 @@ public partial class HudBridge : Node
             .FirstOrDefault(u => u is { Building: not null } && IsOwnProduction(u!) && u!.Building.Queue.Count > 0);
         if (building?.Building is { } b && index < b.Queue.Count)
             Emit(new CancelProductionCommand(World.Tick, PlayerFaction, building.Id, index));
+    }
+
+    /// <summary>Takes the last unit of this type out of a queue, wherever it is; the sim pays it back.</summary>
+    public void CancelUnit(string unitId)
+    {
+        var building = Units.Units.Where(u => u.Faction == PlayerFaction && u.Building?.Queue.Contains(unitId) == true)
+            .MaxBy(u => u.Building!.Queue.LastIndexOf(unitId));
+        if (building != null)
+            Emit(new CancelProductionCommand(World.Tick, PlayerFaction, building.Id, building.Building!.Queue.LastIndexOf(unitId)));
+    }
+
+    /// <summary>Fires the player's ready superweapon at a point on the ground.</summary>
+    public void FireAt(Vector3 ground)
+    {
+        var sw = Units.Units.FirstOrDefault(u => u.Faction == PlayerFaction && SuperweaponSystem.Ready(u, World.Tick));
+        if (sw != null)
+            Emit(new FireCommand(World.Tick, PlayerFaction, sw.Id, new FixVec2(Fix64.FromDouble(ground.X), Fix64.FromDouble(ground.Z))));
     }
 
     private void UseAbility(HudAbility ability)
@@ -347,14 +382,7 @@ public partial class HudBridge : Node
                     Emit(new TeleportCommand(tick, PlayerFaction, sel.Select(u => u.Id).ToArray(), node.Id));
                 break;
             case HudAbility.Superweapon:
-                var sw = Units.Units.FirstOrDefault(u => u.Faction == PlayerFaction && SuperweaponSystem.Ready(u, tick));
-                if (sw != null)
-                {
-                    var center = GetViewport().GetVisibleRect().Size / 2f;
-                    if (Camera.GroundPointAt(center) is { } ground)
-                        Emit(new FireCommand(tick, PlayerFaction, sw.Id,
-                            new FixVec2(Fix64.FromDouble(ground.X), Fix64.FromDouble(ground.Z))));
-                }
+                if (Camera.GroundPointAt(GetViewport().GetVisibleRect().Size / 2f) is { } ground) FireAt(ground);
                 break;
             case HudAbility.RepairMode:
                 var towers = sel.Where(Rts.Sim.Combat.RepairSystem.Switches).ToList();
@@ -383,8 +411,7 @@ public partial class HudBridge : Node
         foreach (var u in Units.Units)
         {
             if (u.Faction != PlayerFaction || !u.Ability.Teleport || u.Hp.Raw <= 0) continue;
-            var d = (float)(u.Position.X - from.Position.X).Raw + (float)(u.Position.Y - from.Position.Y).Raw;
-            d = Math.Abs(d);
+            var d = Math.Abs((float)(u.Position.X - from.Position.X).Raw) + Math.Abs((float)(u.Position.Y - from.Position.Y).Raw);
             if (d < bestDist) { bestDist = d; best = u; }
         }
         return best;
@@ -425,8 +452,7 @@ public partial class HudBridge : Node
                 TryPlace();
                 break;
             case InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true }:
-                _placing = null;
-                _catcher.Visible = false;
+                CancelPlacing();
                 break;
         }
     }
@@ -437,10 +463,9 @@ public partial class HudBridge : Node
         var at = new FixVec2(Fix64.FromDouble(ground.X), Fix64.FromDouble(ground.Z));
         var (verdict, _, _, _, _) = ProductionSystem.CheckPlace(Buildings, Units, Map, PlayerFaction,
             _placing, at, Econ.Credits(PlayerFaction));
-        if (verdict != ProductionSystem.PlaceVerdict.Ok) return;
+        if (verdict != ProductionSystem.PlaceVerdict.Ok) { PlaceRefused?.Invoke(verdict); return; }
         Emit(new PlaceBuildingCommand(World.Tick, PlayerFaction, _placing, at));
-        _placing = null;
-        _catcher.Visible = false;
+        CancelPlacing();
         UiSound?.Invoke("placed");
     }
 

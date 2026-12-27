@@ -7,10 +7,13 @@ using Rts.Sim.World;
 
 namespace Rts.Game;
 
+/// <summary>An order waiting for a left click on the ground.</summary>
+public enum ArmedOrder { None, Move, AttackMove, Strike }
+
 /// <summary>Mouse/keyboard intent for the 3D battlefield. Emits Commands only; never changes sim state.
 /// Right-click builds the context order (move / attack / attack-move / harvest / capture / repair /
 /// load / rally / bridge) via the pure <see cref="OrderIntent"/> mapping; F arms attack-move mode,
-/// X stops, E deploys MCVs, 1-3 recall groups (double-tap focuses the camera), Ctrl+A selects all
+/// X stops, E deploys MCVs, 1-6 recall groups (double-tap focuses the camera), Ctrl+A selects all
 /// movable units. Every issued order shows a 1-frame acknowledgement ping (see <see cref="OrderFeedback"/>).</summary>
 public partial class OrdersInput : Node
 {
@@ -29,7 +32,13 @@ public partial class OrdersInput : Node
 
     private Vector2 _dragStart;
     private bool _dragging;
-    private bool _attackMoveMode;
+    private bool _pressed;
+    /// <summary>The order the next left click gives, set by a key or a HUD button.</summary>
+    public ArmedOrder Armed { get; private set; }
+    /// <summary>Every order joins the end of the queue, as with Shift held.</summary>
+    public bool QueueOrders { get; set; }
+    /// <summary>What a click does while a superweapon strike is armed.</summary>
+    public Action<Vector3>? Strike;
     private OrderFeedback? _feedback;
     public Action<Vector2, Vector2>? DragBoxChanged; // screen-space rectangle for the HUD overlay
 
@@ -67,15 +76,19 @@ public partial class OrdersInput : Node
     {
         _dragStart = screen;
         _dragging = false;
+        _pressed = true;
     }
 
     private void OnSelectRelease(Vector2 screen, bool shift)
     {
-        // F-armed attack-move: a click issues the order and disarms the mode.
-        if (_attackMoveMode && !shift && Camera.GroundPointAt(screen) is { } ground)
+        if (!_pressed) return; // that press was for a HUD panel
+        _pressed = false;
+        // an armed order: a click issues it and disarms
+        if (Armed != ArmedOrder.None && !shift && Camera.GroundPointAt(screen) is { } ground)
         {
-            IssueMoveOrder(ground, OrderKind.AttackMove, shift);
-            _attackMoveMode = false;
+            if (Armed == ArmedOrder.Strike) Strike?.Invoke(ground);
+            else IssueMoveOrder(ground, Armed == ArmedOrder.AttackMove ? OrderKind.AttackMove : OrderKind.Move, QueueOrders);
+            Armed = ArmedOrder.None;
             DragBoxChanged?.Invoke(screen, screen);
             return;
         }
@@ -100,7 +113,7 @@ public partial class OrdersInput : Node
 
     public override void _Process(double delta)
     {
-        if (!Input.IsMouseButtonPressed(MouseButton.Left)) return;
+        if (!_pressed) return; // a press on a HUD panel never starts a box
         var screen = GetViewport().GetMousePosition();
         if (!_dragging && screen.DistanceTo(_dragStart) > SelectionController.BoxDragThreshold)
             _dragging = true;
@@ -109,6 +122,8 @@ public partial class OrdersInput : Node
 
     private void OnOrderPress(Vector2 screen, bool ctrl, bool shiftQueue)
     {
+        if (Armed == ArmedOrder.Strike) { Armed = ArmedOrder.None; return; }
+        shiftQueue |= QueueOrders;
         if (SelectedIds().Count == 0 || Camera.GroundPointAt(screen) is not { } ground) return;
         var selected = SelectedIds().Select(id => Units.Find(new EntityId(id))).Where(u => u != null)
             .Select(u => u!).ToArray();
@@ -118,7 +133,7 @@ public partial class OrdersInput : Node
 
         var target = ResolveTarget(dest, screen, selected.Any(u => u.RepairsStructures));
         var kind = OrderIntent.Resolve(
-            ctrl, _attackMoveMode,
+            ctrl, Armed == ArmedOrder.AttackMove,
             allSelectedHarvest: selected.All(u => u.Harvest),
             anyCapturer: selected.Any(u => (u.Engineer || u.MindControl) && !u.CannotCapture),
             anyRepairer: selected.Any(u => u.RepairsStructures),
@@ -158,7 +173,39 @@ public partial class OrdersInput : Node
                 IssueMoveOrder(ground, kind, shiftQueue);
                 break;
         }
-        _attackMoveMode = false;
+        Armed = ArmedOrder.None;
+    }
+
+    /// <summary>Arms an order for the next left click; arming it again calls it off.</summary>
+    public void Arm(ArmedOrder order) => Armed = Armed == order ? ArmedOrder.None : order;
+
+    public void StopSelected()
+    {
+        var selected = SelectedIds();
+        if (selected.Count == 0) return;
+        Emit(new StopCommand(CurrentTick(), Faction, selected.Select(id => new EntityId(id)).ToArray()));
+        PingSelection(OrderPingKind.Stop);
+    }
+
+    public void DeploySelected()
+    {
+        foreach (var u in SelectedUnits())
+            if (u.DeploysTo != null && u.Faction == Faction)
+                Emit(new DeployCommand(CurrentTick(), Faction, u.Id));
+    }
+
+    /// <summary>Selects every own unit of the kinds already selected, across the map.</summary>
+    public void SelectSameType()
+    {
+        var types = SelectedUnits().Where(u => u.Faction == Faction && u.Building == null).Select(u => u.TypeId).ToHashSet();
+        if (types.Count > 0)
+            Selection.SelectAll(Units.Units.Where(u => u.Faction == Faction && u.Building == null && types.Contains(u.TypeId)).Select(u => u.Id.Value));
+    }
+
+    /// <summary>Recalls control group 0 to 5; twice in a row also moves the camera there.</summary>
+    public void RecallGroup(int group, bool add)
+    {
+        if (Selection.RecallGroup(group, add, Time.GetTicksMsec() / 1000.0)) FocusCameraOnGroup(group);
     }
 
     private void IssueMoveOrder(Vector3 ground, OrderKind kind, bool shiftQueue)
@@ -210,12 +257,11 @@ public partial class OrdersInput : Node
 
     private void OnKey(Key key, bool ctrl, bool shift)
     {
-        if (key >= (Key)'1' && key <= (Key)'3')
+        if (key >= (Key)'1' && key <= (Key)('0' + SelectionController.ControlGroupCount))
         {
             var group = (int)key - (int)'1';
             if (ctrl) Selection.AssignGroup(group);
-            else if (Selection.RecallGroup(group, shift, Time.GetTicksMsec() / 1000.0))
-                FocusCameraOnGroup(group);
+            else RecallGroup(group, shift);
             return;
         }
 
@@ -231,15 +277,10 @@ public partial class OrdersInput : Node
         switch (key)
         {
             case Key.X:
-                var selected = SelectedIds();
-                if (selected.Count > 0)
-                {
-                    Emit(new StopCommand(CurrentTick(), Faction, selected.Select(id => new EntityId(id)).ToArray()));
-                    PingSelection(OrderPingKind.Stop);
-                }
+                StopSelected();
                 break;
             case Key.F:
-                _attackMoveMode = !_attackMoveMode;
+                Arm(ArmedOrder.AttackMove);
                 break;
             case Key.P:
                 foreach (var c in BuildingOrders.Switch(SelectedUnits(), Faction, CurrentTick())) Emit(c);
@@ -248,9 +289,7 @@ public partial class OrdersInput : Node
                 foreach (var c in BuildingOrders.Sell(SelectedUnits(), Faction, CurrentTick())) Emit(c);
                 break;
             case Key.E:
-                foreach (var id in SelectedIds().Select(id => new EntityId(id)))
-                    if (Units.Find(id) is { DeploysTo: not null } u && u.Faction == Faction)
-                        Emit(new DeployCommand(CurrentTick(), Faction, id));
+                DeploySelected();
                 break;
         }
     }
@@ -276,19 +315,25 @@ public partial class OrdersInput : Node
                 Ping(UnitRenderer.ToWorld(u.Position.X, u.Position.Y), kind);
     }
 
+    /// <summary>The unit under the cursor. A small unit is as easy to hit as this many pixels around it, units come
+    /// before the building behind them, and of several the one the cursor is closest to the middle of.</summary>
     private int? HitTest(Vector2 screen)
     {
-        for (var i = Units.Units.Count - 1; i >= 0; i--)
+        (bool Building, float Off, int Id)? best = null;
+        foreach (var unit in Units.Units)
         {
-            var unit = Units.Units[i];
             var center = UnitScreenPosition(unit);
             var world = UnitRenderer.ToWorld(unit.Position.X, unit.Position.Y) + Vector3.Up * 0.75f;
             var edge = Camera.UnprojectPosition(world + Camera.GlobalBasis.X * Mathf.Max(0.32f, (float)unit.Radius.ToDouble()));
-            var pickRadius = Mathf.Max(9.0f, center.DistanceTo(edge) + 4.0f);
-            if (screen.DistanceTo(center) <= pickRadius) return unit.Id.Value;
+            var off = screen.DistanceTo(center) / Mathf.Max(MinPickPixels, center.DistanceTo(edge) + 4.0f);
+            if (off > 1) continue;
+            var found = (unit.Building != null, off, unit.Id.Value);
+            if (best is not { } b || found.CompareTo(b) < 0) best = found;
         }
-        return null;
+        return best?.Id;
     }
+
+    private const float MinPickPixels = 16;
 
     private Vector2 UnitScreenPosition(Rts.Sim.World.Unit unit)
     {
