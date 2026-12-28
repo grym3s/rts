@@ -404,25 +404,64 @@ public partial class Main : Node3D
 
     private void AddEnvironment()
     {
+        var skyMaterial = new ProceduralSkyMaterial
+        {
+            SkyTopColor = new Color(0.13f, 0.19f, 0.27f),
+            SkyHorizonColor = new Color(0.32f, 0.37f, 0.42f),
+            SkyCurve = 0.18f,
+            GroundBottomColor = new Color(0.04f, 0.06f, 0.08f),
+            GroundHorizonColor = new Color(0.16f, 0.20f, 0.24f),
+            SunAngleMax = 28.0f,
+            SunCurve = 0.12f,
+        };
         var environment = new Godot.Environment
         {
-            BackgroundMode = Godot.Environment.BGMode.Color,
-            BackgroundColor = new Color(0.045f, 0.06f, 0.07f),
-            AmbientLightSource = Godot.Environment.AmbientSource.Color,
-            AmbientLightColor = new Color(0.64f, 0.7f, 0.78f),
-            AmbientLightEnergy = 0.65f,
+            BackgroundMode = Godot.Environment.BGMode.Sky,
+            Sky = new Sky { SkyMaterial = skyMaterial },
+            AmbientLightSource = Godot.Environment.AmbientSource.Sky,
+            AmbientLightSkyContribution = 0.55f,
+            AmbientLightColor = new Color(0.55f, 0.63f, 0.72f),
+            AmbientLightEnergy = 0.55f,
+            ReflectedLightSource = Godot.Environment.ReflectionSource.Sky,
+            TonemapMode = Godot.Environment.ToneMapper.Aces,
+            TonemapExposure = 1.05f,
+            TonemapWhite = 6.0f,
+            SsaoEnabled = true,
+            SsaoRadius = 1.6f,
+            SsaoIntensity = 1.05f,
+            SsaoPower = 1.5f,
+            GlowEnabled = true,
+            GlowIntensity = 0.30f,
+            GlowStrength = 0.65f,
+            GlowHdrThreshold = 1.15f,
+            GlowBlendMode = Godot.Environment.GlowBlendModeEnum.Softlight,
+            FogEnabled = true,
+            FogLightColor = new Color(0.22f, 0.28f, 0.34f),
+            FogLightEnergy = 0.65f,
+            FogDensity = 0.0014f,
+            FogAerialPerspective = 0.22f,
         };
         AddChild(new WorldEnvironment { Environment = environment });
         AddChild(new DirectionalLight3D
         {
             Name = "KeyLight",
-            RotationDegrees = new Vector3(-52, -32, 0),
-            LightColor = new Color(1.0f, 0.91f, 0.77f),
-            LightEnergy = 1.25f,
+            RotationDegrees = new Vector3(-48, -36, 0),
+            LightColor = new Color(1.0f, 0.92f, 0.80f),
+            LightEnergy = 1.38f,
             ShadowEnabled = true,
+            ShadowBias = 0.08f,
+            ShadowNormalBias = 1.5f,
             // 2-split PSSM capped to RTS camera range halves shadow-pass GPU cost on mid-range GPUs.
             DirectionalShadowMode = DirectionalLight3D.ShadowMode.Parallel2Splits,
-            DirectionalShadowMaxDistance = 150.0f,
+            DirectionalShadowMaxDistance = 160.0f,
+        });
+        AddChild(new DirectionalLight3D
+        {
+            Name = "SkyFillLight",
+            RotationDegrees = new Vector3(-32, 144, 0),
+            LightColor = new Color(0.56f, 0.69f, 0.86f),
+            LightEnergy = 0.30f,
+            ShadowEnabled = false,
         });
     }
 

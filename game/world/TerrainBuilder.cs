@@ -5,43 +5,171 @@ using Rts.Sim.World;
 
 namespace Rts.Game.World;
 
-/// <summary>Draws the water surface plane and the bridge decks over the typed tile map. The
-/// land / cliff / water-bed ground is a Terrain3D heightfield drawn by Terrain3DBuilder. Reads
-/// GameMap + BridgeStore only; no rules. Bridge decks are rebuilt when any bridge's state
-/// changes (collapse / repair).</summary>
+/// <summary>Draws the animated coastal ocean water shader plane and 3D architectural bridge decks
+/// (roadway slab, raised side curbs, support piers, lane markings, and demolished abutment stubs
+/// when collapsed) over the typed tile map. The land / cliff / water-bed ground is a Terrain3D
+/// heightfield drawn by Terrain3DBuilder. Reads GameMap + BridgeStore only; no rules.</summary>
 public partial class TerrainBuilder : Node3D
 {
     private const float CellSize = 1.0f;
-    private const float BridgeHeight = 0.22f;
+    private const float WaterLevel = -0.10f;
+    private const float OceanApron = 180.0f;
+    private const float BridgeDeckY = 0.22f;
+    private const float BridgeSlabBottomY = -0.08f;
+    private const float BridgeCurbTopY = 0.44f;
+    private const float BridgePierBottomY = -2.40f;
+
+    private const string WaterShaderSource = """
+        shader_type spatial;
+        render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_schlick_ggx;
+
+        uniform sampler2D shore_dist_map : filter_linear, repeat_disable;
+        uniform vec2 map_size = vec2(260.0, 232.0);
+        uniform vec3 shallow_color : source_color = vec3(0.11, 0.27, 0.30);
+        uniform vec3 mid_color : source_color = vec3(0.055, 0.15, 0.22);
+        uniform vec3 deep_color : source_color = vec3(0.028, 0.075, 0.13);
+        uniform vec3 foam_color : source_color = vec3(0.70, 0.76, 0.79);
+
+        varying vec3 v_world_pos;
+
+        float hash21(vec2 p) {
+            p = fract(p * vec2(127.1, 311.7));
+            p += dot(p, p + 34.53);
+            return fract(p.x * p.y);
+        }
+
+        // Quintic C2-continuous value noise: zero derivative creases along lattice lines.
+        float vnoise(vec2 p) {
+            vec2 i = floor(p);
+            vec2 f = fract(p);
+            vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+            float a = hash21(i);
+            float b = hash21(i + vec2(1.0, 0.0));
+            float c = hash21(i + vec2(0.0, 1.0));
+            float d = hash21(i + vec2(1.0, 1.0));
+            return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+        }
+
+        vec2 rot2(vec2 p, float c, float s) {
+            return vec2(p.x * c - p.y * s, p.x * s + p.y * c);
+        }
+
+        // Analytical multi-directional ocean wave gradient (C-infinity smooth, zero grid creases).
+        vec2 wave_grad(vec2 xz, float t) {
+            vec2 g = vec2(0.0);
+            float p1 = dot(xz, vec2(0.31, 0.14)) + t * 0.85;
+            g += vec2(0.31, 0.14) * cos(p1) * 0.28;
+
+            float p2 = dot(xz, vec2(-0.23, 0.37)) + t * 0.72;
+            g += vec2(-0.23, 0.37) * cos(p2) * 0.24;
+
+            float p3 = dot(xz, vec2(0.54, -0.41)) - t * 1.05;
+            g += vec2(0.54, -0.41) * cos(p3) * 0.17;
+
+            float p4 = dot(xz, vec2(-0.67, -0.29)) + t * 1.18;
+            g += vec2(-0.67, -0.29) * cos(p4) * 0.13;
+
+            float p5 = dot(xz, vec2(0.95, 0.62)) - t * 1.45;
+            g += vec2(0.95, 0.62) * cos(p5) * 0.085;
+
+            float p6 = dot(xz, vec2(-1.18, 0.78)) + t * 1.62;
+            g += vec2(-1.18, 0.78) * cos(p6) * 0.065;
+
+            float p7 = dot(xz, vec2(1.73, -1.31)) - t * 2.05;
+            g += vec2(1.73, -1.31) * cos(p7) * 0.04;
+
+            float p8 = dot(xz, vec2(-2.15, -1.64)) + t * 2.35;
+            g += vec2(-2.15, -1.64) * cos(p8) * 0.03;
+
+            return g;
+        }
+
+        void vertex() {
+            v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+        }
+
+        void fragment() {
+            vec2 xz = v_world_pos.xz;
+            float t = TIME;
+
+            // Sample distance from nearest land/cliff cell; outside map bounds treat as deep ocean.
+            vec2 map_uv = xz / map_size;
+            float in_map = step(0.0, map_uv.x) * step(map_uv.x, 1.0) * step(0.0, map_uv.y) * step(map_uv.y, 1.0);
+            float shore_d = mix(1.0, texture(shore_dist_map, clamp(map_uv, vec2(0.002), vec2(0.998))).r, in_map);
+
+            // Exact analytical ocean wave normal — silky swells with zero lattice artifacts.
+            vec2 wg = wave_grad(xz, t);
+            float chop = mix(0.28, 0.52, shore_d);
+            vec3 world_n = normalize(vec3(-wg.x * chop, 1.0, -wg.y * chop));
+            NORMAL = normalize((VIEW_MATRIX * vec4(world_n, 0.0)).xyz);
+
+            // Depth-based coastal water absorption: shallow sea-glass -> tactical slate -> deep navy.
+            vec3 water_col = mix(shallow_color, mid_color, smoothstep(0.04, 0.34, shore_d));
+            water_col = mix(water_col, deep_color, smoothstep(0.30, 0.85, shore_d));
+
+            // Subtle shallow underwater caustic shimmer.
+            float caustic = smoothstep(0.56, 0.86, vnoise(rot2(xz, 0.866, 0.5) * 0.85 + vec2(t * 0.30, -t * 0.22)));
+            water_col += vec3(0.05, 0.095, 0.105) * caustic * (1.0 - smoothstep(0.02, 0.25, shore_d));
+
+            // Animated shoreline foam band lapping gently against coasts and cliff bases.
+            float foam_noise = vnoise(rot2(xz, 0.707, 0.707) * 0.65 + vec2(t * 0.14, -t * 0.11));
+            float wave_lap = sin(shore_d * 26.0 - t * 1.9 + foam_noise * 3.8) * 0.5 + 0.5;
+            float inner_foam = (1.0 - smoothstep(0.0, 0.095, shore_d)) * smoothstep(0.28, 0.72, foam_noise + 0.28);
+            float ripple_foam = (1.0 - smoothstep(0.03, 0.19, shore_d)) * smoothstep(0.68, 0.95, wave_lap * foam_noise);
+            float foam = clamp(inner_foam * 0.80 + ripple_foam * 0.40, 0.0, 0.82);
+
+            // Fresnel sky reflection so oblique camera views read like real ocean water.
+            float ndotv = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
+            float fresnel = pow(1.0 - ndotv, 4.0);
+            vec3 sky_tint = vec3(0.24, 0.31, 0.37);
+            vec3 final_col = mix(water_col, sky_tint, fresnel * 0.38);
+            final_col = mix(final_col, foam_color, foam);
+
+            ALBEDO = final_col;
+            METALLIC = 0.04 * (1.0 - foam);
+            ROUGHNESS = mix(0.20 + (1.0 - shore_d) * 0.06, 0.84, foam);
+            SPECULAR = mix(0.58, 0.18, foam);
+        }
+        """;
 
     private MeshInstance3D? _bridgeMesh;
     private readonly List<(int Id, bool Broken, long HpRaw)> _lastBridgeState = new();
     private bool _bridgeInitialized;
 
-    /// <summary>Build the water surface plane and the bridge decks from the map. Call once at
-    /// boot. The land/cliff/water-bed ground is Terrain3DBuilder's job.</summary>
+    private static StandardMaterial3D? _deckMat;
+    private static StandardMaterial3D? _curbMat;
+    private static StandardMaterial3D? _trimMat;
+
+    /// <summary>Build the animated coastal ocean plane and bridge mesh host from the map.
+    /// Call once at boot. The land/cliff/water-bed ground is Terrain3DBuilder's job.</summary>
     public void Build(GameMap map)
     {
         Clear();
 
-        var waterMaterial = new StandardMaterial3D
-        {
-            AlbedoColor = new Color(0.10f, 0.22f, 0.34f),
-            Roughness = 0.85f,
-        };
+        var shoreTex = BuildShoreDistanceTexture(map);
+        var waterMat = new ShaderMaterial { Shader = new Shader { Code = WaterShaderSource } };
+        waterMat.SetShaderParameter("shore_dist_map", shoreTex);
+        waterMat.SetShaderParameter("map_size", new Vector2(map.Width * CellSize, map.Height * CellSize));
+
         var water = new MeshInstance3D
         {
             Name = "Water",
-            Mesh = new PlaneMesh { Size = new Vector2(map.Width * CellSize, map.Height * CellSize) },
-            MaterialOverride = waterMaterial,
-            Position = new Vector3(map.Width * CellSize * 0.5f, -0.08f, map.Height * CellSize * 0.5f),
+            Mesh = new PlaneMesh
+            {
+                Size = new Vector2(map.Width * CellSize + OceanApron * 2f, map.Height * CellSize + OceanApron * 2f),
+                SubdivideWidth = 1,
+                SubdivideDepth = 1,
+            },
+            MaterialOverride = waterMat,
+            Position = new Vector3(map.Width * CellSize * 0.5f, WaterLevel, map.Height * CellSize * 0.5f),
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
         };
         AddChild(water);
 
         _bridgeMesh = new MeshInstance3D
         {
             Name = "Bridges",
-            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.On,
         };
         AddChild(_bridgeMesh);
         _bridgeInitialized = false;
@@ -49,8 +177,8 @@ public partial class TerrainBuilder : Node3D
         UpdateBridges(null);
     }
 
-    /// <summary>Rebuild the bridge mesh if any bridge's state changed. Pass the live BridgeStore;
-    /// a null store clears the bridge mesh (used right after Build, before the first update).</summary>
+    /// <summary>Rebuild the 3D bridge mesh if any bridge's state changed. Pass the live BridgeStore;
+    /// a null store clears the bridge mesh cleanly without emitting empty-surface errors.</summary>
     public void UpdateBridges(BridgeStore? bridges)
     {
         if (_bridgeMesh == null) return;
@@ -80,37 +208,253 @@ public partial class TerrainBuilder : Node3D
                 _lastBridgeState.Add((b.Id, b.Broken, b.Hp.Raw));
             }
 
-        var mesh = new ImmediateMesh();
-        var material = new StandardMaterial3D
+        if (bridges == null || count == 0)
         {
-            AlbedoColor = new Color(0.42f, 0.34f, 0.24f),
-            Roughness = 0.9f,
-        };
-        mesh.SurfaceBegin(Mesh.PrimitiveType.Triangles, material);
-        if (bridges != null)
-            foreach (var b in bridges.Bridges)
+            _bridgeMesh.Mesh = null;
+            return;
+        }
+
+        EnsureBridgeMaterials();
+        var deck = new SurfaceTool();
+        var curb = new SurfaceTool();
+        var trim = new SurfaceTool();
+        deck.Begin(Mesh.PrimitiveType.Triangles);
+        curb.Begin(Mesh.PrimitiveType.Triangles);
+        trim.Begin(Mesh.PrimitiveType.Triangles);
+        var hasDeck = false;
+        var hasCurb = false;
+        var hasTrim = false;
+
+        foreach (var b in bridges.Bridges)
+        {
+            var cellSet = new HashSet<(int X, int Y)>(b.Cells.Count);
+            var minX = int.MaxValue; var maxX = int.MinValue;
+            var minY = int.MaxValue; var maxY = int.MinValue;
+            foreach (var c in b.Cells)
             {
-                if (b.Broken) continue;
-                foreach (var c in b.Cells)
-                    EmitQuad(mesh, c.X, c.Y, BridgeHeight);
+                cellSet.Add((c.X, c.Y));
+                if (c.X < minX) minX = c.X;
+                if (c.X > maxX) maxX = c.X;
+                if (c.Y < minY) minY = c.Y;
+                if (c.Y > maxY) maxY = c.Y;
             }
-        mesh.SurfaceEnd();
-        _bridgeMesh.Mesh = mesh;
+            var horizontal = (maxX - minX) >= (maxY - minY);
+            var spanLen = horizontal ? (maxX - minX + 1) : (maxY - minY + 1);
+            var spanWidth = horizontal ? (maxY - minY + 1) : (maxX - minX + 1);
+            var isStraight = spanLen >= spanWidth * 2 && spanWidth <= 8;
+            var midCoord = horizontal ? (minY + maxY) / 2 : (minX + maxX) / 2;
+
+            if (b.Broken)
+            {
+                // Demolished bridge: concrete abutment stubs at the two outer ends.
+                foreach (var c in b.Cells)
+                {
+                    var isEnd = horizontal
+                        ? (c.X == minX || c.X == maxX)
+                        : (c.Y == minY || c.Y == maxY);
+                    if (!isEnd) continue;
+                    var x0 = c.X * CellSize;
+                    var z0 = c.Y * CellSize;
+                    AddBox(curb, new Vector3(x0 + 0.08f, BridgePierBottomY, z0 + 0.08f),
+                        new Vector3(x0 + 0.92f, BridgeDeckY - 0.04f, z0 + 0.92f));
+                    hasCurb = true;
+                }
+                continue;
+            }
+
+            foreach (var c in b.Cells)
+            {
+                var x0 = c.X * CellSize;
+                var z0 = c.Y * CellSize;
+                var x1 = x0 + CellSize;
+                var z1 = z0 + CellSize;
+
+                // Main weathered asphalt/concrete deck slab.
+                AddBox(deck, new Vector3(x0, BridgeSlabBottomY, z0), new Vector3(x1, BridgeDeckY, z1));
+                hasDeck = true;
+
+                // Outer edge concrete parapets/curbs, guardrail posts, and support piers into water.
+                var spanIndex = horizontal ? (c.X - minX) : (c.Y - minY);
+                var placePier = spanIndex % 4 == 1;
+
+                if (horizontal)
+                {
+                    if (!cellSet.Contains((c.X, c.Y - 1)))
+                    {
+                        AddBox(curb, new Vector3(x0, BridgeDeckY, z0), new Vector3(x1, BridgeCurbTopY, z0 + 0.16f));
+                        AddBox(trim, new Vector3(x0 + 0.12f, BridgeCurbTopY, z0 + 0.04f), new Vector3(x1 - 0.12f, BridgeCurbTopY + 0.05f, z0 + 0.12f));
+                        hasCurb = true; hasTrim = true;
+                        if (placePier)
+                            AddBox(curb, new Vector3(x0 + 0.25f, BridgePierBottomY, z0 + 0.05f), new Vector3(x0 + 0.75f, BridgeSlabBottomY, z0 + 0.45f));
+                    }
+                    if (!cellSet.Contains((c.X, c.Y + 1)))
+                    {
+                        AddBox(curb, new Vector3(x0, BridgeDeckY, z1 - 0.16f), new Vector3(x1, BridgeCurbTopY, z1));
+                        AddBox(trim, new Vector3(x0 + 0.12f, BridgeCurbTopY, z1 - 0.12f), new Vector3(x1 - 0.12f, BridgeCurbTopY + 0.05f, z1 - 0.04f));
+                        hasCurb = true; hasTrim = true;
+                        if (placePier)
+                            AddBox(curb, new Vector3(x0 + 0.25f, BridgePierBottomY, z1 - 0.45f), new Vector3(x0 + 0.75f, BridgeSlabBottomY, z1 - 0.05f));
+                    }
+                    // Single clean dashed centerline on straight roadways.
+                    if (isStraight && c.Y == midCoord && (c.X & 1) == 0 && cellSet.Contains((c.X, c.Y - 1)) && cellSet.Contains((c.X, c.Y + 1)))
+                    {
+                        AddTopQuad(trim, x0 + 0.16f, z0 + 0.45f, x1 - 0.16f, z0 + 0.55f, BridgeDeckY + 0.012f);
+                        hasTrim = true;
+                    }
+                }
+                else
+                {
+                    if (!cellSet.Contains((c.X - 1, c.Y)))
+                    {
+                        AddBox(curb, new Vector3(x0, BridgeDeckY, z0), new Vector3(x0 + 0.16f, BridgeCurbTopY, z1));
+                        AddBox(trim, new Vector3(x0 + 0.04f, BridgeCurbTopY, z0 + 0.12f), new Vector3(x0 + 0.12f, BridgeCurbTopY + 0.05f, z1 - 0.12f));
+                        hasCurb = true; hasTrim = true;
+                        if (placePier)
+                            AddBox(curb, new Vector3(x0 + 0.05f, BridgePierBottomY, z0 + 0.25f), new Vector3(x0 + 0.45f, BridgeSlabBottomY, z0 + 0.75f));
+                    }
+                    if (!cellSet.Contains((c.X + 1, c.Y)))
+                    {
+                        AddBox(curb, new Vector3(x1 - 0.16f, BridgeDeckY, z0), new Vector3(x1, BridgeCurbTopY, z1));
+                        AddBox(trim, new Vector3(x1 - 0.12f, BridgeCurbTopY, z0 + 0.12f), new Vector3(x1 - 0.04f, BridgeCurbTopY + 0.05f, z1 - 0.12f));
+                        hasCurb = true; hasTrim = true;
+                        if (placePier)
+                            AddBox(curb, new Vector3(x1 - 0.45f, BridgePierBottomY, z0 + 0.25f), new Vector3(x1 - 0.05f, BridgeSlabBottomY, z0 + 0.75f));
+                    }
+                    if (isStraight && c.X == midCoord && (c.Y & 1) == 0 && cellSet.Contains((c.X - 1, c.Y)) && cellSet.Contains((c.X + 1, c.Y)))
+                    {
+                        AddTopQuad(trim, x0 + 0.45f, z0 + 0.16f, x0 + 0.55f, z1 - 0.16f, BridgeDeckY + 0.012f);
+                        hasTrim = true;
+                    }
+                }
+            }
+        }
+
+        if (!hasDeck && !hasCurb && !hasTrim)
+        {
+            _bridgeMesh.Mesh = null;
+            return;
+        }
+
+        var arrayMesh = new ArrayMesh();
+        if (hasDeck) { deck.GenerateNormals(); deck.SetMaterial(_deckMat!); deck.Commit(arrayMesh); }
+        if (hasCurb) { curb.GenerateNormals(); curb.SetMaterial(_curbMat!); curb.Commit(arrayMesh); }
+        if (hasTrim) { trim.GenerateNormals(); trim.SetMaterial(_trimMat!); trim.Commit(arrayMesh); }
+        _bridgeMesh.Mesh = arrayMesh;
     }
 
-    private static void EmitQuad(ImmediateMesh mesh, int cx, int cy, float height)
+    private static ImageTexture BuildShoreDistanceTexture(GameMap map)
     {
-        var x0 = cx * CellSize;
-        var z0 = cy * CellSize;
-        var x1 = x0 + CellSize;
-        var z1 = z0 + CellSize;
-        // two triangles, CCW from above
-        mesh.SurfaceAddVertex(new Vector3(x0, height, z0));
-        mesh.SurfaceAddVertex(new Vector3(x1, height, z0));
-        mesh.SurfaceAddVertex(new Vector3(x1, height, z1));
-        mesh.SurfaceAddVertex(new Vector3(x0, height, z0));
-        mesh.SurfaceAddVertex(new Vector3(x1, height, z1));
-        mesh.SurfaceAddVertex(new Vector3(x0, height, z1));
+        var w = map.Width;
+        var h = map.Height;
+        const float maxDist = 11.0f;
+        var dist = new float[w * h];
+        for (var cy = 0; cy < h; cy++)
+            for (var cx = 0; cx < w; cx++)
+            {
+                var t = map.TerrainAt(cx, cy);
+                dist[cy * w + cx] = (t == Terrain.Land || t == Terrain.Cliff) ? 0f : maxDist;
+            }
+        const float diag = 1.41421356f;
+        for (var y = 0; y < h; y++)
+            for (var x = 0; x < w; x++)
+            {
+                var d = dist[y * w + x];
+                if (x > 0) d = MathF.Min(d, dist[y * w + x - 1] + 1f);
+                if (y > 0) d = MathF.Min(d, dist[(y - 1) * w + x] + 1f);
+                if (x > 0 && y > 0) d = MathF.Min(d, dist[(y - 1) * w + x - 1] + diag);
+                if (x + 1 < w && y > 0) d = MathF.Min(d, dist[(y - 1) * w + x + 1] + diag);
+                dist[y * w + x] = d;
+            }
+        for (var y = h - 1; y >= 0; y--)
+            for (var x = w - 1; x >= 0; x--)
+            {
+                var d = dist[y * w + x];
+                if (x + 1 < w) d = MathF.Min(d, dist[y * w + x + 1] + 1f);
+                if (y + 1 < h) d = MathF.Min(d, dist[(y + 1) * w + x] + 1f);
+                if (x + 1 < w && y + 1 < h) d = MathF.Min(d, dist[(y + 1) * w + x + 1] + diag);
+                if (x > 0 && y + 1 < h) d = MathF.Min(d, dist[(y + 1) * w + x - 1] + diag);
+                dist[y * w + x] = d;
+            }
+
+        // One box blur pass for smooth coastal foam curves.
+        var bytes = new byte[w * h];
+        for (var y = 0; y < h; y++)
+            for (var x = 0; x < w; x++)
+            {
+                var sum = 0f;
+                var cnt = 0;
+                for (var dy = -1; dy <= 1; dy++)
+                {
+                    var ny = y + dy;
+                    if (ny < 0 || ny >= h) continue;
+                    for (var dx = -1; dx <= 1; dx++)
+                    {
+                        var nx = x + dx;
+                        if (nx < 0 || nx >= w) continue;
+                        sum += dist[ny * w + nx];
+                        cnt++;
+                    }
+                }
+                var norm = Math.Clamp((sum / cnt) / maxDist, 0f, 1f);
+                bytes[y * w + x] = (byte)MathF.Round(norm * 255f);
+            }
+
+        var img = Image.CreateFromData(w, h, false, Image.Format.R8, bytes);
+        return ImageTexture.CreateFromImage(img);
+    }
+
+    private static void EnsureBridgeMaterials()
+    {
+        _deckMat ??= new StandardMaterial3D
+        {
+            AlbedoColor = new Color(0.28f, 0.29f, 0.30f),
+            Roughness = 0.88f,
+            Metallic = 0.06f,
+        };
+        _curbMat ??= new StandardMaterial3D
+        {
+            AlbedoColor = new Color(0.40f, 0.40f, 0.38f),
+            Roughness = 0.86f,
+            Metallic = 0.10f,
+        };
+        _trimMat ??= new StandardMaterial3D
+        {
+            AlbedoColor = new Color(0.60f, 0.52f, 0.28f),
+            Roughness = 0.72f,
+            Metallic = 0.22f,
+        };
+    }
+
+    private static void AddTopQuad(SurfaceTool st, float x0, float z0, float x1, float z1, float y)
+    {
+        st.AddVertex(new Vector3(x0, y, z0));
+        st.AddVertex(new Vector3(x1, y, z0));
+        st.AddVertex(new Vector3(x1, y, z1));
+        st.AddVertex(new Vector3(x0, y, z0));
+        st.AddVertex(new Vector3(x1, y, z1));
+        st.AddVertex(new Vector3(x0, y, z1));
+    }
+
+    private static void AddBox(SurfaceTool st, Vector3 min, Vector3 max)
+    {
+        var x0 = min.X; var y0 = min.Y; var z0 = min.Z;
+        var x1 = max.X; var y1 = max.Y; var z1 = max.Z;
+        // Top (+Y)
+        Quad(st, new(x0, y1, z0), new(x1, y1, z0), new(x1, y1, z1), new(x0, y1, z1));
+        // North (-Z)
+        Quad(st, new(x1, y1, z0), new(x0, y1, z0), new(x0, y0, z0), new(x1, y0, z0));
+        // South (+Z)
+        Quad(st, new(x0, y1, z1), new(x1, y1, z1), new(x1, y0, z1), new(x0, y0, z1));
+        // West (-X)
+        Quad(st, new(x0, y1, z0), new(x0, y1, z1), new(x0, y0, z1), new(x0, y0, z0));
+        // East (+X)
+        Quad(st, new(x1, y1, z1), new(x1, y1, z0), new(x1, y0, z0), new(x1, y0, z1));
+    }
+
+    private static void Quad(SurfaceTool st, Vector3 a, Vector3 b, Vector3 c, Vector3 d)
+    {
+        st.AddVertex(a); st.AddVertex(b); st.AddVertex(c);
+        st.AddVertex(a); st.AddVertex(c); st.AddVertex(d);
     }
 
     private void Clear()
