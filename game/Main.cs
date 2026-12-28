@@ -398,7 +398,10 @@ public partial class Main : Node3D
         foreach (var path in paths)
         {
             if (!FileAccess.FileExists(path)) continue;
-            GD.Print(ProjectSettings.LoadResourcePack(path, replaceFiles: false) ? $"models: {path}" : $"models: could not load {path}");
+            // Allow models-local.pck to override any low-poly placeholder bundled in the executable,
+            // while models.pck fills in remaining assets without overwriting models-local.pck.
+            var replace = path.EndsWith("models-local.pck", System.StringComparison.OrdinalIgnoreCase);
+            GD.Print(ProjectSettings.LoadResourcePack(path, replaceFiles: replace) ? $"models: {path}" : $"models: could not load {path}");
         }
     }
 
