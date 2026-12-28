@@ -60,7 +60,8 @@ public partial class UnitRenderer : Node3D
     /// clips in turn.</summary>
     public bool Lineup;
 
-    private const int AnimatedPoolCap = 48;
+    private const int AnimatedPoolCap = 160;
+    private const float OffscreenPoolPenalty = 1_000_000f;
     private const float PoolHysteresisFactor = 0.72f; // ~15% radius bonus for already-pooled views
     private const float AirAltitude = 2.2f;
     private const float InfantryRadius = 0.6f;
@@ -411,10 +412,12 @@ public partial class UnitRenderer : Node3D
         }
         for (var i = 0; i < _scratchIds.Count; i++) RemoveView(_scratchIds[i]);
 
-        // Pass 1: single visibility + interpolation + SceneForUnit pass; pick GLB views with
-        // distance hysteresis so panning never thrashes views across the 48-unit boundary.
+        // Pass 1: single visibility + interpolation + SceneForUnit pass. Every visible building with
+        // a resolved GLB always keeps its model (never evicted into a fallback cube by nearby units);
+        // mobile units share the frustum-prioritized pool with distance hysteresis.
         _visibleUnits.Clear();
         _animCandidates.Clear();
+        _animSet.Clear();
         var unitList = Units.Units;
         for (var i = 0; i < unitList.Count; i++)
         {
@@ -438,13 +441,21 @@ public partial class UnitRenderer : Node3D
             _visibleUnits.Add((unit, position, scene));
             if (scene != null)
             {
-                var distSq = camPos.DistanceSquaredTo(position);
-                if (_views.ContainsKey(id)) distSq *= PoolHysteresisFactor;
-                _animCandidates.Add((id, distSq));
+                if (unit.Building != null)
+                {
+                    if (Lineup || !Rts.Game.World.OilRigVisuals.HandlesUnit(unit))
+                        _animSet.Add(id);
+                }
+                else
+                {
+                    var distSq = camPos.DistanceSquaredTo(position);
+                    if (_views.ContainsKey(id)) distSq *= PoolHysteresisFactor;
+                    if (camera != null && !camera.IsPositionInFrustum(position)) distSq += OffscreenPoolPenalty;
+                    _animCandidates.Add((id, distSq));
+                }
             }
         }
         _animCandidates.Sort((a, b) => a.Dist.CompareTo(b.Dist));
-        _animSet.Clear();
         var poolCount = Math.Min(Lineup ? int.MaxValue : AnimatedPoolCap, _animCandidates.Count);
         for (var i = 0; i < poolCount; i++)
             _animSet.Add(_animCandidates[i].Id);
