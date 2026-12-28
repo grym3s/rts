@@ -358,14 +358,24 @@ public partial class Main : Node3D
         GetTree().Quit();
     }
 
-    /// <summary>Models are not in git or in the exported game (docs/asset-storage.md). A `models.pck`
-    /// beside the game, or named by RTS_MODELS, adds res://assets/ at start-up.</summary>
+    private static bool _packsLoaded;
+
+    /// <summary>Models are not in git or in the exported game (docs/asset-storage.md). `models-local.pck`
+    /// and/or `models.pck` beside the game, or named by RTS_MODELS, add res://assets/ at start-up.</summary>
     private static void LoadModelPack()
     {
-        var path = OS.GetEnvironment("RTS_MODELS");
-        if (string.IsNullOrEmpty(path)) path = OS.GetExecutablePath().GetBaseDir().PathJoin("models.pck");
-        if (!FileAccess.FileExists(path)) return;
-        GD.Print(ProjectSettings.LoadResourcePack(path, replaceFiles: false) ? $"models: {path}" : $"models: could not load {path}");
+        if (_packsLoaded) return;
+        _packsLoaded = true;
+        var envPath = OS.GetEnvironment("RTS_MODELS");
+        var baseDir = OS.GetExecutablePath().GetBaseDir();
+        var paths = string.IsNullOrEmpty(envPath)
+            ? new[] { baseDir.PathJoin("models-local.pck"), baseDir.PathJoin("models.pck") }
+            : new[] { envPath };
+        foreach (var path in paths)
+        {
+            if (!FileAccess.FileExists(path)) continue;
+            GD.Print(ProjectSettings.LoadResourcePack(path, replaceFiles: false) ? $"models: {path}" : $"models: could not load {path}");
+        }
     }
 
     /// <summary>`--lineup [side]`: every unit and building side by side, named, with fog and HUD off.</summary>
