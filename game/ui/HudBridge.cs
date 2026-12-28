@@ -282,7 +282,8 @@ public partial class HudBridge : Node
         states.Add(new(HudAbility.Power, forSale.Count > 0, Label: BuildingOrders.SwitchesOn(forSale) ? "P SWITCH ON" : null));
         states.Add(new(HudAbility.Sell, forSale.Count > 0,
             Label: forSale.Count > 0 ? $"DEL SELL  +{forSale.Sum(u => ProductionSystem.SellRefund(Buildings, u)):N0}" : null));
-        var sw = own.FirstOrDefault(u => u.Ability.IsSuperweapon && u.Building is { ConstructionRemaining: 0 });
+        var sw = own.FirstOrDefault(u => SuperweaponSystem.Ready(u, World.Tick))
+            ?? own.FirstOrDefault(u => u.Ability.IsSuperweapon && u.Building is { ConstructionRemaining: 0 });
         if (sw != null)
             states.Add(new HudAbilityState(HudAbility.Superweapon, SuperweaponSystem.Ready(sw, World.Tick),
                 ChargeTicks: sw.ChargeLeft,
@@ -508,8 +509,10 @@ public partial class HudBridge : Node
     public void FireAt(Vector3 ground)
     {
         var sw = Units.Units.FirstOrDefault(u => u.Faction == PlayerFaction && SuperweaponSystem.Ready(u, World.Tick));
-        if (sw != null)
-            Emit(new FireCommand(World.Tick, PlayerFaction, sw.Id, new FixVec2(Fix64.FromDouble(ground.X), Fix64.FromDouble(ground.Z))));
+        if (sw == null) return;
+        Emit(new FireCommand(World.Tick, PlayerFaction, sw.Id, new FixVec2(Fix64.FromDouble(ground.X), Fix64.FromDouble(ground.Z))));
+        UiSound?.Invoke("ability");
+        Refresh();
     }
 
     /// <summary>Unloads a single passenger from a friendly holder (bunker, tunnel, transport).</summary>

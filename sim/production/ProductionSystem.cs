@@ -113,7 +113,7 @@ public static class ProductionSystem
 
     /// <summary>Why a placement would be refused, in the order `place` checks (T36: the host's
     /// read-only `query` answers with this so the build ghost never re-implements the rules).</summary>
-    public enum PlaceVerdict { Ok, WrongFaction, Prereq, Blocked, Occupied, Radius, Credits, Water, Shore }
+    public enum PlaceVerdict { Ok, WrongFaction, Prereq, Blocked, Occupied, Radius, Credits, Water, Shore, Limit }
 
     /// <summary>The `place` rules as a pure check: faction, prereq chain, footprint in bounds on
     /// open terrain with no building or ore (Blocked) and no live unit (Occupied), build radius
@@ -128,6 +128,10 @@ public static class ProductionSystem
         if (!ProductionRules.PrereqSatisfied(buildings, buildingId,
                 req => units.Units.Any(u => u.Faction == faction && u.Hp.Raw > 0 && u.Building?.Id == req)))
             return R(PlaceVerdict.Prereq);
+        // Superweapons are unique: each faction may have at most one live superweapon at a time.
+        if (bp.Category == "superweapon"
+            && units.Units.Any(u => u.Faction == faction && u.Hp.Raw > 0 && u.Building is { } eb && buildings.Get(eb.Id).Category == "superweapon"))
+            return R(PlaceVerdict.Limit);
         // T25: naval/offshore buildings stand wholly on water; `requiresShore` ones need the
         // other ground beside them (a shipyard touches land, a coastal gun touches water).
         if (bp.OnWater && !map.AllTerrain(ox, oy, bp.FootprintW, bp.FootprintH, Rts.Sim.World.Terrain.Water)) return R(PlaceVerdict.Water);

@@ -111,6 +111,7 @@ public partial class BastionHud : Node
         On(_hud, "spacing_selected", Callable.From<int>(s => Bridge.SetSpacing((UnitSpacing)s)));
         On(_hud, "selection_build_requested", Callable.From<string, bool, bool>(BuildFromSelection));
         On(_hud, "selection_build_cancelled", Callable.From<string, bool>(CancelFromSelection));
+        On(_hud, "superweapon_pressed", Callable.From(TriggerSuperweapon));
         On(_hud, "objectives_pressed", Callable.From(() => Say("Destroy every enemy building and every vehicle that can set up a new base")));
         On(_hud, "menu_pressed", Callable.From(MenuPressed));
         On(_hud, "repair_pressed", Callable.From(Repair));
@@ -179,6 +180,7 @@ public partial class BastionHud : Node
         {
             _armedShown = armed;
             _hud.Call("set_active_command", armed);
+            ShowSuperweapon();
         }
         var sidebarMode = Orders.Armed switch
         {
@@ -213,6 +215,11 @@ public partial class BastionHud : Node
     {
         if (Find(name) is not { } item) return;
         var credits = Bridge.Econ.Credits(Player);
+        if (!item.IsUnit && Bridge.Buildings.Get(item.Id).Category == "superweapon" && HasSuperweapon())
+        {
+            Say("You can only build one superweapon at a time", "danger");
+            return;
+        }
         if (credits < item.Cost) { Say($"Not enough credits for {item.Name}", "danger"); return; }
         if (!item.IsUnit) { Bridge.Model.ChooseBuilding(item.Id); return; }
         if (Builders(item).All(b => b.Building!.Queue.Count >= ProductionStore.MaxQueue)) { Say("That queue is full", "danger"); return; }
@@ -233,6 +240,11 @@ public partial class BastionHud : Node
             return;
         }
         var bp = Bridge.Buildings.Get(itemId);
+        if (bp.Category == "superweapon" && HasSuperweapon())
+        {
+            Say("You can only build one superweapon at a time", "danger");
+            return;
+        }
         if (bp.Prereq != null && Own.All(u => u.Building?.Id != bp.Prereq))
         {
             Say($"Needs {Bridge.Buildings.Get(bp.Prereq).Name}", "danger");
@@ -240,6 +252,53 @@ public partial class BastionHud : Node
         }
         if (credits < bp.Cost) { Say($"Not enough credits for {bp.Name}", "danger"); return; }
         Bridge.Model.ChooseBuilding(itemId);
+    }
+
+    private bool HasSuperweapon() =>
+        Own.Any(u => u.Building is { } ob && Bridge.Buildings.Get(ob.Id).Category == "superweapon");
+
+    private void TriggerSuperweapon()
+    {
+        if (Bridge.Placing != null) Bridge.CancelPlacing();
+        var readySw = Own.FirstOrDefault(u => Rts.Sim.Superweapons.SuperweaponSystem.Ready(u, World.Tick));
+        if (readySw != null)
+        {
+            Orders.Arm(ArmedOrder.Strike);
+            Say(Orders.Armed == ArmedOrder.Strike
+                ? $"{NameOf(readySw)} armed — left-click anywhere on the map to fire (Right-click or Esc to cancel)"
+                : "Superweapon targeting cancelled", Orders.Armed == ArmedOrder.Strike ? "good" : "info");
+            return;
+        }
+        var sw = Own.FirstOrDefault(u => u.Ability.IsSuperweapon);
+        if (sw == null) { Say("Build a superweapon first"); return; }
+        if (sw.Building is { ConstructionRemaining: > 0 } b)
+        {
+            var total = Math.Max(1, Bridge.Buildings.Get(b.Id).BuildTicks);
+            Say($"{NameOf(sw)} is still under construction ({(int)(Done(b.ConstructionRemaining, total) * 100)}%)");
+            return;
+        }
+        if (sw.StrikeTick > 0)
+        {
+            Say($"{NameOf(sw)} strike inbound!");
+            return;
+        }
+        if (sw.Building is { Off: true })
+        {
+            Say($"{NameOf(sw)} is switched off — restore power to charge", "danger");
+            return;
+        }
+        if (Bridge.Power.IsLowPower(Player))
+        {
+            Say($"{NameOf(sw)} charging paused — restore power ({Bridge.Power.Draw(Player)}/{Bridge.Power.Supply(Player)})", "danger");
+            return;
+        }
+        Say($"{NameOf(sw)} charging: {FormatCountdown(sw.ChargeLeft)} remaining");
+    }
+
+    private static string FormatCountdown(int ticks)
+    {
+        var secs = Math.Max(0, (ticks + SimWorld.TicksPerSecond - 1) / SimWorld.TicksPerSecond);
+        return $"{secs / 60}:{secs % 60:00}";
     }
 
     private void CancelFromSelection(string itemId, bool isUnit)
@@ -255,8 +314,7 @@ public partial class BastionHud : Node
         {
             case Move: Orders.Arm(ArmedOrder.Move); break;
             case AttackMove: Orders.Arm(ArmedOrder.AttackMove); break;
-            case Strike when _strikeReady: Orders.Arm(ArmedOrder.Strike); break;
-            case Strike: Say("No superweapon ready"); break;
+            case Strike: TriggerSuperweapon(); break;
             case Queue: Orders.QueueOrders = !Orders.QueueOrders; break;
             case Stop: Orders.StopSelected(); break;
             case SameType: Orders.SelectSameType(); break;
@@ -380,6 +438,7 @@ public partial class BastionHud : Node
         ProductionSystem.PlaceVerdict.Shore => "This has to touch the shore",
         ProductionSystem.PlaceVerdict.Occupied => "Units are in the way",
         ProductionSystem.PlaceVerdict.Prereq => "You no longer have the building it needs",
+        ProductionSystem.PlaceVerdict.Limit => "You can only build one superweapon at a time",
         _ => "Can't build here",
     };
 
@@ -393,6 +452,7 @@ public partial class BastionHud : Node
         _hud.Call("set_status", low ? "Low power" : "Radar online", !low);
         ShowItems();
         ShowAbilities(data);
+        ShowSuperweapon();
         ShowSelection();
         for (var g = 0; g < SelectionController.ControlGroupCount; g++)
             _hud.Call("set_control_group", g + 1, Selection.GetGroup(g).Count(id => Bridge.Units.Find(new EntityId(id)) != null));
@@ -408,9 +468,76 @@ public partial class BastionHud : Node
 
     private IEnumerable<Unit> Builders(Item unit) => Own.Where(u => u.Building is { Working: true } b && Bridge.UnitCatalog.Builds(b.Id, unit.Id));
 
+    private void ShowSuperweapon()
+    {
+        var sw = Own.FirstOrDefault(u => Rts.Sim.Superweapons.SuperweaponSystem.Ready(u, World.Tick))
+            ?? Own.FirstOrDefault(u => u.Ability.IsSuperweapon);
+        if (sw == null || sw.Building is not { } b)
+        {
+            _hud.Call("set_superweapon", new GDict());
+            return;
+        }
+        var name = NameOf(sw);
+        var ready = Rts.Sim.Superweapons.SuperweaponSystem.Ready(sw, World.Tick);
+        var armed = ready && Orders.Armed == ArmedOrder.Strike;
+        string status;
+        string buttonText;
+        string state;
+        double progress;
+        if (b.ConstructionRemaining > 0)
+        {
+            var total = Math.Max(1, Bridge.Buildings.Get(b.Id).BuildTicks);
+            progress = Done(b.ConstructionRemaining, total);
+            status = $"BUILDING {(int)(progress * 100)}%";
+            buttonText = "Under construction";
+            state = "charging";
+        }
+        else if (sw.StrikeTick > 0)
+        {
+            progress = 1.0;
+            var left = Math.Max(0, sw.StrikeTick - World.Tick);
+            status = $"STRIKE IN {FormatCountdown(left)}";
+            buttonText = "Strike inbound!";
+            state = "danger";
+        }
+        else if (ready)
+        {
+            progress = 1.0;
+            status = armed ? "TARGETING" : "READY";
+            buttonText = armed ? "CLICK TARGET ON MAP (ESC)" : "FIRE SUPERWEAPON (G)";
+            state = armed ? "armed" : "ready";
+        }
+        else if (b.Off || Bridge.Power.IsLowPower(Player) || sw.IsSabotaged(World.Tick))
+        {
+            var total = Math.Max(1, sw.Ability.ChargeTicks);
+            progress = Done(sw.ChargeLeft, total);
+            status = b.Off ? "SWITCHED OFF" : "PAUSED · LOW POWER";
+            buttonText = $"Paused ({FormatCountdown(sw.ChargeLeft)})";
+            state = "danger";
+        }
+        else
+        {
+            var total = Math.Max(1, sw.Ability.ChargeTicks);
+            progress = Done(sw.ChargeLeft, total);
+            status = FormatCountdown(sw.ChargeLeft);
+            buttonText = $"Charging · {FormatCountdown(sw.ChargeLeft)}";
+            state = "charging";
+        }
+        _hud.Call("set_superweapon", new GDict
+        {
+            ["name"] = name,
+            ["status"] = status,
+            ["button"] = buttonText,
+            ["state"] = state,
+            ["progress"] = progress,
+            ["ready"] = ready,
+        });
+    }
+
     private void ShowItems()
     {
         var states = new GDict();
+        var hasSw = HasSuperweapon();
         foreach (var item in _items)
         {
             var count = 0;
@@ -430,10 +557,11 @@ public partial class BastionHud : Node
                     if (b.Queue[0] == item.Id) progress = Math.Max(progress, Done(b.QueueHeadRemaining, item.Ticks));
                 }
             }
-            var locked = item.IsUnit ? !Builders(item).Any() : item.Needs != null && Own.All(u => u.Building?.Id != item.Needs);
+            var limitLocked = !item.IsUnit && hasSw && Bridge.Buildings.Get(item.Id).Category == "superweapon";
+            var prereqLocked = item.IsUnit ? !Builders(item).Any() : item.Needs != null && Own.All(u => u.Building?.Id != item.Needs);
             states[item.Name] = new GDict
             {
-                ["lock"] = locked ? $"Needs {Bridge.Buildings.Get(item.Needs!).Name}" : "",
+                ["lock"] = limitLocked ? "Limit 1" : prereqLocked ? $"Needs {Bridge.Buildings.Get(item.Needs!).Name}" : "",
                 ["count"] = count,
                 ["progress"] = progress,
                 ["cost"] = item.Cost,
@@ -623,6 +751,7 @@ public partial class BastionHud : Node
                 activeBuilds++;
                 progress = Math.Max(progress, Done(ob.ConstructionRemaining, bp.BuildTicks));
             }
+            var limitLocked = bp.Category == "superweapon" && HasSuperweapon();
             var locked = bp.Prereq != null && Own.All(u => u.Building?.Id != bp.Prereq);
             items.Add(new GDict
             {
@@ -635,7 +764,7 @@ public partial class BastionHud : Node
                 ["is_unit"] = false,
                 ["count"] = count,
                 ["progress"] = progress,
-                ["lock"] = locked ? $"Needs {Bridge.Buildings.Get(bp.Prereq!).Name}" : "",
+                ["lock"] = limitLocked ? "Limit 1" : locked ? $"Needs {Bridge.Buildings.Get(bp.Prereq!).Name}" : "",
                 ["affordable"] = credits >= bp.Cost,
             });
         }
@@ -757,6 +886,29 @@ public partial class BastionHud : Node
     {
         foreach (var e in events)
         {
+            if (e.Kind == SimEventKind.Sold && e.Faction == Player)
+            {
+                Say($"+{e.Amount.ToIntFloor():N0} credits refunded", "good");
+                Bridge.Refresh();
+                continue;
+            }
+            if (e.Kind == SimEventKind.SuperweaponFired)
+            {
+                var delaySecs = Math.Max(1, (int)Math.Ceiling(e.Amount.ToDouble() / SimWorld.TicksPerSecond));
+                if (e.Faction == Player)
+                {
+                    var sw = Bridge.Units.Find(e.Subject);
+                    Say($"{(sw != null ? NameOf(sw) : "Superweapon")} fired! Impact in {delaySecs}s", "good");
+                }
+                else
+                {
+                    _hud.Call("set_alert", "Enemy superweapon launch detected!");
+                    _alertLeft = 8;
+                    Say("Warning: enemy superweapon launched!", "danger");
+                }
+                Bridge.Refresh();
+                continue;
+            }
             if (e.Kind != SimEventKind.Shot || Bridge.Units.Find(e.Target) is not { } hit || hit.Faction != Player) continue;
             if (Bridge.Units.Find(e.Subject)?.Faction == Player) continue;
             var text = hit.Building != null ? "Your base is under attack" : "Your units are under attack";

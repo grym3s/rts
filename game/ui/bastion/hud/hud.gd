@@ -26,6 +26,7 @@ signal stance_selected(stance: int)  # 0=Guard, 1=HoldPosition, 2=Aggressive, 3=
 signal spacing_selected(spacing: int)  # 0=Normal, 1=Tight, 2=Spread
 signal selection_build_requested(item_id: String, is_unit: bool, shift_held: bool)
 signal selection_build_cancelled(item_id: String, is_unit: bool)
+signal superweapon_pressed
 
 const SIDEBAR_W := 384
 var MINIMAP_TEXTURE: Texture2D = UIStyle.art("tripoint_minimap.jpg")
@@ -174,6 +175,11 @@ var _tactics_panel: PanelContainer
 var _stance_buttons := {}  # int stance -> Button
 var _spacing_buttons := {}  # int spacing -> Button
 var _sidebar_buttons := {}  # "repair"/"sell"/"power" -> Button
+var _sw_panel: PanelContainer
+var _sw_name: Label
+var _sw_status: Label
+var _sw_fill: ColorRect
+var _sw_btn: Button
 var _sel_rank: VBoxContainer
 var _portrait_icon: TextureRect
 
@@ -189,6 +195,7 @@ func _ready() -> void:
 	_build_vignette()
 	_build_top_bar()
 	_build_event_feed()
+	_build_superweapon_banner()
 	_build_control_groups()
 	_build_selection_panel()
 	_build_sidebar()
@@ -223,6 +230,7 @@ func set_faction(fname: String, rebuild: bool = true) -> void:
 		_build_vignette()
 		_build_top_bar()
 		_build_event_feed()
+		_build_superweapon_banner()
 		_build_control_groups()
 		_build_selection_panel()
 		_build_sidebar()
@@ -306,6 +314,49 @@ func set_control_group(group: int, count: int) -> void:
 func set_active_control_group(group: int) -> void:
 	_active_group = group
 	_refresh_groups()
+
+
+## Always-visible Superweapon charge / fire banner (hidden when info is empty).
+func set_superweapon(info: Dictionary) -> void:
+	if _sw_panel == null:
+		return
+	if info.is_empty():
+		_sw_panel.visible = false
+		return
+	_sw_panel.visible = true
+	_sw_name.text = str(info.get("name", "SUPERWEAPON")).to_upper()
+	_sw_status.text = str(info.get("status", ""))
+	_sw_btn.text = str(info.get("button", "FIRE SUPERWEAPON (G)"))
+	var state: String = str(info.get("state", "charging"))
+	var prog: float = clampf(float(info.get("progress", 0.0)), 0.0, 1.0)
+	_sw_fill.anchor_right = prog
+	var bar_col := accent
+	var border_col := UIStyle.LINE_3
+	var btn_bg := UIStyle.PANEL
+	var txt_col := UIStyle.TEXT_2
+	if state == "ready":
+		bar_col = UIStyle.GOOD
+		border_col = accent
+		btn_bg = UIStyle.SEL_BG
+		txt_col = Color.WHITE
+	elif state == "armed":
+		bar_col = UIStyle.WARN
+		border_col = UIStyle.WARN
+		btn_bg = Color(0.24, 0.18, 0.06, 0.96)
+		txt_col = UIStyle.WARN
+	elif state == "danger":
+		bar_col = UIStyle.DANGER
+		border_col = UIStyle.DANGER
+		btn_bg = Color(0.20, 0.07, 0.07, 0.92)
+		txt_col = UIStyle.DANGER_TEXT
+	_sw_fill.color = bar_col
+	_sw_status.add_theme_color_override("font_color", bar_col if state != "charging" else accent)
+	var pbox := _sw_panel.get_theme_stylebox("panel") as StyleBoxFlat
+	if pbox != null:
+		pbox.border_color = border_col
+	UIStyle.style_button(_sw_btn, btn_bg, border_col, 2 if state in ["ready", "armed"] else 1)
+	_sw_btn.add_theme_color_override("font_color", txt_col)
+	_sw_btn.icon = UIStyle.icon("M12 2v4M12 18v4M2 12h4M18 12h4M8 12a4 4 0 1 0 8 0a4 4 0 1 0-8 0", txt_col, 18, 2.0)
 
 
 ## Highlights Sell or Power in the right sidebar when armed, and updates their tooltips.
@@ -689,6 +740,55 @@ func _build_event_feed() -> void:
 	_events.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	UIStyle.place(_events, Vector2(24, 80), Vector2(420, 0))
 	_root.add_child(_events)
+
+
+func _build_superweapon_banner() -> void:
+	_sw_panel = PanelContainer.new()
+	_sw_panel.name = "SuperweaponBanner"
+	_sw_panel.anchor_left = 1.0
+	_sw_panel.anchor_right = 1.0
+	_sw_panel.offset_left = -SIDEBAR_W - 296
+	_sw_panel.offset_right = -SIDEBAR_W - 20
+	_sw_panel.offset_top = 74
+	_sw_panel.offset_bottom = 178
+	var box := UIStyle.box(Color(0.055, 0.075, 0.098, 0.95), UIStyle.LINE_3, 2, 4)
+	box.content_margin_left = 12
+	box.content_margin_right = 12
+	box.content_margin_top = 10
+	box.content_margin_bottom = 10
+	_sw_panel.add_theme_stylebox_override("panel", box)
+	_sw_panel.visible = false
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 7)
+	var head := HBoxContainer.new()
+	_sw_name = UIStyle.title("SUPERWEAPON", 14, UIStyle.TEXT, 2)
+	_sw_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(_sw_name)
+	_sw_status = UIStyle.label("", 13, accent, UIStyle.display_font(700))
+	head.add_child(_sw_status)
+	col.add_child(head)
+	var track := ColorRect.new()
+	track.color = Color("#1A222A")
+	track.custom_minimum_size = Vector2(0, 8)
+	track.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_sw_fill = ColorRect.new()
+	_sw_fill.anchor_bottom = 1.0
+	_sw_fill.anchor_right = 0.0
+	_sw_fill.color = accent
+	_sw_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	track.add_child(_sw_fill)
+	col.add_child(track)
+	_sw_btn = Button.new()
+	_sw_btn.text = "FIRE SUPERWEAPON (G)"
+	_sw_btn.custom_minimum_size = Vector2(0, 38)
+	_sw_btn.add_theme_font_size_override("font_size", 13)
+	_sw_btn.add_theme_constant_override("h_separation", 8)
+	_sw_btn.focus_mode = Control.FOCUS_NONE
+	_sw_btn.tooltip_text = "Click to arm superweapon, then left-click target on the map (G)"
+	_sw_btn.pressed.connect(func(): superweapon_pressed.emit())
+	col.add_child(_sw_btn)
+	_sw_panel.add_child(col)
+	_root.add_child(_sw_panel)
 
 
 func _build_control_groups() -> void:

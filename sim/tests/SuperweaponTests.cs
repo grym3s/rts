@@ -69,4 +69,36 @@ public class SuperweaponTests
         a.Step(Fire(a, rift, 30.5, 30.5));
         Assert.Contains(a.Seen, e => e.Kind == SimEventKind.SuperweaponFired && e.Subject == rift.Id);
     }
+
+    [Fact]
+    public void Each_faction_may_only_build_one_superweapon_at_a_time()
+    {
+        var a = new Arena();
+        a.Building("hegemony-construction-yard", 1, 10, 10);
+        a.Building("hegemony-war-factory", 1, 4, 10);
+        a.Building("hegemony-industrial-works", 1, 16, 10);
+        a.Building("hegemony-war-academy", 1, 22, 10);
+        a.M.Econ.Deposit(1, 20_000);
+
+        // First Siege Cannon succeeds
+        var firstAt = new FixVec2(Fix64.FromInt(10), Fix64.FromInt(18));
+        var secondAt = new FixVec2(Fix64.FromInt(18), Fix64.FromInt(18));
+        a.Step(new PlaceBuildingCommand(a.W.Tick, 1, "hegemony-siege-cannon", firstAt));
+        Assert.Single(a.M.Units.Units, u => u.Building?.Id == "hegemony-siege-cannon");
+
+        // Second Siege Cannon rejected with PlaceVerdict.Limit while first is constructing or built
+        var (v1, _, _, _, _) = Rts.Sim.Production.ProductionSystem.CheckPlace(
+            a.M.BuildingsCatalog, a.M.Units, a.M.Map, 1, "hegemony-siege-cannon", secondAt, a.M.Econ.Credits(1));
+        Assert.Equal(Rts.Sim.Production.ProductionSystem.PlaceVerdict.Limit, v1);
+        a.Step(new PlaceBuildingCommand(a.W.Tick, 1, "hegemony-siege-cannon", secondAt));
+        Assert.Single(a.M.Units.Units, u => u.Building?.Id == "hegemony-siege-cannon");
+
+        // Once the first is destroyed, a replacement can be placed
+        var first = a.M.Units.Units.Single(u => u.Building?.Id == "hegemony-siege-cannon");
+        first.Hp = Fix64.Zero;
+        a.Step();
+        var (v2, _, _, _, _) = Rts.Sim.Production.ProductionSystem.CheckPlace(
+            a.M.BuildingsCatalog, a.M.Units, a.M.Map, 1, "hegemony-siege-cannon", secondAt, a.M.Econ.Credits(1));
+        Assert.Equal(Rts.Sim.Production.ProductionSystem.PlaceVerdict.Ok, v2);
+    }
 }

@@ -563,6 +563,8 @@ public partial class UnitRenderer : Node3D
             }
             if (isSelected && unit.Faction == LocalFaction)
                 DrawSelectedOrder(unit, position);
+            if (unit.StrikeTick > 0 && unit.Ability.IsSuperweapon)
+                DrawStrikeTarget(unit);
         }
 
         _hulls.End(); _rings.End(); _hpBack.End(); _hpFill.End(); _cargo.End();
@@ -644,6 +646,27 @@ public partial class UnitRenderer : Node3D
             _waypointLines.Add(position + Vector3.Up * 0.22f, end, WaypointAttackColor);
             _waypointMarkers.Add(new Transform3D(Basis.Identity, end), WaypointAttackColor);
         }
+    }
+
+    private void DrawStrikeTarget(Unit sw)
+    {
+        var center = new Vector3((float)sw.StrikeAt.X.ToDouble(), 0.28f, (float)sw.StrikeAt.Y.ToDouble());
+        var radius = Mathf.Max(2.0f, (float)sw.Ability.StrikeRadius.ToDouble());
+        var pulse = 0.72f + 0.28f * Mathf.Sin(_time * 10f);
+        var col = new Color(1.0f, 0.32f * pulse, 0.22f, 0.98f);
+        const int segs = 24;
+        for (var i = 0; i < segs; i++)
+        {
+            var a0 = Mathf.Tau * i / segs;
+            var a1 = Mathf.Tau * (i + 1) / segs;
+            var p0 = center + new Vector3(Mathf.Cos(a0) * radius, 0f, Mathf.Sin(a0) * radius);
+            var p1 = center + new Vector3(Mathf.Cos(a1) * radius, 0f, Mathf.Sin(a1) * radius);
+            _waypointLines.Add(p0, p1, col);
+        }
+        _waypointLines.Add(center + new Vector3(-radius * 0.4f, 0f, 0f), center + new Vector3(radius * 0.4f, 0f, 0f), col);
+        _waypointLines.Add(center + new Vector3(0f, 0f, -radius * 0.4f), center + new Vector3(0f, 0f, radius * 0.4f), col);
+        _waypointLines.Add(center, center + Vector3.Up * (6f + 2f * pulse), col);
+        _waypointMarkers.Add(new Transform3D(Basis.Identity, center), col);
     }
 
     private bool IsShown(Unit unit) =>

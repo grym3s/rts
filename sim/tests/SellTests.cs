@@ -199,4 +199,29 @@ public class SellTests
         var (plain, off, sold) = (Hash(null), Hash((a, b) => Switch(a, b, 0, false)), Hash((a, b) => Sell(a, b, 0)));
         Assert.Equal(3, new[] { plain, off, sold }.Distinct().Count());
     }
+
+    [Fact]
+    public void Selling_a_building_reduces_power_immediately_and_refunds_half_cost_for_any_faction()
+    {
+        var a = new Arena();
+        var conduit = a.Building("ascendant-conduit", 2, 10, 10); // +100 power
+        var rift = a.Building("ascendant-rift", 2, 20, 20);       // -150 power, cost 3000
+        a.Step();
+        Assert.Equal(100, a.M.Power.Supply(2));
+        Assert.Equal(150, a.M.Power.Draw(2));
+
+        var creditsBefore = a.M.Econ.Credits(2);
+        a.Step(Sell(a, rift, 2));
+        a.Step(); // power drops immediately while selling
+        Assert.Equal(0, a.M.Power.Draw(2));
+        Assert.Equal(100, a.M.Power.Supply(2));
+        a.Run(ProductionSystem.SellTicks);
+        Assert.Equal(creditsBefore + 1500, a.M.Econ.Credits(2));
+
+        // Selling Ascendant's last power building drops Supply back to 0 (not stuck at 100)
+        a.Step(Sell(a, conduit, 2));
+        a.Step();
+        Assert.Equal(0, a.M.Power.Supply(2));
+        Assert.Equal(0, a.M.Power.Draw(2));
+    }
 }

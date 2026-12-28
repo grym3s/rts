@@ -97,11 +97,18 @@ public partial class OrdersInput : Node
             DragBoxChanged?.Invoke(screen, screen);
             return;
         }
+        // superweapon strike targeting: left-click anywhere on the map to fire
+        if (Armed == ArmedOrder.Strike && Camera.GroundPointAt(screen) is { } strikeGround)
+        {
+            Strike?.Invoke(strikeGround);
+            Armed = ArmedOrder.None;
+            DragBoxChanged?.Invoke(screen, screen);
+            return;
+        }
         // an armed ground order: a click issues it and disarms
         if (Armed != ArmedOrder.None && !shift && OrderGroundPoint(screen) is { } ground)
         {
-            if (Armed == ArmedOrder.Strike) Strike?.Invoke(ground);
-            else IssueMoveOrder(ground, Armed == ArmedOrder.AttackMove ? OrderKind.AttackMove : OrderKind.Move, QueueOrders);
+            IssueMoveOrder(ground, Armed == ArmedOrder.AttackMove ? OrderKind.AttackMove : OrderKind.Move, QueueOrders);
             Armed = ArmedOrder.None;
             DragBoxChanged?.Invoke(screen, screen);
             return;

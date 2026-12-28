@@ -15,6 +15,11 @@ public static class PowerSystem
         // construction-complete buildings; net = supply - draw, exactly as before.
         var supply = new SortedDictionary<int, int> { [0] = 0, [1] = 0 };
         var draw = new SortedDictionary<int, int> { [0] = 0, [1] = 0 };
+        foreach (var f in power.TrackedFactions)
+        {
+            supply.TryAdd(f, 0);
+            draw.TryAdd(f, 0);
+        }
         foreach (var u in units.Units)
         {
             if (u.Building is not { } b) continue;
