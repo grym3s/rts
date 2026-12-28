@@ -9,7 +9,7 @@ namespace Rts.Game.World;
 
 /// <summary>What the player picked on the skirmish screen (ui/bastion/match_config.gd), read once when a
 /// match starts, and turned into scenario data. Sides are the sim's faction numbers.</summary>
-public sealed record MatchSetup(int Player, IReadOnlyList<(int Faction, int Seat)> Sides, int StartingCredits, double Speed, bool OilRig)
+public sealed record MatchSetup(int Player, IReadOnlyList<(int Faction, int Seat)> Sides, int StartingCredits, double Speed, bool OilRig, string MapId = ScenarioLoader.DefaultScenarioId)
 {
     private static readonly string[] FactionNames = { "Coalition", "Hegemony", "Ascendant" };
 
@@ -34,9 +34,11 @@ public sealed record MatchSetup(int Player, IReadOnlyList<(int Faction, int Seat
             sides.Add((faction, seat));
             if (slot["who"].AsString() == "You") player = faction;
         }
+        var mapId = anyway ? ScenarioLoader.DefaultScenarioId : config.Get("map_id").AsString();
+        if (string.IsNullOrWhiteSpace(mapId)) mapId = ScenarioLoader.DefaultScenarioId;
         return new MatchSetup(player, sides, config.Call("starting_credit_amount").AsInt32(),
             config.Get("game_speed").AsString() switch { "Slow" => 0.75, "Fast" => 1.5, _ => 1.0 },
-            config.Get("rules").AsGodotDictionary()["rig"].AsBool());
+            config.Get("rules").AsGodotDictionary()["rig"].AsBool(), mapId);
     }
 
     /// <summary>The scenario with these sides on their seats, this much money, and the rig or not.</summary>

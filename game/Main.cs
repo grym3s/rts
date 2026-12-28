@@ -86,7 +86,9 @@ public partial class Main : Node3D
 
         // --- sim: boot from a scenario through the canonical wiring ---
         var scenarioId = OS.GetEnvironment("RTS_SCENARIO");
-        var loaded = ScenarioLoader.Load(string.IsNullOrEmpty(scenarioId) ? null : scenarioId);
+        var setup = _lineup || !string.IsNullOrEmpty(scenarioId) ? null : MatchSetup.FromMenu(anyway: userArgs.Contains("--smoke"));
+        var targetScenario = !string.IsNullOrEmpty(scenarioId) ? scenarioId : setup?.MapId;
+        var loaded = ScenarioLoader.Load(string.IsNullOrEmpty(targetScenario) ? null : targetScenario);
         if (_lineup) loaded = ModelLineup.Build(loaded.RepoRoot, userArgs.ElementAtOrDefault(lineupAt + 1) ?? "");
         _skirmish = !_lineup && !userArgs.Any(a => a is "--shots" or "--fps-test" or "--smoke");
         if (_skirmish)
@@ -96,7 +98,6 @@ public partial class Main : Node3D
             loaded = ScenarioLoader.WithSeed(loaded, seed);
             GD.Print($"match seed: {seed}");
         }
-        var setup = _lineup || !string.IsNullOrEmpty(scenarioId) ? null : MatchSetup.FromMenu(anyway: userArgs.Contains("--smoke"));
         if (setup != null)
         {
             loaded = setup.ApplyTo(loaded);
