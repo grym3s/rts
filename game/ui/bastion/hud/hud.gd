@@ -24,6 +24,8 @@ signal garrison_slot_pressed(passenger_id: int)  # clicked an occupied garrison/
 signal unload_all_pressed  # clicked Unload All in the garrison/cargo header
 signal stance_selected(stance: int)  # 0=Guard, 1=HoldPosition, 2=Aggressive, 3=HoldFire
 signal spacing_selected(spacing: int)  # 0=Normal, 1=Tight, 2=Spread
+signal selection_build_requested(item_id: String, is_unit: bool, shift_held: bool)
+signal selection_build_cancelled(item_id: String, is_unit: bool)
 
 const SIDEBAR_W := 384
 var MINIMAP_TEXTURE: Texture2D = UIStyle.art("tripoint_minimap.jpg")
@@ -161,6 +163,13 @@ var _garrison_unload_btn: Button
 var _garrison_grid: GridContainer
 var _garrison_shows := ""
 var _garrison_slot_bars := {}
+var _build_panel: VBoxContainer
+var _build_title: Label
+var _build_status: Label
+var _build_hint: Label
+var _build_grid: GridContainer
+var _build_shows := ""
+var _build_cards := {}  # item_id -> Dictionary of child node refs
 var _tactics_panel: PanelContainer
 var _stance_buttons := {}  # int stance -> Button
 var _spacing_buttons := {}  # int spacing -> Button
@@ -206,6 +215,8 @@ func set_faction(fname: String, rebuild: bool = true) -> void:
 		_grid_shows = ""
 		_garrison_shows = ""
 		_garrison_slot_bars.clear()
+		_build_shows = ""
+		_build_cards.clear()
 		_stance_buttons.clear()
 		_spacing_buttons.clear()
 		_sidebar_buttons.clear()
@@ -350,10 +361,17 @@ func set_selection(info: Dictionary) -> void:
 		(_sel_rank.get_child(i) as CanvasItem).visible = i < rank
 	if info.has("garrison") and info["garrison"] is Dictionary:
 		_sel_grid.visible = false
+		_build_panel.visible = false
 		_garrison_panel.visible = true
 		_fill_garrison_slots(info["garrison"])
+	elif info.has("buildables") and info["buildables"] is Dictionary:
+		_sel_grid.visible = false
+		_garrison_panel.visible = false
+		_build_panel.visible = true
+		_fill_selection_buildables(info["buildables"])
 	else:
 		_garrison_panel.visible = false
+		_build_panel.visible = false
 		_sel_grid.visible = true
 		_fill_selection_grid(healths, icon_path, str(info.get("name", "")))
 	if info.has("tactics") and info["tactics"] is Dictionary:
@@ -881,6 +899,46 @@ func _build_selection_panel() -> void:
 	_garrison_panel.add_child(_garrison_grid)
 	row.add_child(_garrison_panel)
 
+	# Building production / unlocked-structures panel (replaces _sel_grid when a building with buildables is selected)
+	_build_panel = VBoxContainer.new()
+	_build_panel.name = "BuildPanel"
+	_build_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_build_panel.size_flags_vertical = Control.SIZE_FILL
+	_build_panel.add_theme_constant_override("separation", 6)
+	_build_panel.visible = false
+	var bhead := HBoxContainer.new()
+	bhead.custom_minimum_size = Vector2(0, 26)
+	bhead.add_theme_constant_override("separation", 12)
+	_build_title = UIStyle.title("BUILD", 15, UIStyle.TEXT, 2)
+	_build_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_build_title.size_flags_vertical = Control.SIZE_FILL
+	bhead.add_child(_build_title)
+	_build_status = UIStyle.label("", 13, accent, UIStyle.display_font(600))
+	_build_status.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_build_status.size_flags_vertical = Control.SIZE_FILL
+	bhead.add_child(_build_status)
+	_build_hint = UIStyle.label("", 12, UIStyle.TEXT_MUTED)
+	_build_hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_build_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_build_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_build_hint.size_flags_vertical = Control.SIZE_FILL
+	_build_hint.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	bhead.add_child(_build_hint)
+	_build_panel.add_child(bhead)
+
+	var bscroll := ScrollContainer.new()
+	bscroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bscroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	bscroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_build_grid = GridContainer.new()
+	_build_grid.columns = 5
+	_build_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_build_grid.add_theme_constant_override("h_separation", 6)
+	_build_grid.add_theme_constant_override("v_separation", 6)
+	bscroll.add_child(_build_grid)
+	_build_panel.add_child(bscroll)
+	row.add_child(_build_panel)
+
 	# Unit stance & formation spacing strip (visible when friendly mobile units are selected)
 	_tactics_panel = PanelContainer.new()
 	_tactics_panel.name = "TacticsPanel"
@@ -1222,6 +1280,171 @@ func _fill_garrison_slots(g: Dictionary) -> void:
 			sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			_garrison_grid.add_child(sp)
+
+
+func _fill_selection_buildables(bdata: Dictionary) -> void:
+	var holder_id: int = int(bdata.get("holder_id", -1))
+	var items: Array = bdata.get("items", [])
+	_build_title.text = str(bdata.get("title", "BUILD"))
+	_build_status.text = str(bdata.get("status", ""))
+	_build_hint.text = str(bdata.get("hint", ""))
+
+	var sig := "%d|" % holder_id
+	for it in items:
+		sig += "%s," % str(it.get("id", ""))
+	if sig != _build_shows:
+		_build_shows = sig
+		_build_cards.clear()
+		for c in _build_grid.get_children():
+			_build_grid.remove_child(c)
+			c.queue_free()
+		var cols := clampi(items.size(), 4, 5)
+		_build_grid.columns = cols
+		var single_row := items.size() <= cols
+		var card_h := 148 if single_row else 74
+		for it in items:
+			var item_id: String = str(it.get("id", ""))
+			var is_unit: bool = bool(it.get("is_unit", true))
+			var b := Button.new()
+			b.custom_minimum_size = Vector2(0, card_h)
+			b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			b.button_mask = MOUSE_BUTTON_MASK_LEFT | MOUSE_BUTTON_MASK_RIGHT
+			b.focus_mode = Control.FOCUS_NONE
+
+			var icon_rect := TextureRect.new()
+			icon_rect.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
+			icon_rect.anchor_right = 1.0
+			icon_rect.anchor_bottom = 1.0
+			icon_rect.offset_top = 18 if single_row else 6
+			icon_rect.offset_bottom = -38 if single_row else -24
+			icon_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			b.add_child(icon_rect)
+
+			var cost_lbl := UIStyle.label("", 11 if not single_row else 12, UIStyle.TEXT_3, UIStyle.display_font(600))
+			cost_lbl.anchor_left = 1.0
+			cost_lbl.anchor_right = 1.0
+			cost_lbl.offset_left = -56
+			cost_lbl.offset_right = -6
+			cost_lbl.offset_top = 4
+			cost_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			cost_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			b.add_child(cost_lbl)
+
+			var qbadge := PanelContainer.new()
+			var qb := UIStyle.box(accent)
+			qb.content_margin_left = 5
+			qb.content_margin_right = 5
+			qbadge.add_theme_stylebox_override("panel", qb)
+			qbadge.custom_minimum_size = Vector2(20, 18)
+			UIStyle.place(qbadge, Vector2(4, 4))
+			qbadge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			var qcount := UIStyle.label("", 12, accent_ink, UIStyle.display_font(700))
+			qcount.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			qcount.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			qcount.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			qbadge.add_child(qcount)
+			b.add_child(qbadge)
+
+			var name_lbl := UIStyle.label(str(it.get("name", item_id)), 13 if single_row else 11, UIStyle.TEXT, UIStyle.body_font(500))
+			name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			name_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+			name_lbl.anchor_top = 1.0
+			name_lbl.anchor_bottom = 1.0
+			name_lbl.anchor_right = 1.0
+			name_lbl.offset_left = 4
+			name_lbl.offset_right = -4
+			name_lbl.offset_top = -30 if single_row else -22
+			name_lbl.offset_bottom = -10 if single_row else -6
+			name_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			b.add_child(name_lbl)
+
+			var track := ColorRect.new()
+			track.color = Color("#1A222A")
+			track.anchor_top = 1.0
+			track.anchor_bottom = 1.0
+			track.anchor_right = 1.0
+			track.offset_left = 4
+			track.offset_right = -4
+			track.offset_top = -7
+			track.offset_bottom = -3
+			track.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			var fill := ColorRect.new()
+			fill.color = accent
+			fill.anchor_bottom = 1.0
+			fill.anchor_right = 0.0
+			fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			track.add_child(fill)
+			b.add_child(track)
+
+			var lock_lbl := UIStyle.label("", 10, UIStyle.DANGER_TEXT)
+			lock_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			lock_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+			lock_lbl.anchor_right = 1.0
+			lock_lbl.offset_left = 4
+			lock_lbl.offset_right = -4
+			lock_lbl.offset_top = 20 if single_row else 22
+			lock_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			b.add_child(lock_lbl)
+
+			b.gui_input.connect(_on_selection_build_input.bind(item_id, is_unit))
+			_build_grid.add_child(b)
+			_build_cards[item_id] = {
+				"btn": b, "icon": icon_rect, "cost": cost_lbl, "qbadge": qbadge, "qcount": qcount,
+				"name": name_lbl, "track": track, "fill": fill, "lock": lock_lbl, "single": single_row,
+			}
+		if single_row and items.size() < cols:
+			for _pad in range(items.size(), cols):
+				var sp := Control.new()
+				sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				_build_grid.add_child(sp)
+
+	for it in items:
+		var item_id: String = str(it.get("id", ""))
+		if not _build_cards.has(item_id):
+			continue
+		var refs: Dictionary = _build_cards[item_id]
+		var b: Button = refs["btn"]
+		var lock_reason: String = str(it.get("lock", ""))
+		var locked := lock_reason != ""
+		var affordable: bool = bool(it.get("affordable", true))
+		var count: int = int(it.get("count", 0))
+		var progress: float = float(it.get("progress", -1.0))
+		var building_now := count > 0 and progress >= 0.0
+		var single_row: bool = bool(refs["single"])
+		var icon_sz := 48 if single_row else 28
+		(refs["icon"] as TextureRect).texture = UIStyle.icon(str(it.get("icon", "tank_small")), UIStyle.TEXT_DIM if locked else Color("#DCE5EE"), icon_sz, 1.5)
+		var cost_lbl: Label = refs["cost"]
+		cost_lbl.text = _thousands(int(it.get("cost", 0)))
+		cost_lbl.add_theme_color_override("font_color", UIStyle.TEXT_DIM if locked else (UIStyle.TEXT_3 if affordable else UIStyle.DANGER_TEXT))
+		(refs["qbadge"] as Control).visible = count > 0
+		(refs["qcount"] as Label).text = str(count)
+		(refs["name"] as Label).add_theme_color_override("font_color", UIStyle.TEXT_MUTED if locked else UIStyle.TEXT)
+		(refs["track"] as Control).visible = building_now
+		if building_now:
+			(refs["fill"] as ColorRect).anchor_right = clampf(progress, 0.0, 1.0)
+		var lock_lbl: Label = refs["lock"]
+		lock_lbl.visible = locked
+		lock_lbl.text = lock_reason
+		UIStyle.style_button(b, UIStyle.SEL_BG if count > 0 else Color("#0D1319"), accent if count > 0 else (UIStyle.LINE_1 if locked else UIStyle.LINE_3), 1)
+		var note: String = str(it.get("note", ""))
+		var tip := "%s · Cost %s · %ds" % [str(it.get("name", item_id)), _thousands(int(it.get("cost", 0))), int(it.get("seconds", 0))]
+		if note != "":
+			tip += "\n" + note
+		if locked:
+			tip += "\nLocked: " + lock_reason
+		elif count > 0:
+			tip += "\n%d queued (Right-click to cancel)" % count
+		b.tooltip_text = tip
+
+
+func _on_selection_build_input(event: InputEvent, item_id: String, is_unit: bool) -> void:
+	var mb := event as InputEventMouseButton
+	if mb != null and mb.pressed:
+		if mb.button_index == MOUSE_BUTTON_LEFT:
+			selection_build_requested.emit(item_id, is_unit, mb.shift_pressed)
+		elif mb.button_index == MOUSE_BUTTON_RIGHT:
+			selection_build_cancelled.emit(item_id, is_unit)
 
 
 func _hp_colour(h: float) -> Color:

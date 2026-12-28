@@ -475,6 +475,35 @@ public partial class HudBridge : Node
             Emit(new CancelProductionCommand(World.Tick, PlayerFaction, building.Id, building.Building!.Queue.LastIndexOf(unitId)));
     }
 
+    /// <summary>Queues `count` of `unitId` directly at a specific own working production building.</summary>
+    public bool TrainAt(EntityId buildingId, string unitId, int count)
+    {
+        if (Units.Find(buildingId) is not { Building: { Working: true } b } u
+            || u.Faction != PlayerFaction || u.Hp.Raw <= 0 || !UnitCatalog.Builds(b.Id, unitId))
+            return false;
+        var room = ProductionStore.MaxQueue - b.Queue.Count;
+        var n = Math.Min(count, room);
+        if (n <= 0) return false;
+        for (var i = 0; i < n; i++)
+            Emit(new TrainCommand(World.Tick, PlayerFaction, buildingId, unitId));
+        UiSound?.Invoke("train");
+        Refresh();
+        return true;
+    }
+
+    /// <summary>Cancels the last queued `unitId` at a specific own production building.</summary>
+    public bool CancelAt(EntityId buildingId, string unitId)
+    {
+        if (Units.Find(buildingId) is not { Building: { } b } u || u.Faction != PlayerFaction)
+            return false;
+        var idx = b.Queue.LastIndexOf(unitId);
+        if (idx < 0) return false;
+        Emit(new CancelProductionCommand(World.Tick, PlayerFaction, buildingId, idx));
+        UiSound?.Invoke("ability");
+        Refresh();
+        return true;
+    }
+
     /// <summary>Fires the player's ready superweapon at a point on the ground.</summary>
     public void FireAt(Vector3 ground)
     {

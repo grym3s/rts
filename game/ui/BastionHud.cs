@@ -59,6 +59,7 @@ public partial class BastionHud : Node
     private readonly HashSet<int> _outAnnounced = new();
     private List<int> _shownIds = new();
     private EntityId _garrisonHolderId = EntityId.None;
+    private EntityId _buildHolderId = EntityId.None;
     private Image? _mapImage;
     private ImageTexture? _mapTexture;
     private byte[]? _mapPixels;
@@ -108,6 +109,8 @@ public partial class BastionHud : Node
         On(_hud, "unload_all_pressed", Callable.From(() => { if (_garrisonHolderId != EntityId.None) Bridge.UnloadHolder(_garrisonHolderId); }));
         On(_hud, "stance_selected", Callable.From<int>(s => Bridge.SetStance((UnitStance)s)));
         On(_hud, "spacing_selected", Callable.From<int>(s => Bridge.SetSpacing((UnitSpacing)s)));
+        On(_hud, "selection_build_requested", Callable.From<string, bool, bool>(BuildFromSelection));
+        On(_hud, "selection_build_cancelled", Callable.From<string, bool>(CancelFromSelection));
         On(_hud, "objectives_pressed", Callable.From(() => Say("Destroy every enemy building and every vehicle that can set up a new base")));
         On(_hud, "menu_pressed", Callable.From(MenuPressed));
         On(_hud, "repair_pressed", Callable.From(Repair));
@@ -214,6 +217,35 @@ public partial class BastionHud : Node
         if (!item.IsUnit) { Bridge.Model.ChooseBuilding(item.Id); return; }
         if (Builders(item).All(b => b.Building!.Queue.Count >= ProductionStore.MaxQueue)) { Say("That queue is full", "danger"); return; }
         Bridge.Model.RequestTrain(item.Id, Input.IsKeyPressed(Key.Shift) ? 5 : 1);
+    }
+
+    private void BuildFromSelection(string itemId, bool isUnit, bool shift)
+    {
+        var credits = Bridge.Econ.Credits(Player);
+        if (isUnit)
+        {
+            if (_buildHolderId == EntityId.None || Bridge.Units.Find(_buildHolderId) is not { Building: { } b } holder) return;
+            var p = Bridge.UnitCatalog.Get(itemId);
+            if (b.Off) { Say($"{NameOf(holder)} is switched off", "danger"); return; }
+            if (credits < p.Cost) { Say($"Not enough credits for {p.Name}", "danger"); return; }
+            if (b.Queue.Count >= ProductionStore.MaxQueue) { Say("That queue is full", "danger"); return; }
+            Bridge.TrainAt(_buildHolderId, itemId, shift ? 5 : 1);
+            return;
+        }
+        var bp = Bridge.Buildings.Get(itemId);
+        if (bp.Prereq != null && Own.All(u => u.Building?.Id != bp.Prereq))
+        {
+            Say($"Needs {Bridge.Buildings.Get(bp.Prereq).Name}", "danger");
+            return;
+        }
+        if (credits < bp.Cost) { Say($"Not enough credits for {bp.Name}", "danger"); return; }
+        Bridge.Model.ChooseBuilding(itemId);
+    }
+
+    private void CancelFromSelection(string itemId, bool isUnit)
+    {
+        if (!isUnit || _buildHolderId == EntityId.None) return;
+        Bridge.CancelAt(_buildHolderId, itemId);
     }
 
     private void Run(string command)
@@ -439,6 +471,7 @@ public partial class BastionHud : Node
         if (units.Count == 0)
         {
             _garrisonHolderId = EntityId.None;
+            _buildHolderId = EntityId.None;
             _hud.Call("clear_selection");
             return;
         }
@@ -494,6 +527,21 @@ public partial class BastionHud : Node
         {
             _garrisonHolderId = EntityId.None;
         }
+        if (units.Count == 1 && lead.Faction == Player && !lead.Ability.Holds
+            && lead.Building is { ConstructionRemaining: 0, SellLeft: 0 } lb)
+        {
+            var buildPanel = BuildSelectionProduction(lead, lb);
+            if (buildPanel != null)
+            {
+                _buildHolderId = lead.Id;
+                info["buildables"] = buildPanel;
+            }
+            else _buildHolderId = EntityId.None;
+        }
+        else
+        {
+            _buildHolderId = EntityId.None;
+        }
         var ownMobile = units.Where(u => u.Faction == Player && u.Building == null).ToList();
         if (ownMobile.Count > 0)
         {
@@ -508,6 +556,98 @@ public partial class BastionHud : Node
             };
         }
         _hud.Call("set_selection", info);
+    }
+
+    private GDict? BuildSelectionProduction(Unit building, BuildingState b)
+    {
+        var credits = Bridge.Econ.Credits(Player);
+        var items = new GArray();
+
+        // 1. Unit-producing buildings (Barracks, Conscription Hall, War Factory, Shipyard, Helipad, Refinery, etc.)
+        var trainable = Bridge.UnitCatalog.All
+            .Where(u => u.Cost > 0 && Bridge.UnitCatalog.Builds(b.Id, u.Id))
+            .OrderBy(u => u.Cost)
+            .ThenBy(u => u.Name, StringComparer.Ordinal)
+            .ToList();
+        if (trainable.Count > 0)
+        {
+            foreach (var u in trainable)
+            {
+                var queued = b.Queue.Count(q => q == u.Id);
+                var progress = b.Queue.Count > 0 && b.Queue[0] == u.Id
+                    ? Done(b.QueueHeadRemaining, u.BuildTicks)
+                    : -1.0;
+                items.Add(new GDict
+                {
+                    ["id"] = u.Id,
+                    ["name"] = u.Name.Length > 0 ? u.Name : u.Id,
+                    ["icon"] = UnitIcon(u),
+                    ["cost"] = u.Cost,
+                    ["seconds"] = u.BuildTicks / SimWorld.TicksPerSecond,
+                    ["note"] = u.Description,
+                    ["is_unit"] = true,
+                    ["count"] = queued,
+                    ["progress"] = progress,
+                    ["lock"] = b.Off ? "Switched off" : "",
+                    ["affordable"] = credits >= u.Cost,
+                });
+            }
+            return new GDict
+            {
+                ["holder_id"] = building.Id.Value,
+                ["title"] = "BUILD UNITS",
+                ["status"] = b.Off ? "Powered off" : b.Queue.Count > 0 ? $"{b.Queue.Count} in queue" : "Ready",
+                ["hint"] = "LMB: train · Shift+LMB: ×5 · RMB: cancel",
+                ["items"] = items,
+            };
+        }
+
+        // 2. Construction Yard (all faction structures & defenses) or Tech buildings (structures they unlock)
+        var bpSelf = Bridge.Buildings.Get(b.Id);
+        var constructible = bpSelf.Category == "construction-yard"
+            ? Bridge.Buildings.All.Where(x => x.Faction == bpSelf.Faction && x.Category != "construction-yard")
+                .OrderBy(x => x.Category == "defense" ? 1 : 0).ThenBy(x => x.Cost).ThenBy(x => x.Name, StringComparer.Ordinal).ToList()
+            : Bridge.Buildings.All.Where(x => x.Prereq == b.Id)
+                .OrderBy(x => x.Cost).ThenBy(x => x.Name, StringComparer.Ordinal).ToList();
+        if (constructible.Count == 0) return null;
+
+        var activeBuilds = 0;
+        foreach (var bp in constructible)
+        {
+            var count = 0;
+            var progress = -1.0;
+            foreach (var u in Own)
+            {
+                if (u.Building is not { } ob || ob.Id != bp.Id || ob.ConstructionRemaining <= 0) continue;
+                count++;
+                activeBuilds++;
+                progress = Math.Max(progress, Done(ob.ConstructionRemaining, bp.BuildTicks));
+            }
+            var locked = bp.Prereq != null && Own.All(u => u.Building?.Id != bp.Prereq);
+            items.Add(new GDict
+            {
+                ["id"] = bp.Id,
+                ["name"] = bp.Name.Length > 0 ? bp.Name : bp.Id,
+                ["icon"] = BuildingIcon(bp),
+                ["cost"] = bp.Cost,
+                ["seconds"] = bp.BuildTicks / SimWorld.TicksPerSecond,
+                ["note"] = bp.Description,
+                ["is_unit"] = false,
+                ["count"] = count,
+                ["progress"] = progress,
+                ["lock"] = locked ? $"Needs {Bridge.Buildings.Get(bp.Prereq!).Name}" : "",
+                ["affordable"] = credits >= bp.Cost,
+            });
+        }
+        var isYard = bpSelf.Category == "construction-yard";
+        return new GDict
+        {
+            ["holder_id"] = building.Id.Value,
+            ["title"] = isYard ? "CONSTRUCT" : "UNLOCKED STRUCTURES",
+            ["status"] = activeBuilds > 0 ? $"{activeBuilds} building" : $"{constructible.Count} available",
+            ["hint"] = "LMB: select structure, then click map to place",
+            ["items"] = items,
+        };
     }
 
     /// <summary>The ground, as far as the player has explored it, with a border so the map keeps its shape.</summary>
