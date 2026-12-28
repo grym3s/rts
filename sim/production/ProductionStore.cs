@@ -20,6 +20,8 @@ public sealed class BuildingState
     public FixVec2? Rally { get; set; }
     /// <summary>Switched off by its owner (SwitchCommand).</summary>
     public bool Off { get; set; }
+    /// <summary>Paid self-repair toggled on by its owner (RepairBuildingCommand); drains credits while restoring HP.</summary>
+    public bool SelfRepairing { get; set; }
     /// <summary>Being sold (SellCommand): ticks until it is gone; 0 = not for sale.</summary>
     public int SellLeft { get; set; }
     /// <summary>Finished, switched on and not being sold. Low power and sabotage are separate checks.</summary>
@@ -50,7 +52,7 @@ public sealed class ProductionStore
     {
         var touched = false;
         foreach (var u in units.Units)
-            if (u.Building is { } b && (b.Queue.Count > 0 || b.ConstructionRemaining > 0 || b.QueueHeadRemaining > 0 || b.Rally is not null || b.Off || b.SellLeft > 0))
+            if (u.Building is { } b && (b.Queue.Count > 0 || b.ConstructionRemaining > 0 || b.QueueHeadRemaining > 0 || b.Rally is not null || b.Off || b.SelfRepairing || b.SellLeft > 0))
             { touched = true; break; }
         if (!touched) return h;
         foreach (var u in units.Units)
@@ -67,6 +69,7 @@ public sealed class ProductionStore
                 h = (h ^ (ulong)r.Y.Raw) * 1099511628211UL;
             }
             if (b.Off) h = (h ^ 0x0FFUL) * 1099511628211UL;
+            if (b.SelfRepairing) h = (h ^ 0x2E7A12UL) * 1099511628211UL;
             if (b.SellLeft > 0) h = (h ^ (uint)b.SellLeft ^ 0x5E11UL) * 1099511628211UL;
         }
         return h;

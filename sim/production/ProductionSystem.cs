@@ -39,6 +39,7 @@ public static class ProductionSystem
                 case RallyCommand r: Rally(units, r); break;
                 case SellCommand s: Sell(buildings, unitsCatalog, units, map, s, refund, events); break;
                 case SwitchCommand sw: if (units.Find(sw.Building) is { } t2 && CanSell(t2, sw.Faction)) t2.Building!.Off = !sw.On; break;
+                case RepairBuildingCommand rb: ToggleSelfRepair(units, rb); break;
                 case ConscriptCommand k: Conscript(buildings, unitsCatalog, units, k, refund, events); break;
             }
 
@@ -62,6 +63,30 @@ public static class ProductionSystem
                 u.Hp = Fix64.Zero; // gone at cleanup, without a death
                 events?.Emit(SimEventKind.Sold, u.Id, EntityId.None, Fix64.FromInt(paid), u.Faction);
                 continue;
+            }
+            if (b.SelfRepairing && b.ConstructionRemaining == 0)
+            {
+                if (b.Wrecked || u.Hp >= u.MaxHp)
+                {
+                    b.SelfRepairing = false;
+                }
+                else if ((tick & 3) == 0)
+                {
+                    var bp = buildings.Get(b.Id);
+                    var maxHpInt = Math.Max(1, u.MaxHp.ToIntFloor());
+                    var missingRaw = u.MaxHp.Raw - u.Hp.Raw;
+                    var stepInt = Math.Max(4, (maxHpInt + 79) / 80); // ~16s for a full 0->100% repair at 5 Hz
+                    var stepRaw = Fix64.FromInt(stepInt).Raw;
+                    var healRaw = Math.Min(missingRaw, stepRaw);
+                    var healInt = Math.Max(1, (int)((healRaw + Fix64.OneRaw - 1) / Fix64.OneRaw));
+                    var fullRepairCost = Math.Max(1, bp.Cost / 2); // 50% of building cost for a full 100% repair
+                    var cost = Math.Max(1, (int)(((long)fullRepairCost * healInt + maxHpInt - 1) / maxHpInt));
+                    if (spend(u.Faction, cost))
+                    {
+                        u.Hp = Fix64.Min(u.MaxHp, u.Hp + Fix64.FromInt(healInt));
+                        if (u.Hp >= u.MaxHp) b.SelfRepairing = false;
+                    }
+                }
             }
             // Power gate: while net < 0, production countdown ticks only when
             // tick mod 2 != building id mod 2 (integer parity gate, halving without fractions).
@@ -91,6 +116,18 @@ public static class ProductionSystem
             if (b.Rally is { } rally) rallyTo?.Invoke(trained.Id, rally); // T37: walk to the rally point
             if (b.Queue.Count > 0) { b.QueueHeadRemaining = unitsCatalog.Get(b.Queue[0]).BuildTicks; b.QueueEnqueuedAtTick = tick; }
         }
+    }
+
+    /// <summary>Whether `u` is an own finished, non-wrecked damaged building eligible for paid self-repair.</summary>
+    public static bool CanSelfRepair(Unit u, int faction) =>
+        u.Faction == faction && u.Hp.Raw > 0 && u.Hp < u.MaxHp
+        && u.Building is { ConstructionRemaining: 0, SellLeft: 0, Wrecked: false, BridgeId: < 0 };
+
+    private static void ToggleSelfRepair(UnitStore units, RepairBuildingCommand rb)
+    {
+        if (units.Find(rb.Building) is not { } u || u.Faction != rb.Faction || u.Hp.Raw <= 0) return;
+        if (u.Building is not { ConstructionRemaining: 0, SellLeft: 0, Wrecked: false, BridgeId: < 0 } b) return;
+        b.SelfRepairing = rb.On && u.Hp < u.MaxHp;
     }
 
     /// <summary>T28: the unit belongs to the building's owner, whoever built the building type

@@ -190,4 +190,81 @@ public class MatchTests
         Assert.Equal(a.Id, death.Target);
         Assert.Equal(1, death.Faction);
     }
+
+    [Fact]
+    public void Losing_yard_without_builder_starts_5min_countdown_and_removes_forces_on_expiry()
+    {
+        var (w, units, m) = World();
+        Building(w, units, 0, "coalition-construction-yard", 2);
+        var yard = Building(w, units, 1, "hegemony-construction-yard", 20);
+        var furnace = Building(w, units, 1, "hegemony-furnace", 16);
+        var rig = Building(w, units, 1, "neutral-oil-derrick", 12);
+        var tank = units.Spawn(w.Ids.Next(), At(18, 2), Fix64.One, Fix64.FromInt(1), Profile(1, dmg: 0));
+        w.Step(Array.Empty<Command>());
+        Assert.Equal(-1, m.YardCountdownLeft(1, w.Tick));
+
+        // Destroy yard: faction 1 still has a furnace + tank + captured oil rig, but no yard/MCV/war factory.
+        yard.Hp = Fix64.Zero;
+        w.Step(Array.Empty<Command>());
+        Assert.False(m.Over);
+        Assert.True(m.YardCountdownLeft(1, w.Tick) > 0);
+
+        // Step through the 5-minute countdown (6000 ticks)
+        for (var i = 0; i < MatchSystem.NoYardCountdownTicks; i++)
+            w.Step(Array.Empty<Command>());
+
+        Assert.True(m.Over);
+        Assert.Equal(0, m.Winner);
+        Assert.DoesNotContain(units.Units, u => u.Faction == 1);
+        Assert.Null(units.Find(furnace.Id));
+        Assert.Null(units.Find(tank.Id));
+        // Captured neutral oil rig reverts to Neutral rather than disappearing
+        Assert.Equal(Factions.Neutral, units.Find(rig.Id)!.Faction);
+    }
+
+    [Fact]
+    public void War_factory_or_mcv_prevents_no_yard_countdown()
+    {
+        var (w, units, m) = World();
+        Building(w, units, 0, "coalition-construction-yard", 2);
+        var yard = Building(w, units, 1, "hegemony-construction-yard", 20);
+        Building(w, units, 1, "hegemony-war-factory", 16);
+        w.Step(Array.Empty<Command>());
+
+        yard.Hp = Fix64.Zero;
+        w.Step(Array.Empty<Command>());
+        Assert.Equal(-1, m.YardCountdownLeft(1, w.Tick));
+    }
+
+    [Fact]
+    public void Paid_building_self_repair_heals_and_spends_credits()
+    {
+        var repoRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
+        var bcat = Rts.Sim.Units.BuildingCatalog.LoadFromDirectory(Path.Combine(repoRoot, "content", "buildings"));
+        var ucat = Rts.Sim.Units.UnitCatalog.LoadFromDirectory(Path.Combine(repoRoot, "content", "units"));
+        var w = new SimWorld(1);
+        var units = new UnitStore();
+        var map = new GameMap(32, 32);
+        var econ = new Rts.Sim.Economy.EconomyStore(2000);
+        var power = new Rts.Sim.Power.PowerStore();
+        w.Systems.Add((sw, due) => Rts.Sim.Production.ProductionSystem.Step(bcat, ucat, units, map, sw.Ids, due,
+            (f, a) => econ.TrySpend(f, a), (f, a) => { econ.Deposit(f, a); return true; }, power, sw.Tick, events: sw));
+
+        var yard = Rts.Sim.Production.ProductionSystem.SpawnStructure(bcat, units, map, w.Ids, "hegemony-construction-yard", 10, 10);
+        yard.Faction = 1;
+        yard.Hp = yard.MaxHp / Fix64.FromInt(2);
+        var startHp = yard.Hp;
+        var startCredits = econ.Credits(1);
+
+        w.Step(new Command[] { new RepairBuildingCommand(w.Tick, 1, yard.Id, true) });
+        Assert.True(yard.Building!.SelfRepairing);
+
+        for (var i = 0; i < 400; i++)
+            w.Step(Array.Empty<Command>());
+
+        Assert.Equal(yard.MaxHp, yard.Hp);
+        Assert.False(yard.Building.SelfRepairing);
+        Assert.True(econ.Credits(1) < startCredits);
+        Assert.True(yard.Hp > startHp);
+    }
 }

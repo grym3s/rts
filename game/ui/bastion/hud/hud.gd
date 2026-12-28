@@ -27,6 +27,7 @@ signal spacing_selected(spacing: int)  # 0=Normal, 1=Tight, 2=Spread
 signal selection_build_requested(item_id: String, is_unit: bool, shift_held: bool)
 signal selection_build_cancelled(item_id: String, is_unit: bool)
 signal superweapon_pressed
+signal jump_requested(world_pos: Vector3)
 
 const SIDEBAR_W := 384
 var MINIMAP_TEXTURE: Texture2D = UIStyle.art("tripoint_minimap.jpg")
@@ -120,6 +121,8 @@ var _power_bar: PowerBar
 var _clock_label: Label
 var _alert: PanelContainer
 var _alert_label: Label
+var _alert_jump: Variant = null
+var _countdown_box: VBoxContainer
 var _events: VBoxContainer
 var _group_buttons: Array = []
 var _group_counts := {1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0}
@@ -194,6 +197,7 @@ func _ready() -> void:
 	add_child(UIStyle.full_rect(_root))
 	_build_vignette()
 	_build_top_bar()
+	_build_countdown_banner()
 	_build_event_feed()
 	_build_superweapon_banner()
 	_build_control_groups()
@@ -229,6 +233,7 @@ func set_faction(fname: String, rebuild: bool = true) -> void:
 		_sidebar_buttons.clear()
 		_build_vignette()
 		_build_top_bar()
+		_build_countdown_banner()
 		_build_event_feed()
 		_build_superweapon_banner()
 		_build_control_groups()
@@ -257,41 +262,110 @@ func set_clock(seconds: float) -> void:
 		_clock_label.text = "%d:%02d" % [s / 60, s % 60]
 
 
-## Red alert pill in the top bar. Empty text hides it.
-func set_alert(text: String) -> void:
-	_alert_label.text = text
+## Red alert pill in the top bar. Empty text hides it. Optional jump_pos (Vector3) makes it click-to-jump.
+func set_alert(text: String, jump_pos: Variant = null) -> void:
+	_alert_jump = jump_pos if jump_pos is Vector3 else null
+	_alert_label.text = (text + "  ·  Click to view") if (text != "" and _alert_jump != null) else text
 	_alert.visible = text != ""
+	_alert.mouse_filter = Control.MOUSE_FILTER_STOP if _alert_jump != null else Control.MOUSE_FILTER_IGNORE
+	_alert.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if _alert_jump != null else Control.CURSOR_ARROW
+
+
+## Displays active 5-minute no-construction-yard defeat countdowns under the top bar.
+## entries: Array of {label: String, subtext: String, time: String, own: bool}
+func set_countdowns(entries: Array) -> void:
+	if _countdown_box == null:
+		return
+	for c in _countdown_box.get_children():
+		c.queue_free()
+	_countdown_box.visible = not entries.is_empty()
+	for raw in entries:
+		var e: Dictionary = raw
+		var own: bool = bool(e.get("own", false))
+		var p := PanelContainer.new()
+		var bg := Color(0.28, 0.06, 0.06, 0.94) if own else Color(0.18, 0.13, 0.05, 0.92)
+		var border := UIStyle.DANGER if own else UIStyle.WARN
+		var box := UIStyle.box(bg, border, 2 if own else 1, 4)
+		box.content_margin_left = 14
+		box.content_margin_right = 14
+		box.content_margin_top = 7
+		box.content_margin_bottom = 7
+		p.add_theme_stylebox_override("panel", box)
+		p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 12)
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var icon := UIStyle.icon_rect("warning", UIStyle.DANGER_TEXT if own else UIStyle.WARN, 18, 2.0)
+		row.add_child(_v_center(icon))
+		if own:
+			UIStyle.pulse(icon, 1.2)
+		var col := VBoxContainer.new()
+		col.add_theme_constant_override("separation", 1)
+		col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		col.add_child(UIStyle.title(str(e.get("label", "")), 13, UIStyle.DANGER_TEXT if own else UIStyle.WARN, 2))
+		var sub := str(e.get("subtext", ""))
+		if sub != "":
+			col.add_child(UIStyle.label(sub, 12, UIStyle.TEXT_2))
+		row.add_child(col)
+		var tm := UIStyle.label(str(e.get("time", "5:00")), 20, Color.WHITE if own else UIStyle.WARN, UIStyle.display_font(700))
+		tm.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		row.add_child(tm)
+		p.add_child(row)
+		_countdown_box.add_child(p)
 
 
 ## kind: "good" (faction colour), "danger" (red) or "info" (grey).
-func add_event(text: String, kind: String = "info") -> void:
+## Optional jump_pos (Vector3) turns the toast into a click-to-jump alert.
+func add_event(text: String, kind: String = "info", jump_pos: Variant = null) -> void:
 	var colour := UIStyle.TEXT_3
 	if kind == "good":
 		colour = accent
 	elif kind == "danger":
 		colour = UIStyle.DANGER
+	var clickable := jump_pos is Vector3
 	var p := PanelContainer.new()
-	var b := UIStyle.box(Color(0.031, 0.043, 0.059, 0.78))
+	var base_bg := Color(0.11, 0.045, 0.05, 0.90) if (clickable and kind == "danger") else Color(0.031, 0.043, 0.059, 0.84 if clickable else 0.78)
+	var b := UIStyle.box(base_bg, colour if clickable else Color.TRANSPARENT, 1 if clickable else 0, 3 if clickable else 0)
 	b.content_margin_left = 12
 	b.content_margin_right = 12
 	b.content_margin_top = 7
 	b.content_margin_bottom = 7
 	p.add_theme_stylebox_override("panel", b)
-	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.mouse_filter = Control.MOUSE_FILTER_STOP if clickable else Control.MOUSE_FILTER_IGNORE
+	if clickable:
+		p.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		p.tooltip_text = "Click to jump camera to this location"
+		var target_pos: Vector3 = jump_pos
+		p.gui_input.connect(func(ev: InputEvent):
+			if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+				jump_requested.emit(target_pos)
+				get_viewport().set_input_as_handled()
+		)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var dot := ColorRect.new()
 	dot.color = colour
 	dot.custom_minimum_size = Vector2(7, 7)
 	dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	dot.rotation_degrees = 45
 	dot.pivot_offset = Vector2(3.5, 3.5)
+	dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(dot)
-	row.add_child(UIStyle.label(_clock_label.text, 13, UIStyle.TEXT_MUTED, UIStyle.display_font(600)))
+	var clk := UIStyle.label(_clock_label.text, 13, UIStyle.TEXT_MUTED, UIStyle.display_font(600))
+	clk.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(clk)
 	var t := UIStyle.label(text, 14, UIStyle.TEXT)
 	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	t.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(t)
+	if clickable:
+		var tag := UIStyle.label("VIEW", 11, colour, UIStyle.display_font(700))
+		tag.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(tag)
 	p.add_child(row)
 	_events.add_child(p)
 	_events.move_child(p, 0)
@@ -300,7 +374,7 @@ func add_event(text: String, kind: String = "info") -> void:
 		_events.remove_child(old)
 		old.queue_free()
 	var tw := p.create_tween()
-	tw.tween_interval(EVENT_LIFETIME)
+	tw.tween_interval(EVENT_LIFETIME + (4.0 if clickable else 0.0))
 	tw.tween_property(p, "modulate:a", 0.0, 0.6)
 	tw.tween_callback(p.queue_free)
 
@@ -359,8 +433,8 @@ func set_superweapon(info: Dictionary) -> void:
 	_sw_btn.icon = UIStyle.icon("M12 2v4M12 18v4M2 12h4M18 12h4M8 12a4 4 0 1 0 8 0a4 4 0 1 0-8 0", txt_col, 18, 2.0)
 
 
-## Highlights Sell or Power in the right sidebar when armed, and updates their tooltips.
-func set_sidebar_mode(mode: String, sell_tip: String = "", power_tip: String = "") -> void:
+## Highlights Repair, Sell or Power in the right sidebar when armed, and updates their tooltips.
+func set_sidebar_mode(mode: String, sell_tip: String = "", power_tip: String = "", repair_tip: String = "") -> void:
 	var keys := [["repair", "wrench"], ["sell", "credits"], ["power", "power"]]
 	for k in keys:
 		var id: String = k[0]
@@ -371,6 +445,8 @@ func set_sidebar_mode(mode: String, sell_tip: String = "", power_tip: String = "
 		b.icon = UIStyle.icon(k[1], accent if on else UIStyle.TEXT, 18, 2.0)
 		UIStyle.style_button(b, UIStyle.SEL_BG if on else UIStyle.PANEL, accent if on else UIStyle.LINE_3, 2 if on else 1)
 		b.add_theme_color_override("font_color", accent if on else UIStyle.TEXT)
+	if _sidebar_buttons.has("repair") and repair_tip != "":
+		(_sidebar_buttons["repair"] as Button).tooltip_text = repair_tip
 	if _sidebar_buttons.has("sell") and sell_tip != "":
 		(_sidebar_buttons["sell"] as Button).tooltip_text = sell_tip
 	if _sidebar_buttons.has("power") and power_tip != "":
@@ -665,6 +741,11 @@ func _build_top_bar() -> void:
 	arow.add_child(_alert_label)
 	_alert.add_child(arow)
 	_alert.visible = false
+	_alert.gui_input.connect(func(ev: InputEvent):
+		if _alert_jump is Vector3 and ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+			jump_requested.emit(_alert_jump)
+			get_viewport().set_input_as_handled()
+	)
 	mid.add_child(_alert)
 
 	var spacer := Control.new()
@@ -731,6 +812,21 @@ func _style_hud_button(b: Button, active: bool) -> void:
 		s.set_corner_radius_all(3)
 		s.content_margin_left = 14
 		s.content_margin_right = 14
+
+
+func _build_countdown_banner() -> void:
+	_countdown_box = VBoxContainer.new()
+	_countdown_box.name = "YardCountdownBanner"
+	_countdown_box.anchor_left = 0.5
+	_countdown_box.anchor_right = 0.5
+	_countdown_box.offset_left = -380
+	_countdown_box.offset_right = 180
+	_countdown_box.offset_top = 72
+	_countdown_box.offset_bottom = 140
+	_countdown_box.add_theme_constant_override("separation", 6)
+	_countdown_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_countdown_box.visible = false
+	_root.add_child(_countdown_box)
 
 
 func _build_event_feed() -> void:

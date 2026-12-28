@@ -57,6 +57,7 @@ public partial class BastionHud : Node
     private readonly Dictionary<string, string> _icons = new(); // design item name -> svg path
     private Dictionary<int, Known>? _known;
     private readonly HashSet<int> _outAnnounced = new();
+    private readonly HashSet<int> _countdownAnnounced = new();
     private readonly HashSet<int> _soldIds = new();
     private List<int> _shownIds = new();
     private EntityId _garrisonHolderId = EntityId.None;
@@ -113,6 +114,7 @@ public partial class BastionHud : Node
         On(_hud, "selection_build_requested", Callable.From<string, bool, bool>(BuildFromSelection));
         On(_hud, "selection_build_cancelled", Callable.From<string, bool>(CancelFromSelection));
         On(_hud, "superweapon_pressed", Callable.From(TriggerSuperweapon));
+        On(_hud, "jump_requested", Callable.From<Vector3>(pos => Bridge.Camera.JumpTo(pos)));
         On(_hud, "objectives_pressed", Callable.From(() => Say("Destroy every enemy building and every vehicle that can set up a new base")));
         On(_hud, "menu_pressed", Callable.From(MenuPressed));
         On(_hud, "repair_pressed", Callable.From(Repair));
@@ -124,6 +126,7 @@ public partial class BastionHud : Node
         On(_screens, "quit_pressed", Callable.From(() => Bridge.Model.Quit()));
 
         Orders.Strike = Fire;
+        Orders.RepairTarget = OnRepairClicked;
         Orders.SellTarget = OnSellClicked;
         Orders.PowerTarget = OnPowerClicked;
         Bridge.PlaceRefused = verdict => Say(Refusal(verdict), "danger");
@@ -144,7 +147,11 @@ public partial class BastionHud : Node
 
     private static void On(GodotObject from, string signal, Callable to) => from.Connect(signal, to);
 
-    private void Say(string text, string kind = "info") => _hud.Call("add_event", text, kind);
+    private void Say(string text, string kind = "info", Vector3? jumpTo = null)
+    {
+        if (jumpTo.HasValue) _hud.Call("add_event", text, kind, jumpTo.Value);
+        else _hud.Call("add_event", text, kind);
+    }
 
     // --- every frame ---
 
@@ -185,11 +192,21 @@ public partial class BastionHud : Node
         }
         var sidebarMode = Orders.Armed switch
         {
+            ArmedOrder.Repair => "repair",
             ArmedOrder.Sell => "sell",
             ArmedOrder.Power => "power",
             _ => "",
         };
-        var eligible = BuildingOrders.Eligible(SelectedOwn(), Player);
+        var ownSel = SelectedOwn();
+        var eligible = BuildingOrders.Eligible(ownSel, Player);
+        var repairableSel = ownSel.Where(u => ProductionSystem.CanSelfRepair(u, Player) || u.Building is { SelfRepairing: true }).ToList();
+        var repairTip = sidebarMode == "repair"
+            ? "Repair mode active: left-click a damaged building to start/stop repairing (Right-click / Esc to cancel)"
+            : ownSel.Any(RepairSystem.Switches)
+                ? "Switch selected Repair Tower between repairing and shooting (R)"
+                : repairableSel.Count > 0
+                    ? (repairableSel.Any(u => u.Building!.SelfRepairing) ? "Stop repairing selected building" : "Repair selected building (spends credits over time)")
+                    : "Repair a building (click a damaged building after pressing, or select one first)";
         var sellTip = sidebarMode == "sell"
             ? "Sell mode active: left-click a finished building to sell (Right-click / Esc to cancel)"
             : eligible.Count > 0
@@ -200,11 +217,11 @@ public partial class BastionHud : Node
             : eligible.Count > 0
                 ? (BuildingOrders.SwitchesOn(eligible) ? "Switch selected building back on (P)" : "Switch selected building off (P)")
                 : "Switch building power off/on (click a building after pressing, or select one first)";
-        var sidebarKey = $"{sidebarMode}|{sellTip}|{powerTip}";
+        var sidebarKey = $"{sidebarMode}|{repairTip}|{sellTip}|{powerTip}";
         if (sidebarKey != _sidebarModeShown)
         {
             _sidebarModeShown = sidebarKey;
-            _hud.Call("set_sidebar_mode", sidebarMode, sellTip, powerTip);
+            _hud.Call("set_sidebar_mode", sidebarMode, sellTip, powerTip, repairTip);
         }
     }
 
@@ -419,10 +436,55 @@ public partial class BastionHud : Node
 
     private void Repair()
     {
-        if (SelectedOwn().Any(RepairSystem.Switches)) Bridge.Model.UseAbility(HudAbility.RepairMode);
-        else if (Player == 1) Say("Select a Repair Tower to switch it to repairing, or right-click a damaged building with a Sapper");
-        else Say(Player == 0 ? "Fixers mend vehicles and buildings near them. Engineers mend a building you right-click"
-            : "Weavers heal infantry near them, and mend a vehicle or building you right-click");
+        if (Bridge.Placing != null) Bridge.CancelPlacing();
+        var ownSel = SelectedOwn();
+        if (ownSel.Any(RepairSystem.Switches))
+        {
+            Bridge.Model.UseAbility(HudAbility.RepairMode);
+            var turningOn = ownSel.Where(RepairSystem.Switches).Any(u => !u.Repairing);
+            Say(turningOn ? "Repair Tower switched to repairing" : "Repair Tower switched to weapons");
+            return;
+        }
+        var repairable = ownSel.Where(u => ProductionSystem.CanSelfRepair(u, Player) || u.Building is { SelfRepairing: true }).ToList();
+        if (repairable.Count > 0)
+        {
+            var start = repairable.Any(u => !u.Building!.SelfRepairing);
+            foreach (var b in repairable)
+            {
+                if (b.Building!.SelfRepairing != start)
+                    Bridge.ToggleBuildingRepair(b, out _);
+            }
+            var label = repairable.Count == 1 ? NameOf(repairable[0]) : $"{repairable.Count} buildings";
+            Say(start ? $"Repairing {label}..." : $"Stopped repairing {label}", start ? "good" : "info");
+            return;
+        }
+        Orders.Arm(ArmedOrder.Repair);
+        Say(Orders.Armed == ArmedOrder.Repair
+            ? "Repair mode: click one of your damaged buildings to repair (Right-click or Esc to cancel)"
+            : "Repair mode cancelled");
+    }
+
+    private void OnRepairClicked(Unit? target)
+    {
+        if (target == null || target.Building == null || target.Faction != Player)
+        {
+            Say("Click one of your own damaged buildings to repair", "danger");
+            return;
+        }
+        if (target.Building.ConstructionRemaining > 0)
+        {
+            Say($"Wait for {NameOf(target)} to finish building first");
+            return;
+        }
+        if (target.Hp >= target.MaxHp && !target.Building.SelfRepairing)
+        {
+            Say($"{NameOf(target)} is already at full health");
+            return;
+        }
+        if (Bridge.ToggleBuildingRepair(target, out var repairing))
+            Say(repairing ? $"Repairing {NameOf(target)}..." : $"Stopped repairing {NameOf(target)}", repairing ? "good" : "info");
+        else
+            Say($"{NameOf(target)} cannot be repaired right now", "danger");
     }
 
     private static string Refusal(ProductionSystem.PlaceVerdict verdict) => verdict switch
@@ -448,6 +510,7 @@ public partial class BastionHud : Node
         ShowItems();
         ShowAbilities(data);
         ShowSuperweapon();
+        ShowCountdowns();
         ShowSelection();
         for (var g = 0; g < SelectionController.ControlGroupCount; g++)
             _hud.Call("set_control_group", g + 1, Selection.GetGroup(g).Count(id => Bridge.Units.Find(new EntityId(id)) != null));
@@ -462,6 +525,49 @@ public partial class BastionHud : Node
     }
 
     private IEnumerable<Unit> Builders(Item unit) => Own.Where(u => u.Building is { Working: true } b && Bridge.UnitCatalog.Builds(b.Id, unit.Id));
+
+    private void ShowCountdowns()
+    {
+        var entries = new GArray();
+        var active = new HashSet<int>();
+        foreach (var (faction, deadline) in Bridge.Match.YardDeadlines)
+        {
+            var left = Math.Max(0, deadline - World.Tick);
+            active.Add(faction);
+            var isOwn = faction == Player;
+            if (_countdownAnnounced.Add(faction))
+            {
+                Say(isOwn
+                    ? "Warning: no Construction Yard or MCV factory! 5:00 until defeat"
+                    : $"{SideNames[faction]} lost their base builder — 5:00 elimination countdown started",
+                    isOwn ? "danger" : "good");
+            }
+            entries.Add(new GDict
+            {
+                ["label"] = isOwn
+                    ? "NO CONSTRUCTION YARD · DEFEAT COUNTDOWN"
+                    : $"{SideNames[faction].ToUpperInvariant()} · NO BASE BUILDER",
+                ["subtext"] = isOwn
+                    ? "Capture a Construction Yard or Vehicle Factory before time runs out"
+                    : "All remaining forces eliminated when timer hits 0:00",
+                ["time"] = FormatCountdown(left),
+                ["own"] = isOwn,
+            });
+        }
+        foreach (var prev in _countdownAnnounced.ToList())
+        {
+            if (active.Contains(prev)) continue;
+            _countdownAnnounced.Remove(prev);
+            if (Bridge.Match.OutAt(prev) < 0 && !Bridge.Match.Over)
+            {
+                Say(prev == Player
+                    ? "Construction capability restored — defeat countdown cancelled"
+                    : $"{SideNames[prev]} restored base construction capability",
+                    prev == Player ? "good" : "info");
+            }
+        }
+        _hud.Call("set_countdowns", entries);
+    }
 
     private void ShowSuperweapon()
     {
@@ -600,13 +706,14 @@ public partial class BastionHud : Node
         }
         var lead = units.GroupBy(u => u.TypeId).MaxBy(g => g.Count())!.First();
         var types = units.Select(u => u.TypeId).Distinct().Count();
+        var repairingSel = lead.Faction == Player && lead.Building is { SelfRepairing: true };
         var info = new GDict
         {
             ["name"] = types == 1 ? NameOf(lead) : $"{NameOf(lead)} + {types - 1} more",
-            ["kind"] = types == 1 ? KindOf(lead) : "Mixed group",
+            ["kind"] = types == 1 ? (repairingSel ? $"{KindOf(lead)} · REPAIRING" : KindOf(lead)) : "Mixed group",
             ["healths"] = new GArray(units.Select(u => (Variant)Math.Clamp(100.0 * u.Hp.ToDouble() / Math.Max(1, u.MaxHp.ToDouble()), 0, 100))),
             ["icon"] = IconOf(lead),
-            ["note"] = lead.Faction == Player ? "" : lead.Faction < 0 ? "Neutral" : SideNames[lead.Faction],
+            ["note"] = lead.Faction == Player ? (repairingSel ? "REPAIRING" : "") : lead.Faction < 0 ? "Neutral" : SideNames[lead.Faction],
             ["stats"] = new GDict
             {
                 ["Armour"] = ArmourName(lead.Armor),
@@ -893,16 +1000,20 @@ public partial class BastionHud : Node
             if (e.Kind == SimEventKind.SuperweaponFired)
             {
                 var delaySecs = Math.Max(1, (int)Math.Ceiling(e.Amount.ToDouble() / SimWorld.TicksPerSecond));
+                var sw = Bridge.Units.Find(e.Subject);
+                Vector3? strikePos = sw != null ? UnitRenderer.ToWorld(sw.StrikeAt.X, sw.StrikeAt.Y) : null;
                 if (e.Faction == Player)
                 {
-                    var sw = Bridge.Units.Find(e.Subject);
-                    Say($"{(sw != null ? NameOf(sw) : "Superweapon")} fired! Impact in {delaySecs}s", "good");
+                    Say($"{(sw != null ? NameOf(sw) : "Superweapon")} fired! Impact in {delaySecs}s", "good", strikePos);
                 }
                 else
                 {
-                    _hud.Call("set_alert", "Enemy superweapon launch detected!");
-                    _alertLeft = 8;
-                    Say("Warning: enemy superweapon launched!", "danger");
+                    var attacker = e.Faction >= 0 && e.Faction < SideNames.Length ? SideNames[e.Faction] : "Enemy";
+                    var alertText = $"{attacker} superweapon launch detected! ({delaySecs}s)";
+                    if (strikePos.HasValue) _hud.Call("set_alert", alertText, strikePos.Value);
+                    else _hud.Call("set_alert", alertText);
+                    _alertLeft = Math.Max(8, delaySecs + 2);
+                    Say($"Warning: {attacker} superweapon incoming! ({delaySecs}s)", "danger", strikePos);
                 }
                 Bridge.Refresh();
                 continue;
@@ -911,7 +1022,7 @@ public partial class BastionHud : Node
             if (Bridge.Units.Find(e.Subject)?.Faction == Player) continue;
             var text = hit.Building != null ? "Your base is under attack" : "Your units are under attack";
             if (_alertLeft > 0 && hit.Building == null) { _alertLeft = 5; continue; }
-            _hud.Call("set_alert", text);
+            _hud.Call("set_alert", text, UnitRenderer.ToWorld(hit.Position.X, hit.Position.Y));
             _alertLeft = 5;
         }
     }

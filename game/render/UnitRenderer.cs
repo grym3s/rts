@@ -75,6 +75,7 @@ public partial class UnitRenderer : Node3D
     private readonly Dictionary<int, int> _lastPulses = new();
     private readonly Dictionary<int, int> _buildTotal = new();
     private readonly Dictionary<int, float> _buildRise = new();
+    private readonly Dictionary<int, float> _repairFxUntil = new();
     private readonly Dictionary<int, float> _surfaceY = new();
     private readonly Dictionary<int, Vector3> _lastPos = new();
     private readonly Dictionary<int, float> _lastYaw = new();
@@ -206,8 +207,8 @@ public partial class UnitRenderer : Node3D
         var lit = RenderMaterials.Lit();
         _hulls = new Batch(this, new CapsuleMesh { Radius = 0.28f, Height = 1.35f }, lit, 128, name: "BatchHulls");
         _rings = new Batch(this, new TorusMesh { InnerRadius = 0.32f, OuterRadius = 0.38f, Rings = 32, RingSegments = 6 }, tinted, 32, shadows: false);
-        _hpBack = new Batch(this, new BoxMesh { Size = new Vector3(0.7f, 0.055f, 0.035f) }, tinted, 64, shadows: false);
-        _hpFill = new Batch(this, new BoxMesh { Size = new Vector3(0.7f, 0.055f, 0.035f) }, tinted, 64, shadows: false);
+        _hpBack = new Batch(this, new BoxMesh { Size = new Vector3(0.74f, 0.090f, 0.024f) }, tinted, 64, shadows: false);
+        _hpFill = new Batch(this, new BoxMesh { Size = new Vector3(0.70f, 0.062f, 0.044f) }, tinted, 64, shadows: false);
         _cargo = new Batch(this, new BoxMesh { Size = new Vector3(0.26f, 0.26f, 0.26f) }, lit, 32, shadows: false);
         _pips = new Batch(this, new BoxMesh { Size = new Vector3(0.13f, 0.13f, 0.13f) }, tinted, 32, shadows: false);
         _phaseRings = new Batch(this, new TorusMesh { InnerRadius = 0.34f, OuterRadius = 0.40f, Rings = 24, RingSegments = 6 }, tinted, 16, shadows: false);
@@ -312,8 +313,13 @@ public partial class UnitRenderer : Node3D
             _liveIds.Add(id);
             var pos = _lastPos[id];
 
-            if (_lastHp.TryGetValue(id, out var oldHp) && unit.Hp < oldHp && !_shotTargets.Contains(id) && CanSee(pos))
-                _fx.HitSpark(VisualPos(id, pos) + Vector3.Up * 0.9f);
+            if (_lastHp.TryGetValue(id, out var oldHp))
+            {
+                if (unit.Hp < oldHp && !_shotTargets.Contains(id) && CanSee(pos))
+                    _fx.HitSpark(VisualPos(id, pos) + Vector3.Up * 0.9f);
+                else if (unit.Hp > oldHp && unit.Building is { ConstructionRemaining: 0 })
+                    _repairFxUntil[id] = _time + 0.65f;
+            }
             _lastHp[id] = unit.Hp;
 
             var oldCd = _lastCooldown.GetValueOrDefault(id, 0);
@@ -350,6 +356,7 @@ public partial class UnitRenderer : Node3D
         PruneStale(_lastPos, _liveIds);
         PruneStale(_lastYaw, _liveIds);
         PruneStale(_buildRise, _liveIds);
+        PruneStale(_repairFxUntil, _liveIds);
         PruneStale(_surfaceY, _liveIds);
     }
 
@@ -535,13 +542,24 @@ public partial class UnitRenderer : Node3D
 
             if (isSelected)
                 _rings.Add(new Transform3D(Basis.Identity, ground + Vector3.Up * 0.035f), RenderPalette.Selection(unit.Faction));
-            if (damaged || isSelected)
+            var barCells = unit.Building is { } bar && FootprintOf != null ? FootprintOf(bar.Id) : Vector2I.One;
+            var barHeight = altitude + ModelSizing.BarHeight(unit, barCells);
+            var isRepairing = unit.Building is { ConstructionRemaining: 0 } rb
+                && (rb.SelfRepairing || (_repairFxUntil.TryGetValue(id, out var repUntil) && _time <= repUntil));
+            if (damaged || isSelected || isRepairing)
             {
-                var barPos = ground + Vector3.Up * (altitude + ModelSizing.BarHeight(unit, unit.Building is { } bar && FootprintOf != null ? FootprintOf(bar.Id) : Vector2I.One));
-                _hpBack.Add(new Transform3D(Basis.Identity, barPos), new Color(0.08f, 0.07f, 0.06f, 0.85f));
-                _hpFill.Add(new Transform3D(Basis.FromScale(new Vector3(fraction, 1f, 1f)), barPos + new Vector3(-0.35f * (1f - fraction), 0, 0)),
-                    RenderPalette.Health(fraction));
+                var barScale = unit.Building != null ? Mathf.Clamp(Mathf.Max(barCells.X, barCells.Y) * 0.55f, 1.0f, 2.6f) : 1.0f;
+                var barPos = ground + Vector3.Up * barHeight;
+                _hpBack.Add(new Transform3D(Basis.FromScale(new Vector3(barScale, 1f, 1f)), barPos), new Color(0.06f, 0.07f, 0.08f, 0.92f));
+                if (fraction > 0.001f)
+                {
+                    _hpFill.Add(
+                        new Transform3D(Basis.FromScale(new Vector3(fraction * barScale, 1f, 1f)), barPos + new Vector3(-0.35f * barScale * (1f - fraction), 0, 0)),
+                        RenderPalette.Health(fraction));
+                }
             }
+            if (isRepairing)
+                DrawRepairIndicator(ground, barHeight, barCells);
             if (unit.Carrying && unit.Load > 0)
                 _cargo.Add(new Transform3D(Basis.Identity, position + Vector3.Up * 1.15f), RenderPalette.Cargo);
             if (unit.IsMarked(_tick) && unit.MarkedBy == LocalFaction)
@@ -563,8 +581,14 @@ public partial class UnitRenderer : Node3D
             }
             if (isSelected && unit.Faction == LocalFaction)
                 DrawSelectedOrder(unit, position);
-            if (unit.StrikeTick > 0 && unit.Ability.IsSuperweapon)
-                DrawStrikeTarget(unit);
+        }
+
+        // Draw active superweapon strike warning rings even when the enemy silo itself is in fog.
+        for (var i = 0; i < unitList.Count; i++)
+        {
+            var sw = unitList[i];
+            if (sw.Hp.Raw > 0 && sw.StrikeTick > 0 && sw.Ability.IsSuperweapon)
+                DrawStrikeTarget(sw);
         }
 
         _hulls.End(); _rings.End(); _hpBack.End(); _hpFill.End(); _cargo.End();
@@ -646,6 +670,43 @@ public partial class UnitRenderer : Node3D
             _waypointLines.Add(position + Vector3.Up * 0.22f, end, WaypointAttackColor);
             _waypointMarkers.Add(new Transform3D(Basis.Identity, end), WaypointAttackColor);
         }
+    }
+
+    private void DrawRepairIndicator(Vector3 ground, float barHeight, Vector2I cells)
+    {
+        var pulse = 0.65f + 0.35f * Mathf.Sin(_time * 7.5f);
+        var ringCol = new Color(0.22f, 0.98f, 0.54f, 0.95f);
+        var crossCol = new Color(0.32f, 1.00f, 0.62f, 0.98f);
+        var rx = cells.X * 0.52f + 0.22f + 0.08f * pulse;
+        var rz = cells.Y * 0.52f + 0.22f + 0.08f * pulse;
+        const int segs = 20;
+        for (var i = 0; i < segs; i++)
+        {
+            var a0 = Mathf.Tau * i / segs + _time * 0.9f;
+            var a1 = Mathf.Tau * (i + 1) / segs + _time * 0.9f;
+            var p0 = ground + new Vector3(Mathf.Cos(a0) * rx, 0.16f, Mathf.Sin(a0) * rz);
+            var p1 = ground + new Vector3(Mathf.Cos(a1) * rx, 0.16f, Mathf.Sin(a1) * rz);
+            _waypointLines.Add(p0, p1, ringCol);
+        }
+
+        // Bobbing & slowly spinning 3D repair cross (+) directly above the structure health bar
+        var bob = 0.12f * Mathf.Sin(_time * 4.8f);
+        var center = ground + Vector3.Up * (barHeight + 0.52f + bob);
+        var arm = 0.30f;
+        var ang = _time * 2.2f;
+        var right = new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang)) * arm;
+        var up = Vector3.Up * arm;
+        // Draw crisp double-thickness plus sign so it reads cleanly from top-down RTS angles
+        for (var o = -1; o <= 1; o++)
+        {
+            var offV = Vector3.Up * (o * 0.03f);
+            var offH = new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang)) * (o * 0.03f);
+            _waypointLines.Add(center - right + offV, center + right + offV, crossCol);
+            _waypointLines.Add(center - up + offH, center + up + offH, crossCol);
+        }
+        // Small rising repair spark beacon ring
+        var ringY = 0.20f + ((_time * 1.1f) % 1.0f) * Mathf.Max(1.0f, barHeight * 0.75f);
+        _waypointMarkers.Add(new Transform3D(Basis.FromScale(new Vector3(rx * 0.75f, 1f, rz * 0.75f)), ground + Vector3.Up * ringY), ringCol);
     }
 
     private void DrawStrikeTarget(Unit sw)

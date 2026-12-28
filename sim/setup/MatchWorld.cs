@@ -121,7 +121,7 @@ public sealed class MatchWorld
         World.Systems.Add((w, due) => Carriers.Step(units, orders, catalog, map, w.Ids, w.Tick, w));
         World.Systems.Add((w, due) => Superweapons.SuperweaponSystem.Step(units, due, w.Tick, power.IsLowPower, w));
         World.Systems.Add((w, due) => units.DespawnDead());
-        World.Systems.Add((w, due) => Rts.Sim.Match.MatchSystem.Step(w, units, this.Match));
+        World.Systems.Add((w, due) => Rts.Sim.Match.MatchSystem.Step(w, units, this.Match, catalog, bcat, map));
         World.HashMixers.Add(units.Hash);
         World.HashMixers.Add(econ.Hash);
         World.HashMixers.Add(h => Production.ProductionStore.Hash(units, h));

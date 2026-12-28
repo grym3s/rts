@@ -88,6 +88,10 @@ public sealed record FireCommand(int Tick, int Faction, EntityId Building, FixVe
 /// <summary>sim/combat RepairSystem: switch a Repair Tower to repairing (`On`) or back to shooting.</summary>
 public sealed record RepairModeCommand(int Tick, int Faction, EntityId Building, bool On) : Command(Tick, Faction);
 
+/// <summary>Step-1 command: toggle paid self-repair on an own finished damaged building (drains credits
+/// over time while restoring HP until full or toggled off).</summary>
+public sealed record RepairBuildingCommand(int Tick, int Faction, EntityId Building, bool On) : Command(Tick, Faction);
+
 /// <summary>T26: work on bridge `Bridge` (BridgeStore id): armed units attack it, engineers repair it.</summary>
 public sealed record BridgeCommand(int Tick, int Faction, EntityId[] Units, int Bridge) : Command(Tick, Faction);
 

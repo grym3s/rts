@@ -557,6 +557,21 @@ public partial class HudBridge : Node
         Refresh();
     }
 
+    /// <summary>Toggles paid self-repair on a specific finished own building (used by Repair mode).</summary>
+    public bool ToggleBuildingRepair(Unit building, out bool repairing)
+    {
+        repairing = false;
+        if (building.Faction != PlayerFaction || building.Hp.Raw <= 0
+            || building.Building is not { ConstructionRemaining: 0, SellLeft: 0, Wrecked: false, BridgeId: < 0 } b)
+            return false;
+        if (!b.SelfRepairing && building.Hp >= building.MaxHp) return false;
+        repairing = !b.SelfRepairing;
+        Emit(new RepairBuildingCommand(World.Tick, PlayerFaction, building.Id, repairing));
+        UiSound?.Invoke("ability");
+        Refresh();
+        return true;
+    }
+
     /// <summary>Sells a specific eligible own building immediately (used by Sell mode).</summary>
     public bool SellBuilding(Unit building)
     {
