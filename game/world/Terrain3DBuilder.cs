@@ -16,7 +16,7 @@ namespace Rts.Game.World;
 /// landings to island hubs and ore fields. Reads GameMap only; no rules.</summary>
 public partial class Terrain3DBuilder : Node3D
 {
-    private const int Subdiv = 2;                   // 2 vertices per map cell (0.5m spacing)
+    private const int Subdiv = 3;                   // 3 vertices per map cell (~0.333m spacing) for silky curves
     private const double VertexSpacing = 1.0 / Subdiv;
     private const float LandHeight = 0.0f;
     private const float CliffMaxHeight = 3.85f;
@@ -115,9 +115,9 @@ public partial class Terrain3DBuilder : Node3D
             }
         }
 
-        // Smooth shoreline & cliff silhouettes on the sub-cell grid (4 passes for organic curves).
-        var smoothLand = SmoothField(landOcc, vw, vh, 4);
-        var smoothCliff = SmoothField(cliffOcc, vw, vh, 3);
+        // Smooth shoreline & cliff silhouettes on the 0.333m sub-cell grid (8/6 passes for silky organic curves).
+        var smoothLand = SmoothField(landOcc, vw, vh, 8);
+        var smoothCliff = SmoothField(cliffOcc, vw, vh, 6);
 
         var heights = new float[vw * vh];
         for (var vy = 0; vy < vh; vy++)
@@ -184,33 +184,43 @@ public partial class Terrain3DBuilder : Node3D
             }
         }
 
-        // One gentle smoothing pass on non-interior vertices to keep beach slopes silky smooth.
+        // Three smoothing passes on non-interior shoreline/cliff vertices so waterlines sweep
+        // smoothly across beaches without faceted triangle notches.
         var finalHeights = new float[vw * vh];
         Array.Copy(heights, finalHeights, heights.Length);
-        for (var vy = 1; vy < vh - 1; vy++)
+        var tmpHeights = new float[vw * vh];
+        for (var pass = 0; pass < 3; pass++)
         {
-            var wy = vy * (float)VertexSpacing;
-            for (var vx = 1; vx < vw - 1; vx++)
+            Array.Copy(finalHeights, tmpHeights, finalHeights.Length);
+            for (var vy = 1; vy < vh - 1; vy++)
             {
-                var wx = vx * (float)VertexSpacing;
-                var idx = vy * vw + vx;
-                if (vertexKind[idx] == 1 && heights[idx] == LandHeight)
+                var wy = vy * (float)VertexSpacing;
+                for (var vx = 1; vx < vw - 1; vx++)
                 {
-                    finalHeights[idx] = LandHeight;
-                    continue;
+                    var wx = vx * (float)VertexSpacing;
+                    var idx = vy * vw + vx;
+                    if (vertexKind[idx] == 1 && heights[idx] == LandHeight && SampleField(distToWater, w, h, wx, wy) >= 1.35f)
+                    {
+                        tmpHeights[idx] = LandHeight;
+                        continue;
+                    }
+                    if (SampleField(distToBridge, w, h, wx, wy) < 2.2f && vertexKind[idx] == 1)
+                    {
+                        tmpHeights[idx] = LandHeight;
+                        continue;
+                    }
+                    var sum = finalHeights[idx] * 4f
+                            + finalHeights[idx - 1] + finalHeights[idx + 1]
+                            + finalHeights[idx - vw] + finalHeights[idx + vw]
+                            + 0.5f * (finalHeights[idx - vw - 1] + finalHeights[idx - vw + 1]
+                                    + finalHeights[idx + vw - 1] + finalHeights[idx + vw + 1]);
+                    var blurred = sum / 10f;
+                    if (vertexKind[idx] == 2 && SampleField(distToNonCliff, w, h, wx, wy) >= 0.5f)
+                        blurred = MathF.Max(blurred, 2.05f);
+                    tmpHeights[idx] = blurred;
                 }
-                if (SampleField(distToBridge, w, h, wx, wy) < 2.2f && vertexKind[idx] == 1)
-                {
-                    finalHeights[idx] = LandHeight;
-                    continue;
-                }
-                var sum = heights[idx] * 4f
-                        + heights[idx - 1] + heights[idx + 1]
-                        + heights[idx - vw] + heights[idx + vw]
-                        + 0.5f * (heights[idx - vw - 1] + heights[idx - vw + 1]
-                                + heights[idx + vw - 1] + heights[idx + vw + 1]);
-                finalHeights[idx] = sum / 10f;
             }
+            (finalHeights, tmpHeights) = (tmpHeights, finalHeights);
         }
 
         var heightImg = Image.CreateEmpty(vw, vh, false, Image.Format.Rf);
@@ -606,10 +616,12 @@ public partial class Terrain3DBuilder : Node3D
 
     private static byte ClassifyVertex(GameMap map, int vx, int vy)
     {
-        var cxMin = (vx & 1) == 0 ? Math.Max(0, vx / Subdiv - 1) : Math.Min(map.Width - 1, vx / Subdiv);
-        var cxMax = (vx & 1) == 0 ? Math.Min(map.Width - 1, vx / Subdiv) : cxMin;
-        var cyMin = (vy & 1) == 0 ? Math.Max(0, vy / Subdiv - 1) : Math.Min(map.Height - 1, vy / Subdiv);
-        var cyMax = (vy & 1) == 0 ? Math.Min(map.Height - 1, vy / Subdiv) : cyMin;
+        var onX = (vx % Subdiv) == 0;
+        var onY = (vy % Subdiv) == 0;
+        var cxMin = onX ? Math.Max(0, vx / Subdiv - 1) : Math.Min(map.Width - 1, vx / Subdiv);
+        var cxMax = onX ? Math.Min(map.Width - 1, vx / Subdiv) : cxMin;
+        var cyMin = onY ? Math.Max(0, vy / Subdiv - 1) : Math.Min(map.Height - 1, vy / Subdiv);
+        var cyMax = onY ? Math.Min(map.Height - 1, vy / Subdiv) : cyMin;
 
         var hasLand = false;
         var hasCliff = false;
@@ -761,36 +773,35 @@ public partial class Terrain3DBuilder : Node3D
 
     private static Terrain3DTextureAsset BuildRoadTexture()
     {
-        // High-craft compacted tactical gravel & military dirt track: crisp Voronoi crushed-stone
-        // aggregate, dusty earth pockets, damp pebble hollows, and bold micro-normal relief.
+        // Smooth, natural compacted military dirt & fine gravel road (zero polka-dot Voronoi bumps!).
         return BuildProceduralAsset(
             name: "TacticalRoad",
-            uvScale: 0.30,
-            detileRot: 0.26,
-            detileShift: 0.24,
-            normalDepth: 1.85,
-            aoStrength: 0.78,
-            roughnessMod: 0.12,
+            uvScale: 0.28,
+            detileRot: 0.30,
+            detileShift: 0.25,
+            normalDepth: 1.35,
+            aoStrength: 0.62,
+            roughnessMod: 0.14,
             generator: (x, y) =>
             {
-                var patch = TileFbm(x, y, 8, 3, 307);
-                var vor = PeriodicVoronoi(x, y, 32, 331);
-                var stone = (1f - Smoothstep(0.16f, 0.42f, vor.F1)) * Smoothstep(0.32f, 0.72f, vor.CellHash);
-                var grit = TileFbm(x, y, 32, 3, 347);
-                var dust = TileFbm(x, y, 64, 3, 353);
+                var macro = TileFbm(x, y, 4, 3, 307);
+                var dirt = TileFbm(x, y, 16, 4, 331);
+                var fineGrit = TileFbm(x, y, 64, 3, 347);
+                var microDust = TileFbm(x, y, 128, 2, 353);
 
-                var h = Math.Clamp(0.20f * patch + 0.34f * stone + 0.24f * grit + 0.22f * dust, 0f, 1f);
+                var h = Math.Clamp(0.24f * macro + 0.32f * dirt + 0.26f * fineGrit + 0.18f * microDust, 0f, 1f);
 
-                var earthR = 0.39f; var earthG = 0.35f; var earthB = 0.28f;
-                var stoneR = 0.50f; var stoneG = 0.48f; var stoneB = 0.43f;
-                var tone = Lerp(0.80f, 1.14f, 0.45f * patch + 0.55f * dust);
-                var r = Lerp(earthR, stoneR, stone * 0.72f) * tone;
-                var g = Lerp(earthG, stoneG, stone * 0.72f) * tone;
-                var b = Lerp(earthB, stoneB, stone * 0.72f) * tone;
-                var rough = Math.Clamp(0.88f - stone * 0.16f + (dust - 0.5f) * 0.10f, 0.68f, 0.97f);
+                var earthR = 0.40f; var earthG = 0.36f; var earthB = 0.29f;
+                var gravelR = 0.47f; var gravelG = 0.44f; var gravelB = 0.38f;
+                var gritMask = Smoothstep(0.44f, 0.78f, fineGrit * 0.65f + dirt * 0.35f);
+                var tone = Lerp(0.86f, 1.10f, 0.5f * macro + 0.5f * dirt);
+                var r = Lerp(earthR, gravelR, gritMask * 0.58f) * tone;
+                var g = Lerp(earthG, gravelG, gritMask * 0.58f) * tone;
+                var b = Lerp(earthB, gravelB, gritMask * 0.58f) * tone;
+                var rough = Math.Clamp(0.86f - gritMask * 0.10f + (microDust - 0.5f) * 0.08f, 0.72f, 0.96f);
                 return (r, g, b, h, rough);
             },
-            normalStrength: 4.6f);
+            normalStrength: 2.8f);
     }
 
     private static Terrain3DTextureAsset BuildProceduralAsset(

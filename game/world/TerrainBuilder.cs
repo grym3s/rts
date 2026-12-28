@@ -253,7 +253,7 @@ public partial class TerrainBuilder : Node3D
             // Detect straight diagonal spans (e.g. Tri-Point Classic's diagonal spoke bridges) via
             // principal-axis analysis and build a sleek oriented highway deck with continuous straight
             // guardrails, steel stanchions, deck lamps, piers, end ramps, and dashed centerlines.
-            if (TryEmitOrientedDiagonalBridge(b, deck, curb, trim, steel, lamp))
+            if (TryEmitOrientedDiagonalBridge(b, _map, deck, curb, trim, steel, lamp))
             {
                 hasDeck = true;
                 hasCurb = true;
@@ -538,16 +538,22 @@ public partial class TerrainBuilder : Node3D
 
     private static ImageTexture BuildShoreDistanceTexture(GameMap map)
     {
-        var w = map.Width;
-        var h = map.Height;
-        const float maxDist = 11.0f;
+        // Build at 2x sub-cell resolution with 5 Gaussian smoothing passes so shallow coastal
+        // water gradients and surf foam wrap organically with zero 1-meter grid blocks up close.
+        const int scale = 2;
+        var w = map.Width * scale;
+        var h = map.Height * scale;
+        const float maxDist = 11.0f * scale;
         var dist = new float[w * h];
-        for (var cy = 0; cy < h; cy++)
-            for (var cx = 0; cx < w; cx++)
+        for (var py = 0; py < h; py++)
+        {
+            var cy = py / scale;
+            for (var px = 0; px < w; px++)
             {
-                var t = map.TerrainAt(cx, cy);
-                dist[cy * w + cx] = (t == Terrain.Land || t == Terrain.Cliff) ? 0f : maxDist;
+                var t = map.TerrainAt(px / scale, cy);
+                dist[py * w + px] = (t == Terrain.Land || t == Terrain.Cliff) ? 0f : maxDist;
             }
+        }
         const float diag = 1.41421356f;
         for (var y = 0; y < h; y++)
             for (var x = 0; x < w; x++)
@@ -570,10 +576,9 @@ public partial class TerrainBuilder : Node3D
                 dist[y * w + x] = d;
             }
 
-        // Two Gaussian smoothing passes for organic coastal foam curves without corner wedges.
         var cur = dist;
         var nxt = new float[w * h];
-        for (var pass = 0; pass < 2; pass++)
+        for (var pass = 0; pass < 5; pass++)
         {
             Array.Copy(cur, nxt, cur.Length);
             for (var y = 1; y < h - 1; y++)
@@ -601,7 +606,7 @@ public partial class TerrainBuilder : Node3D
     /// a sleek oriented concrete highway deck (continuous curbs, hazard rails, piers, end ramps,
     /// and dashed yellow centerlines) instead of serrated 1-cell stair-steps.</summary>
     private static bool TryEmitOrientedDiagonalBridge(
-        Bridge b, SurfaceTool deck, SurfaceTool curb, SurfaceTool trim, SurfaceTool steel, SurfaceTool lamp)
+        Bridge b, GameMap? map, SurfaceTool deck, SurfaceTool curb, SurfaceTool trim, SurfaceTool steel, SurfaceTool lamp)
     {
         var n = b.Cells.Count;
         if (n < 20) return false;
@@ -626,26 +631,62 @@ public partial class TerrainBuilder : Node3D
         var px = -az;
         var pz = ax;
 
-        float uMin = float.MaxValue, uMax = float.MinValue;
-        float vMin = float.MaxValue, vMax = float.MinValue;
-        foreach (var c in b.Cells)
+        void ProjectBounds(float ux, float uz, float vx, float vz,
+            out float uLo, out float uHi, out float vLo, out float vHi)
         {
-            var dx = (c.X + 0.5f) - mx;
-            var dz = (c.Y + 0.5f) - mz;
-            var u = dx * ax + dz * az;
-            var v = dx * px + dz * pz;
-            if (u < uMin) uMin = u;
-            if (u > uMax) uMax = u;
-            if (v < vMin) vMin = v;
-            if (v > vMax) vMax = v;
+            uLo = float.MaxValue; uHi = float.MinValue;
+            vLo = float.MaxValue; vHi = float.MinValue;
+            foreach (var c in b.Cells)
+            {
+                var dx = (c.X + 0.5f) - mx;
+                var dz = (c.Y + 0.5f) - mz;
+                var u = dx * ux + dz * uz;
+                var v = dx * vx + dz * vz;
+                if (u < uLo) uLo = u;
+                if (u > uHi) uHi = u;
+                if (v < vLo) vLo = v;
+                if (v > vHi) vHi = v;
+            }
         }
+
+        ProjectBounds(ax, az, px, pz, out var uMin, out var uMax, out var vMin, out var vMax);
+
+        // Verify which axis actually spans Land->Land (important for short wide rim bridges where
+        // roadway width can exceed span length): count Land samples just past uMin/uMax vs vMin/vMax.
+        if (map != null)
+        {
+            int CountLandAt(float ux, float uz, float vx, float vz, float uPos, float vLo, float vHi)
+            {
+                int hits = 0;
+                for (var t = -0.35f; t <= 0.351f; t += 0.35f)
+                {
+                    var v = (vLo + vHi) * 0.5f + (vHi - vLo) * t;
+                    var sx = (int)MathF.Floor(mx + ux * uPos + vx * v);
+                    var sz = (int)MathF.Floor(mz + uz * uPos + vz * v);
+                    if (map.InBounds(sx, sz) && map.TerrainAt(sx, sz) == Terrain.Land) hits++;
+                }
+                return hits;
+            }
+            var uLand = CountLandAt(ax, az, px, pz, uMin - 1.6f, vMin, vMax) + CountLandAt(ax, az, px, pz, uMax + 1.6f, vMin, vMax);
+            var vLand = CountLandAt(px, pz, -ax, -az, vMin - 1.6f, uMin, uMax) + CountLandAt(px, pz, -ax, -az, vMax + 1.6f, uMin, uMax);
+            if (vLand > uLand)
+            {
+                // Rotate basis 90 deg so uAxis runs Land->Land and guardrails face Water.
+                var oldAx = ax; var oldAz = az;
+                ax = px; az = pz;
+                px = -oldAx; pz = -oldAz;
+                ProjectBounds(ax, az, px, pz, out uMin, out uMax, out vMin, out vMax);
+            }
+        }
+
         var len = (uMax - uMin) + 1.0f;
         var wid = (vMax - vMin) + 0.6f;
-        if (len < 10f || wid > 8.5f || len < wid * 1.5f) return false;
+        // Handle both long diagonal spoke bridges AND shorter angled rim/causeway bridges cleanly!
+        if (len < 6.0f || wid > 9.5f) return false;
 
         // Verify the cells genuinely fill this oriented rectangle (rules out curved or Y-shaped hubs).
         var fillRatio = n / (len * wid);
-        if (fillRatio < 0.62f) return false;
+        if (fillRatio < 0.56f) return false;
 
         var origin = new Vector3(mx, 0f, mz);
         var uAxis = new Vector3(ax, 0f, az);
@@ -704,9 +745,10 @@ public partial class TerrainBuilder : Node3D
             AddOrientedBox(curb, origin, uAxis, vAxis, pu - 0.48f, pu + 0.48f, v1 - 0.88f, v1 - 0.16f, BridgePierBottomY, BridgeSlabBottomY - 0.24f);
         }
 
-        // Crisp dashed yellow highway centerline + subtle expansion joints across the deck.
-        for (var du = u0 + 1.4f; du <= u1 - 2.0f; du += 3.0f)
-            AddOrientedBox(trim, origin, uAxis, vAxis, du, du + 1.45f, vMid - 0.08f, vMid + 0.08f, BridgeDeckY + 0.004f, BridgeDeckY + 0.020f);
+        // Crisp dashed yellow highway centerline (only on longer road spans) + concrete slab joints.
+        if (len >= 12f)
+            for (var du = u0 + 1.4f; du <= u1 - 2.0f; du += 3.0f)
+                AddOrientedBox(trim, origin, uAxis, vAxis, du, du + 1.45f, vMid - 0.08f, vMid + 0.08f, BridgeDeckY + 0.004f, BridgeDeckY + 0.020f);
         for (var ju = u0 + 7.5f; ju <= u1 - 7.5f; ju += 7.5f)
             AddOrientedBox(steel, origin, uAxis, vAxis, ju - 0.06f, ju + 0.06f, v0 + curbW, v1 - curbW, BridgeDeckY - 0.005f, BridgeDeckY + 0.012f);
 
@@ -762,6 +804,7 @@ public partial class TerrainBuilder : Node3D
 
     private static StandardMaterial3D BuildWeatheredAsphaltMaterial()
     {
+        // Clean weathered aggregate tarmac & brushed concrete slab seams (zero contour-worm cracks).
         const int S = 256;
         var alb = new byte[S * S * 4];
         var hMap = new float[S * S];
@@ -771,28 +814,27 @@ public partial class TerrainBuilder : Node3D
             {
                 var u = x / (float)S;
                 var v = y / (float)S;
-                var aggregate = PeriodicGradNoise(u * 48f, v * 48f, 48, 701);
+                var fine = PeriodicGradNoise(u * 64f, v * 64f, 64, 701);
+                var med = PeriodicGradNoise(u * 24f, v * 24f, 24, 719);
                 var patch = PeriodicGradNoise(u * 6f, v * 6f, 6, 733);
-                var crackField = MathF.Abs(PeriodicGradNoise(u * 12f, v * 12f, 12, 769) - 0.5f) * 2f;
-                var crack = 1f - Math.Clamp((crackField - 0.01f) / 0.07f, 0f, 1f);
-                var joint = (y % 128 < 3 || x % 128 < 2) ? 0.55f : 0f;
-                var stain = Math.Clamp((PeriodicGradNoise(u * 4f, v * 4f, 4, 809) - 0.48f) * 2.4f, 0f, 1f);
+                var joint = (y % 128 < 2 || x % 128 < 2) ? 0.50f : 0f;
+                var stain = Math.Clamp((PeriodicGradNoise(u * 4f, v * 4f, 4, 809) - 0.45f) * 2.0f, 0f, 1f);
 
-                var h = Math.Clamp(0.45f + (aggregate - 0.5f) * 0.42f + (patch - 0.5f) * 0.16f - crack * 0.36f - joint * 0.25f, 0f, 1f);
-                var shade = (0.24f + aggregate * 0.11f + (patch - 0.5f) * 0.07f) * (1f - crack * 0.42f - joint * 0.28f - stain * 0.18f);
-                var r = shade * 1.03f;
+                var h = Math.Clamp(0.48f + (fine - 0.5f) * 0.34f + (med - 0.5f) * 0.22f + (patch - 0.5f) * 0.12f - joint * 0.28f, 0f, 1f);
+                var shade = (0.25f + fine * 0.08f + med * 0.05f + (patch - 0.5f) * 0.06f) * (1f - joint * 0.28f - stain * 0.16f);
+                var r = shade * 1.02f;
                 var g = shade * 1.02f;
-                var b = shade * 1.00f;
+                var b = shade * 1.01f;
 
                 var i = y * S + x;
                 hMap[i] = h;
-                rMap[i] = Math.Clamp(0.84f - stain * 0.26f - (aggregate - 0.5f) * 0.12f, 0.44f, 0.96f);
+                rMap[i] = Math.Clamp(0.84f - stain * 0.24f - (fine - 0.5f) * 0.10f, 0.46f, 0.96f);
                 alb[i * 4 + 0] = ToByte(r);
                 alb[i * 4 + 1] = ToByte(g);
                 alb[i * 4 + 2] = ToByte(b);
                 alb[i * 4 + 3] = 255;
             }
-        return BuildTriplanarPbr(S, alb, hMap, rMap, metallic: 0.08f, normalStrength: 3.4f, uvScale: 0.22f);
+        return BuildTriplanarPbr(S, alb, hMap, rMap, metallic: 0.08f, normalStrength: 2.6f, uvScale: 0.24f);
     }
 
     private static StandardMaterial3D BuildWeatheredConcreteMaterial()
