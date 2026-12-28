@@ -107,6 +107,8 @@ public partial class TerrainBuilder : Node3D
         }
         """;
 
+    public readonly record struct LandingRamp(Vector2 Origin, Vector2 SeaDir, float HalfWidth, float RunLength);
+
     private MeshInstance3D? _bridgeMesh;
     private GameMap? _map;
     private readonly List<(int Id, bool Broken, long HpRaw)> _lastBridgeState = new();
@@ -117,10 +119,11 @@ public partial class TerrainBuilder : Node3D
     private static StandardMaterial3D? _trimMat;
     private static StandardMaterial3D? _steelMat;
     private static StandardMaterial3D? _lampMat;
+    private static StandardMaterial3D? _dockBeaconMat;
 
-    /// <summary>Build the animated coastal ocean plane and bridge mesh host from the map.
-    /// Call once at boot. Pass bridges so causeways do not paint shoreline foam down their sides.</summary>
-    public void Build(GameMap map, BridgeStore? bridges = null)
+    /// <summary>Build the animated coastal ocean plane, military amphibious landing ramps, and
+    /// bridge mesh host from the map. Call once at boot.</summary>
+    public void Build(GameMap map, BridgeStore? bridges = null, IReadOnlyList<Vector2>? landmarks = null)
     {
         Clear();
         _map = map;
@@ -147,6 +150,21 @@ public partial class TerrainBuilder : Node3D
         };
         AddChild(water);
 
+        var ramps = FindLandingRamps(map, bridges, landmarks);
+        if (ramps.Count > 0)
+        {
+            var rampMesh = BuildLandingRampsMesh(ramps);
+            if (rampMesh != null)
+            {
+                AddChild(new MeshInstance3D
+                {
+                    Name = "NavalLandingRamps",
+                    Mesh = rampMesh,
+                    CastShadow = GeometryInstance3D.ShadowCastingSetting.On,
+                });
+            }
+        }
+
         _bridgeMesh = new MeshInstance3D
         {
             Name = "Bridges",
@@ -156,6 +174,264 @@ public partial class TerrainBuilder : Node3D
         _bridgeInitialized = false;
         _lastBridgeState.Clear();
         UpdateBridges(null);
+    }
+
+    /// <summary>Deterministically finds well-spaced coastal amphibious landing ramp locations on
+    /// solid land shores facing unobstructed open ocean (near bases, radar islands, and center ring
+    /// lobes) so infantry and vehicles have clear visual beachheads to embark/disembark ships.</summary>
+    public static List<LandingRamp> FindLandingRamps(
+        GameMap map, BridgeStore? bridges, IReadOnlyList<Vector2>? landmarks)
+    {
+        var w = map.Width;
+        var h = map.Height;
+        var isBridge = new bool[w * h];
+        for (var y = 0; y < h; y++)
+            for (var x = 0; x < w; x++)
+                if (map.TerrainAt(x, y) == Terrain.Bridge) isBridge[y * w + x] = true;
+        if (bridges != null)
+            foreach (var b in bridges.Bridges)
+                foreach (var c in b.Cells)
+                    if (c.X >= 0 && c.X < w && c.Y >= 0 && c.Y < h)
+                        isBridge[c.Y * w + c.X] = true;
+
+        bool IsSolidLand(int cx, int cy) =>
+            cx >= 0 && cx < w && cy >= 0 && cy < h && map.TerrainAt(cx, cy) == Terrain.Land && !isBridge[cy * w + cx];
+        bool IsOpenWater(int cx, int cy) =>
+            cx >= 0 && cx < w && cy >= 0 && cy < h && map.TerrainAt(cx, cy) == Terrain.Water && !isBridge[cy * w + cx];
+
+        // Quick distance fields to keep ramps well clear of bridges, cliffs, and ore veins.
+        var dWater = new float[w * h];
+        var dBridge = new float[w * h];
+        var dCliff = new float[w * h];
+        var dOre = new float[w * h];
+        for (var y = 0; y < h; y++)
+            for (var x = 0; x < w; x++)
+            {
+                var i = y * w + x;
+                var t = map.TerrainAt(x, y);
+                dWater[i] = (t == Terrain.Water || isBridge[i]) ? 0f : 12f;
+                dBridge[i] = isBridge[i] ? 0f : 14f;
+                dCliff[i] = t == Terrain.Cliff ? 0f : 12f;
+                dOre[i] = map.IsResource(x, y) ? 0f : 12f;
+            }
+        Propagate2D(dWater, w, h);
+        Propagate2D(dBridge, w, h);
+        Propagate2D(dCliff, w, h);
+        Propagate2D(dOre, w, h);
+
+        var candidates = new List<(LandingRamp Ramp, float Score)>();
+        for (var y = 8; y < h - 8; y += 2)
+        {
+            for (var x = 8; x < w - 8; x += 2)
+            {
+                var idx = y * w + x;
+                if (!IsSolidLand(x, y)) continue;
+                if (dWater[idx] < 1.2f || dWater[idx] > 2.6f) continue;
+                if (dBridge[idx] < 9.0f || dCliff[idx] < 3.8f || dOre[idx] < 4.0f) continue;
+
+                // Estimate outward sea normal from surrounding open water cells.
+                float nx = 0f, ny = 0f;
+                for (var dy = -4; dy <= 4; dy++)
+                    for (var dx = -4; dx <= 4; dx++)
+                        if (IsOpenWater(x + dx, y + dy)) { nx += dx; ny += dy; }
+                var nLen = MathF.Sqrt(nx * nx + ny * ny);
+                if (nLen < 3.0f) continue;
+                var seaDir = new Vector2(nx / nLen, ny / nLen);
+                var perpDir = new Vector2(-seaDir.Y, seaDir.X);
+                var origin = new Vector2(x + 0.5f, y + 0.5f);
+
+                // Require clean unobstructed open water channel in front of the ramp (for landing ships!).
+                var waterClear = true;
+                for (var dist = 3.2f; dist <= 10.5f && waterClear; dist += 1.4f)
+                    for (var lat = -3.0f; lat <= 3.01f; lat += 1.5f)
+                    {
+                        var p = origin + seaDir * dist + perpDir * lat;
+                        if (!IsOpenWater((int)MathF.Floor(p.X), (int)MathF.Floor(p.Y)))
+                        { waterClear = false; break; }
+                    }
+                if (!waterClear) continue;
+
+                // Require generous flat land staging pad behind the ramp crest (skips ultra-thin rim ribbons).
+                var landClear = true;
+                for (var dist = 0.0f; dist <= 5.8f && landClear; dist += 1.2f)
+                    for (var lat = -2.8f; lat <= 2.81f; lat += 1.4f)
+                    {
+                        var p = origin - seaDir * dist + perpDir * lat;
+                        var px = (int)MathF.Floor(p.X);
+                        var py = (int)MathF.Floor(p.Y);
+                        if (!IsSolidLand(px, py) || dCliff[py * w + px] < 2.2f)
+                        { landClear = false; break; }
+                    }
+                if (!landClear) continue;
+
+                // Score: favor ramps near strategic landmarks (bases, radar outposts, center ring) and wide coasts.
+                var score = 10.0f + MathF.Min(dBridge[idx], 14f) * 0.4f;
+                if (landmarks != null && landmarks.Count > 0)
+                {
+                    var minLm = float.MaxValue;
+                    foreach (var lm in landmarks)
+                    {
+                        var d = origin.DistanceTo(lm);
+                        if (d < minLm) minLm = d;
+                    }
+                    // Ideal distance from a base/radar/oil-rig hub: 10..34m
+                    if (minLm >= 9f && minLm <= 36f)
+                        score += 24f - MathF.Abs(minLm - 20f) * 0.65f;
+                    else if (minLm < 9f)
+                        score -= 10f;
+                }
+                // Favor sheltered interior bays facing toward map center slightly over map-edge backsides.
+                var toCenter = (new Vector2(w * 0.5f, h * 0.5f) - origin).Normalized();
+                score += seaDir.Dot(toCenter) * 4.5f;
+
+                candidates.Add((new LandingRamp(origin, seaDir, HalfWidth: 3.1f, RunLength: 9.2f), score));
+            }
+        }
+
+        candidates.Sort((a, b) => b.Score.CompareTo(a.Score));
+        var chosen = new List<LandingRamp>();
+        const float minSpacing = 36.0f;
+        foreach (var (ramp, _) in candidates)
+        {
+            if (chosen.Count >= 12) break;
+            var tooClose = false;
+            foreach (var existing in chosen)
+                if (ramp.Origin.DistanceTo(existing.Origin) < minSpacing)
+                { tooClose = true; break; }
+            if (!tooClose) chosen.Add(ramp);
+        }
+        return chosen;
+    }
+
+    private static void Propagate2D(float[] dist, int w, int h)
+    {
+        const float diag = 1.41421356f;
+        for (var y = 0; y < h; y++)
+            for (var x = 0; x < w; x++)
+            {
+                var d = dist[y * w + x];
+                if (x > 0) d = MathF.Min(d, dist[y * w + x - 1] + 1f);
+                if (y > 0) d = MathF.Min(d, dist[(y - 1) * w + x] + 1f);
+                if (x > 0 && y > 0) d = MathF.Min(d, dist[(y - 1) * w + x - 1] + diag);
+                if (x + 1 < w && y > 0) d = MathF.Min(d, dist[(y - 1) * w + x + 1] + diag);
+                dist[y * w + x] = d;
+            }
+        for (var y = h - 1; y >= 0; y--)
+            for (var x = w - 1; x >= 0; x--)
+            {
+                var d = dist[y * w + x];
+                if (x + 1 < w) d = MathF.Min(d, dist[y * w + x + 1] + 1f);
+                if (y + 1 < h) d = MathF.Min(d, dist[(y + 1) * w + x] + 1f);
+                if (x + 1 < w && y + 1 < h) d = MathF.Min(d, dist[(y + 1) * w + x + 1] + diag);
+                if (x > 0 && y + 1 < h) d = MathF.Min(d, dist[(y + 1) * w + x - 1] + diag);
+                dist[y * w + x] = d;
+            }
+    }
+
+    /// <summary>Builds heavy reinforced-concrete & ribbed-steel military amphibious landing slipways
+    /// sloping smoothly from island ground (y=0.0m) down into the ocean (y=-3.95m) with concrete
+    /// flank walls, yellow/black hazard trim, steel traction ribs, mooring bollards, and glowing
+    /// marine embarkation beacons.</summary>
+    private static ArrayMesh? BuildLandingRampsMesh(List<LandingRamp> ramps)
+    {
+        if (ramps.Count == 0) return null;
+        EnsureBridgeMaterials();
+
+        var deck = new SurfaceTool();
+        var curb = new SurfaceTool();
+        var trim = new SurfaceTool();
+        var steel = new SurfaceTool();
+        var beacon = new SurfaceTool();
+        deck.Begin(Mesh.PrimitiveType.Triangles);
+        curb.Begin(Mesh.PrimitiveType.Triangles);
+        trim.Begin(Mesh.PrimitiveType.Triangles);
+        steel.Begin(Mesh.PrimitiveType.Triangles);
+        beacon.Begin(Mesh.PrimitiveType.Triangles);
+
+        foreach (var r in ramps)
+        {
+            var origin = new Vector3(r.Origin.X, 0f, r.Origin.Y);
+            var uAxis = new Vector3(r.SeaDir.X, 0f, r.SeaDir.Y);         // +u points out to sea
+            var vAxis = new Vector3(-r.SeaDir.Y, 0f, r.SeaDir.X);        // lateral width
+            var uStart = -1.2f;
+            var uEnd = uStart + r.RunLength;                             // +8.0m out into ocean
+            var yTop = 0.04f;
+            var yBot = WaterLevel - 0.58f;                               // -3.98m submerged cleanly
+            var hw = r.HalfWidth;                                        // 3.1m -> 6.2m wide slipway
+
+            // 1. Solid sloped concrete slipway wedge descending into the ocean floor (-6.8m base).
+            AddSlopedBlock(deck, origin, uAxis, vAxis, uStart, uEnd, -hw + 0.34f, hw - 0.34f, yTop, yBot, -6.8f);
+            // Flat concrete staging apron at the top land threshold + bolted steel entry seam.
+            AddOrientedBox(deck, origin, uAxis, vAxis, uStart - 1.15f, uStart + 0.05f, -hw, hw, -0.45f, yTop);
+            AddOrientedBox(steel, origin, uAxis, vAxis, uStart - 0.12f, uStart + 0.12f, -hw + 0.30f, hw - 0.30f, yTop - 0.01f, yTop + 0.03f);
+
+            // 2. Flanking heavy concrete seawall guide curbs + yellow/black marine hazard stripes.
+            const float wallW = 0.42f;
+            AddSlopedBlock(curb, origin, uAxis, vAxis, uStart - 0.6f, uEnd - 0.2f, -hw, -hw + wallW, yTop + 0.36f, yBot + 0.48f, -6.8f);
+            AddSlopedBlock(curb, origin, uAxis, vAxis, uStart - 0.6f, uEnd - 0.2f, hw - wallW, hw, yTop + 0.36f, yBot + 0.48f, -6.8f);
+            AddSlopedBlock(trim, origin, uAxis, vAxis, uStart - 0.3f, uEnd - 0.6f, -hw + 0.08f, -hw + wallW - 0.08f, yTop + 0.41f, yBot + 0.53f, yTop + 0.34f, yBot + 0.46f);
+            AddSlopedBlock(trim, origin, uAxis, vAxis, uStart - 0.3f, uEnd - 0.6f, hw - wallW + 0.08f, hw - 0.08f, yTop + 0.41f, yBot + 0.53f, yTop + 0.34f, yBot + 0.46f);
+
+            // 3. Horizontal anti-slip steel traction cleats down the entire slipway for tanks & infantry.
+            const int ribs = 9;
+            for (var k = 1; k <= ribs; k++)
+            {
+                var f = k / (float)(ribs + 1);
+                var ru = uStart + (uEnd - uStart) * f;
+                var ry = yTop + (yBot - yTop) * f;
+                AddOrientedBox(steel, origin, uAxis, vAxis, ru - 0.07f, ru + 0.07f, -hw + 0.52f, hw - 0.52f, ry - 0.02f, ry + 0.055f);
+            }
+
+            // 4. Twin head pylons at island crest + twin tall marine dock fender pylons at the waterline
+            //    with steel mooring bollards and glowing emerald-teal naval embarkation beacons!
+            foreach (var sv in new[] { -hw + 0.21f, hw - 0.21f })
+            {
+                // Top ramp entry bollard post
+                AddOrientedBox(curb, origin, uAxis, vAxis, uStart - 0.95f, uStart - 0.25f, sv - 0.24f, sv + 0.24f, -0.5f, yTop + 0.92f);
+                AddOrientedBox(trim, origin, uAxis, vAxis, uStart - 0.97f, uStart - 0.23f, sv - 0.26f, sv + 0.26f, yTop + 0.42f, yTop + 0.56f);
+                AddOrientedBox(beacon, origin, uAxis, vAxis, uStart - 0.72f, uStart - 0.48f, sv - 0.12f, sv + 0.12f, yTop + 0.92f, yTop + 1.08f);
+
+                // Waterline marine mooring pier bollard & navigation beacon rising out of WaterLevel (-3.40m)
+                var uDock = uEnd - 0.65f;
+                AddOrientedBox(steel, origin, uAxis, vAxis, uDock - 0.36f, uDock + 0.36f, sv - 0.32f, sv + 0.32f, -7.2f, WaterLevel + 1.25f);
+                AddOrientedBox(trim, origin, uAxis, vAxis, uDock - 0.40f, uDock + 0.40f, sv - 0.36f, sv + 0.36f, WaterLevel - 0.12f, WaterLevel + 0.34f);
+                AddOrientedBox(steel, origin, uAxis, vAxis, uDock - 0.42f, uDock + 0.42f, sv - 0.38f, sv + 0.38f, WaterLevel + 1.25f, WaterLevel + 1.38f);
+                AddOrientedBox(beacon, origin, uAxis, vAxis, uDock - 0.15f, uDock + 0.15f, sv - 0.15f, sv + 0.15f, WaterLevel + 1.38f, WaterLevel + 1.62f);
+
+                // Mid-ramp steel tie-off mooring bollard
+                var uMid = uStart + (uEnd - uStart) * 0.52f;
+                var yMid = yTop + (yBot - yTop) * 0.52f;
+                AddOrientedBox(steel, origin, uAxis, vAxis, uMid - 0.16f, uMid + 0.16f, sv - 0.16f, sv + 0.16f, yMid + 0.36f, yMid + 0.72f);
+                AddOrientedBox(steel, origin, uAxis, vAxis, uMid - 0.22f, uMid + 0.22f, sv - 0.22f, sv + 0.22f, yMid + 0.66f, yMid + 0.76f);
+            }
+        }
+
+        var mesh = new ArrayMesh();
+        deck.GenerateNormals(); deck.SetMaterial(_deckMat!); deck.Commit(mesh);
+        curb.GenerateNormals(); curb.SetMaterial(_curbMat!); curb.Commit(mesh);
+        trim.GenerateNormals(); trim.SetMaterial(_trimMat!); trim.Commit(mesh);
+        steel.GenerateNormals(); steel.SetMaterial(_steelMat!); steel.Commit(mesh);
+        beacon.GenerateNormals(); beacon.SetMaterial(_dockBeaconMat!); beacon.Commit(mesh);
+        return mesh;
+    }
+
+    private static void AddSlopedBlock(
+        SurfaceTool st, Vector3 origin, Vector3 uAxis, Vector3 vAxis,
+        float u0, float u1, float v0, float v1, float yTop0, float yTop1, float yBase)
+        => AddSlopedBlock(st, origin, uAxis, vAxis, u0, u1, v0, v1, yTop0, yTop1, yBase, yBase);
+
+    private static void AddSlopedBlock(
+        SurfaceTool st, Vector3 origin, Vector3 uAxis, Vector3 vAxis,
+        float u0, float u1, float v0, float v1, float yTop0, float yTop1, float yBot0, float yBot1)
+    {
+        Vector3 P(float u, float v, float y) => origin + uAxis * u + vAxis * v + new Vector3(0f, y, 0f);
+        var b00 = P(u0, v0, yBot0); var b10 = P(u1, v0, yBot1); var b11 = P(u1, v1, yBot1); var b01 = P(u0, v1, yBot0);
+        var t00 = P(u0, v0, yTop0); var t10 = P(u1, v0, yTop1); var t11 = P(u1, v1, yTop1); var t01 = P(u0, v1, yTop0);
+        Quad(st, t00, t10, t11, t01); // sloped top
+        Quad(st, t10, t00, b00, b10); // -V side
+        Quad(st, t01, t11, b11, b01); // +V side
+        Quad(st, t00, t01, b01, b00); // u0 end
+        Quad(st, t11, t10, b10, b11); // u1 end
     }
 
     /// <summary>Rebuild the 3D bridge mesh if any bridge's state changed. Pass the live BridgeStore;
@@ -903,6 +1179,14 @@ public partial class TerrainBuilder : Node3D
             EmissionEnabled = true,
             Emission = new Color(1.0f, 0.78f, 0.36f),
             EmissionEnergyMultiplier = 2.6f,
+            Roughness = 0.20f,
+        };
+        _dockBeaconMat = new StandardMaterial3D
+        {
+            AlbedoColor = new Color(0.28f, 0.96f, 0.76f),
+            EmissionEnabled = true,
+            Emission = new Color(0.18f, 0.92f, 0.68f),
+            EmissionEnergyMultiplier = 2.8f,
             Roughness = 0.20f,
         };
     }

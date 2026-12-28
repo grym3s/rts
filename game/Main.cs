@@ -124,7 +124,7 @@ public partial class Main : Node3D
         // --- 3D presentation ---
         _terrain = new TerrainBuilder { Name = "Terrain" };
         AddChild(_terrain);
-        _terrain.Build(_map, _bridges);
+        _terrain.Build(_map, _bridges, landmarks);
 
         _terrain3d = new Terrain3DBuilder { Name = "Terrain3D" };
         AddChild(_terrain3d);
@@ -132,9 +132,12 @@ public partial class Main : Node3D
 
         if (!_lineup)
         {
+            var propExclusions = new List<Vector2>(landmarks);
+            foreach (var r in TerrainBuilder.FindLandingRamps(_map, _bridges, landmarks))
+                propExclusions.Add(r.Origin - r.SeaDir * 1.5f);
             var props = new WorldPropsBuilder { Name = "WorldProps" };
             AddChild(props);
-            props.Build(_map, landmarks);
+            props.Build(_map, propExclusions);
         }
 
         _veins = new VeinVisuals { Name = "Veins" };

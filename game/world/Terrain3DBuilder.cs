@@ -106,6 +106,8 @@ public partial class Terrain3DBuilder : Node3D
 
         bool IsSolidLand(int cx, int cy) => map.TerrainAt(cx, cy) == Terrain.Land && !isBridgeCell[cy * w + cx];
 
+        var landingRamps = TerrainBuilder.FindLandingRamps(map, bridges, landmarkCenters);
+
         // Cell distance fields for organic beaches, cliffs, roads, and bridge abutments.
         var distToWater = ComputeDistanceField(w, h, (x, y) => map.TerrainAt(x, y) == Terrain.Water || isBridgeCell[y * w + x], 14);
         var distToLand = ComputeDistanceField(w, h, IsSolidLand, 14);
@@ -113,7 +115,7 @@ public partial class Terrain3DBuilder : Node3D
         var distToNonCliff = ComputeDistanceField(w, h, (x, y) => map.TerrainAt(x, y) != Terrain.Cliff, 10);
         var distToBridge = ComputeDistanceField(w, h, (x, y) => isBridgeCell[y * w + x], 10);
         var distToOre = ComputeResourceDistanceField(map, 10);
-        var distToRoad = ComputeRoadDistanceField(map, isBridgeCell, distToWater, distToCliff, landmarkCenters);
+        var distToRoad = ComputeRoadDistanceField(map, isBridgeCell, distToWater, distToCliff, landmarkCenters, landingRamps);
 
         // Build smooth sub-cell occupancy fields so coastlines and cliff bases follow true curved
         // iso-contours (zero 1-meter grid stepping!).
@@ -253,6 +255,39 @@ public partial class Terrain3DBuilder : Node3D
                 }
             }
             (finalHeights, tmpHeights) = (tmpHeights, finalHeights);
+        }
+
+        // Carve smooth recessed slipway notches into the coastal bluffs right under every naval
+        // landing ramp so the concrete slipway deck merges cleanly with zero bluff clipping.
+        if (landingRamps.Count > 0)
+        {
+            for (var vy = 0; vy < vh; vy++)
+            {
+                var wy = vy * (float)VertexSpacing;
+                for (var vx = 0; vx < vw; vx++)
+                {
+                    var wx = vx * (float)VertexSpacing;
+                    var idx = vy * vw + vx;
+                    foreach (var r in landingRamps)
+                    {
+                        var dx = wx - r.Origin.X;
+                        var dy = wy - r.Origin.Y;
+                        if (dx * dx + dy * dy > 160f) continue;
+                        var along = dx * r.SeaDir.X + dy * r.SeaDir.Y;
+                        var perp = MathF.Abs(-dx * r.SeaDir.Y + dy * r.SeaDir.X);
+                        if (along < -2.6f || along > r.RunLength + 1.2f || perp > r.HalfWidth + 2.8f) continue;
+
+                        var f = Math.Clamp((along + 1.2f) / r.RunLength, 0f, 1f);
+                        var rampSurfY = Lerp(0.02f, TerrainBuilder.WaterLevel - 0.65f, f);
+                        var targetY = along < -1.2f ? LandHeight : rampSurfY - 0.30f;
+                        var wPerp = 1f - Smoothstep(r.HalfWidth + 0.55f, r.HalfWidth + 3.0f, perp);
+                        var wAlong = Smoothstep(-2.6f, -1.2f, along) * (1f - Smoothstep(r.RunLength - 0.4f, r.RunLength + 1.2f, along));
+                        var wBlend = wPerp * wAlong;
+                        if (wBlend > 0.001f)
+                            finalHeights[idx] = Lerp(finalHeights[idx], targetY, wBlend);
+                    }
+                }
+            }
         }
 
         var heightImg = Image.CreateEmpty(vw, vh, false, Image.Format.Rf);
@@ -437,7 +472,8 @@ public partial class Terrain3DBuilder : Node3D
     /// <summary>Computes natural worn tactical dirt/gravel road corridors connecting bridge landings
     /// to nearby island hubs, ore fields, and neutral landmarks.</summary>
     private static float[] ComputeRoadDistanceField(
-        GameMap map, bool[] isBridgeCell, float[] distToWater, float[] distToCliff, IReadOnlyList<Vector2>? landmarkCenters)
+        GameMap map, bool[] isBridgeCell, float[] distToWater, float[] distToCliff,
+        IReadOnlyList<Vector2>? landmarkCenters, IReadOnlyList<TerrainBuilder.LandingRamp>? landingRamps = null)
     {
         var w = map.Width;
         var h = map.Height;
@@ -486,9 +522,12 @@ public partial class Terrain3DBuilder : Node3D
                 if (cnt > 0) landings.Add(new Vector2(sx / cnt, sy / cnt));
             }
 
-        // 2. Collect island hub targets: ore field centroids + passed landmarks (start pads, oil rig, radars).
+        // 2. Collect island hub targets: ore field centroids, naval landing ramp crests, and passed landmarks.
         var hubs = new List<Vector2>();
         if (landmarkCenters != null) hubs.AddRange(landmarkCenters);
+        if (landingRamps != null)
+            foreach (var r in landingRamps)
+                hubs.Add(r.Origin - r.SeaDir * 2.0f);
 
         var oreVis = new bool[w * h];
         for (var y = 0; y < h; y++)
