@@ -65,6 +65,7 @@ public partial class BastionHud : Node
     private Vector2I _mapRasterSize = Vector2I.Zero;
     private int _mapUploadedVersion = -1;
     private string _armedShown = "?";
+    private string _sidebarModeShown = "?";
     private string _disabledShown = "?";
     private double _alertLeft;
     private bool _strikeReady;
@@ -105,6 +106,8 @@ public partial class BastionHud : Node
         On(_hud, "selected_unit_pressed", Callable.From<int>(i => { if (i < _shownIds.Count) Selection.SelectAll(new[] { _shownIds[i] }); }));
         On(_hud, "garrison_slot_pressed", Callable.From<int>(pid => { if (_garrisonHolderId != EntityId.None) Bridge.UnloadPassenger(_garrisonHolderId, new EntityId(pid)); }));
         On(_hud, "unload_all_pressed", Callable.From(() => { if (_garrisonHolderId != EntityId.None) Bridge.UnloadHolder(_garrisonHolderId); }));
+        On(_hud, "stance_selected", Callable.From<int>(s => Bridge.SetStance((UnitStance)s)));
+        On(_hud, "spacing_selected", Callable.From<int>(s => Bridge.SetSpacing((UnitSpacing)s)));
         On(_hud, "objectives_pressed", Callable.From(() => Say("Destroy every enemy building and every vehicle that can set up a new base")));
         On(_hud, "menu_pressed", Callable.From(MenuPressed));
         On(_hud, "repair_pressed", Callable.From(Repair));
@@ -116,6 +119,8 @@ public partial class BastionHud : Node
         On(_screens, "quit_pressed", Callable.From(() => Bridge.Model.Quit()));
 
         Orders.Strike = Fire;
+        Orders.SellTarget = OnSellClicked;
+        Orders.PowerTarget = OnPowerClicked;
         Bridge.PlaceRefused = verdict => Say(Refusal(verdict), "danger");
         Bridge.Model.Changed += Apply;
     }
@@ -167,9 +172,34 @@ public partial class BastionHud : Node
             ArmedOrder.Strike => Strike,
             _ => Orders.QueueOrders ? Queue : "",
         };
-        if (armed == _armedShown) return;
-        _armedShown = armed;
-        _hud.Call("set_active_command", armed);
+        if (armed != _armedShown)
+        {
+            _armedShown = armed;
+            _hud.Call("set_active_command", armed);
+        }
+        var sidebarMode = Orders.Armed switch
+        {
+            ArmedOrder.Sell => "sell",
+            ArmedOrder.Power => "power",
+            _ => "",
+        };
+        var eligible = BuildingOrders.Eligible(SelectedOwn(), Player);
+        var sellTip = sidebarMode == "sell"
+            ? "Sell mode active: left-click a finished building to sell (Right-click / Esc to cancel)"
+            : eligible.Count > 0
+                ? $"Sell selected building (+{eligible.Sum(u => ProductionSystem.SellRefund(Bridge.Buildings, u)):N0} credits, Del)"
+                : "Sell a building (click a building after pressing, or select one first)";
+        var powerTip = sidebarMode == "power"
+            ? "Power mode active: left-click a finished building to switch off/on (Right-click / Esc to cancel)"
+            : eligible.Count > 0
+                ? (BuildingOrders.SwitchesOn(eligible) ? "Switch selected building back on (P)" : "Switch selected building off (P)")
+                : "Switch building power off/on (click a building after pressing, or select one first)";
+        var sidebarKey = $"{sidebarMode}|{sellTip}|{powerTip}";
+        if (sidebarKey != _sidebarModeShown)
+        {
+            _sidebarModeShown = sidebarKey;
+            _hud.Call("set_sidebar_mode", sidebarMode, sellTip, powerTip);
+        }
     }
 
     // --- the player's clicks ---
@@ -223,8 +253,83 @@ public partial class BastionHud : Node
 
     private void ForBuildings(HudAbility what)
     {
-        if (BuildingOrders.Eligible(SelectedOwn(), Player).Count > 0) Bridge.Model.UseAbility(what);
-        else Say("Click one of your finished buildings first");
+        if (Bridge.Placing != null) Bridge.CancelPlacing();
+        var ownSel = SelectedOwn();
+        var eligible = BuildingOrders.Eligible(ownSel, Player);
+        if (eligible.Count > 0)
+        {
+            if (what == HudAbility.Sell)
+            {
+                var refund = eligible.Sum(u => ProductionSystem.SellRefund(Bridge.Buildings, u));
+                var label = eligible.Count == 1 ? NameOf(eligible[0]) : $"{eligible.Count} buildings";
+                Bridge.Model.UseAbility(HudAbility.Sell);
+                Say($"Selling {label} (+{refund:N0} credits)");
+            }
+            else if (what == HudAbility.Power)
+            {
+                var turningOn = BuildingOrders.SwitchesOn(eligible);
+                var label = eligible.Count == 1 ? NameOf(eligible[0]) : $"{eligible.Count} buildings";
+                Bridge.Model.UseAbility(HudAbility.Power);
+                Say(turningOn ? $"{label} switched on" : $"{label} switched off");
+            }
+            else
+            {
+                Bridge.Model.UseAbility(what);
+            }
+            return;
+        }
+        if (ownSel.FirstOrDefault(u => u.Building is { ConstructionRemaining: > 0 }) is { } buildingSite)
+        {
+            Say($"Wait for {NameOf(buildingSite)} to finish building first");
+            return;
+        }
+        if (what == HudAbility.Sell)
+        {
+            Orders.Arm(ArmedOrder.Sell);
+            Say(Orders.Armed == ArmedOrder.Sell
+                ? "Sell mode: click one of your finished buildings to sell (Right-click or Esc to cancel)"
+                : "Sell mode cancelled");
+        }
+        else if (what == HudAbility.Power)
+        {
+            Orders.Arm(ArmedOrder.Power);
+            Say(Orders.Armed == ArmedOrder.Power
+                ? "Power mode: click one of your finished buildings to switch off/on (Right-click or Esc to cancel)"
+                : "Power mode cancelled");
+        }
+    }
+
+    private void OnSellClicked(Unit? target)
+    {
+        if (target == null || target.Building == null || target.Faction != Player)
+        {
+            Say("Click one of your own finished buildings to sell", "danger");
+            return;
+        }
+        if (target.Building.ConstructionRemaining > 0)
+        {
+            Say($"Wait for {NameOf(target)} to finish building before selling");
+            return;
+        }
+        if (target.Building.SellLeft > 0) return;
+        var refund = ProductionSystem.SellRefund(Bridge.Buildings, target);
+        if (Bridge.SellBuilding(target))
+            Say($"Selling {NameOf(target)} (+{refund:N0} credits)");
+        else
+            Say($"{NameOf(target)} cannot be sold", "danger");
+    }
+
+    private void OnPowerClicked(Unit? target)
+    {
+        if (target == null || target.Building == null || target.Faction != Player)
+        {
+            Say("Click one of your own finished buildings to toggle power", "danger");
+            return;
+        }
+        if (Bridge.ToggleBuildingPower(target, out var on))
+            Say(on ? $"{NameOf(target)} switched on" : $"{NameOf(target)} switched off");
+        else
+            Say($"{NameOf(target)} power cannot be toggled right now", "danger");
     }
 
     private void Repair()
@@ -388,6 +493,19 @@ public partial class BastionHud : Node
         else
         {
             _garrisonHolderId = EntityId.None;
+        }
+        var ownMobile = units.Where(u => u.Faction == Player && u.Building == null).ToList();
+        if (ownMobile.Count > 0)
+        {
+            var firstStance = ownMobile[0].Stance;
+            var stance = ownMobile.All(u => u.Stance == firstStance) ? (int)firstStance : -1;
+            var firstSpacing = ownMobile[0].Spacing;
+            var spacing = ownMobile.All(u => u.Spacing == firstSpacing) ? (int)firstSpacing : -1;
+            info["tactics"] = new GDict
+            {
+                ["stance"] = stance,
+                ["spacing"] = spacing,
+            };
         }
         _hud.Call("set_selection", info);
     }

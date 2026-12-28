@@ -54,6 +54,8 @@ public sealed class UnitStore
             if (u.RebuildLeft != 0) h = (h ^ (ulong)(uint)u.RebuildLeft ^ 0x2EB1UL) * 1099511628211UL;
             if (u.ChargeLeft != 0) h = (h ^ (ulong)(uint)u.ChargeLeft ^ 0xC4A2UL) * 1099511628211UL;
             if (u.HoldProgress != 0) h = (h ^ (ulong)(uint)u.HoldProgress ^ ((ulong)(uint)u.HoldFaction << 32) ^ 0x401DUL) * 1099511628211UL;
+            if (u.Stance != UnitStance.Guard) h = (h ^ (ulong)(byte)u.Stance ^ 0x57A4UL) * 1099511628211UL;
+            if (u.Spacing != UnitSpacing.Normal) h = (h ^ (ulong)(byte)u.Spacing ^ 0x5BACUL) * 1099511628211UL;
             if (u.StrikeTick != 0)
             {
                 h = (h ^ (ulong)(uint)u.StrikeTick ^ 0x5721UL) * 1099511628211UL;
@@ -77,6 +79,23 @@ public sealed record UnitProfile(int Faction, Fix64 Hp, Fix64 Sight,
     bool Conscriptable = false, bool Detonates = false, bool Phases = false, bool CannotCapture = false,
     bool MindControl = false, bool RepairsStructures = false, Abilities? Ability = null,
     Fix64? TurnRate = null);
+
+/// <summary>Per-unit engagement stance (default Guard matches T05 behavior).</summary>
+public enum UnitStance : byte
+{
+    Guard = 0,
+    HoldPosition = 1,
+    Aggressive = 2,
+    HoldFire = 3,
+}
+
+/// <summary>Formation grid spacing preset for multi-unit movement and reforming (default Normal = 2 cells).</summary>
+public enum UnitSpacing : byte
+{
+    Normal = 0,
+    Tight = 1,
+    Spread = 2,
+}
 
 /// <summary>T28: faction index of unowned map structures (the oil derrick). Nobody's enemy:
 /// never targeted, never counted by the match, captured by an engineer touch.</summary>
@@ -236,6 +255,10 @@ public sealed class Unit
     public bool Returning { get; set; }
     /// <summary>Where a guarding unit was standing when it engaged.</summary>
     public FixVec2 GuardAnchor { get; set; }
+    /// <summary>Engagement stance (Guard / HoldPosition / Aggressive / HoldFire).</summary>
+    public UnitStance Stance { get; set; } = UnitStance.Guard;
+    /// <summary>Formation spacing preset (Normal / Tight / Spread).</summary>
+    public UnitSpacing Spacing { get; set; } = UnitSpacing.Normal;
 
     public Unit(EntityId id, FixVec2 position, Fix64 speed, Fix64 radius, UnitProfile? profile = null)
     {

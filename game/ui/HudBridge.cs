@@ -501,6 +501,52 @@ public partial class HudBridge : Node
         Refresh();
     }
 
+    /// <summary>Sets engagement stance for all selected own mobile units.</summary>
+    public void SetStance(UnitStance stance)
+    {
+        var ids = SelectedIds().Select(id => Units.Find(new EntityId(id)))
+            .Where(u => u != null && u.Faction == PlayerFaction && u.Hp.Raw > 0 && u.Building == null && u.Inside == EntityId.None)
+            .Select(u => u!.Id).ToArray();
+        if (ids.Length == 0) return;
+        Emit(new StanceCommand(World.Tick, PlayerFaction, ids, stance));
+        UiSound?.Invoke("order");
+        Refresh();
+    }
+
+    /// <summary>Sets formation spacing for all selected own mobile units (and reforms multi-unit groups).</summary>
+    public void SetSpacing(UnitSpacing spacing)
+    {
+        var ids = SelectedIds().Select(id => Units.Find(new EntityId(id)))
+            .Where(u => u != null && u.Faction == PlayerFaction && u.Hp.Raw > 0 && u.Building == null && u.Inside == EntityId.None)
+            .Select(u => u!.Id).ToArray();
+        if (ids.Length == 0) return;
+        Emit(new SpacingCommand(World.Tick, PlayerFaction, ids, spacing));
+        UiSound?.Invoke("order");
+        Refresh();
+    }
+
+    /// <summary>Sells a specific eligible own building immediately (used by Sell mode).</summary>
+    public bool SellBuilding(Unit building)
+    {
+        if (!ProductionSystem.CanSell(building, PlayerFaction)) return false;
+        Emit(new SellCommand(World.Tick, PlayerFaction, building.Id));
+        UiSound?.Invoke("ability");
+        Refresh();
+        return true;
+    }
+
+    /// <summary>Switches a specific eligible own building off or on (used by Power mode).</summary>
+    public bool ToggleBuildingPower(Unit building, out bool turnedOn)
+    {
+        turnedOn = false;
+        if (!ProductionSystem.CanSell(building, PlayerFaction)) return false;
+        turnedOn = building.Building!.Off;
+        Emit(new SwitchCommand(World.Tick, PlayerFaction, building.Id, turnedOn));
+        UiSound?.Invoke("ability");
+        Refresh();
+        return true;
+    }
+
     private void UseAbility(HudAbility ability)
     {
         var sel = SelectedIds().Select(id => Units.Find(new EntityId(id)))

@@ -22,6 +22,8 @@ signal power_toggle_pressed
 signal selected_unit_pressed(index: int)  # clicked a unit in the selection grid
 signal garrison_slot_pressed(passenger_id: int)  # clicked an occupied garrison/cargo slot to unload that unit
 signal unload_all_pressed  # clicked Unload All in the garrison/cargo header
+signal stance_selected(stance: int)  # 0=Guard, 1=HoldPosition, 2=Aggressive, 3=HoldFire
+signal spacing_selected(spacing: int)  # 0=Normal, 1=Tight, 2=Spread
 
 const SIDEBAR_W := 384
 var MINIMAP_TEXTURE: Texture2D = UIStyle.art("tripoint_minimap.jpg")
@@ -159,6 +161,10 @@ var _garrison_unload_btn: Button
 var _garrison_grid: GridContainer
 var _garrison_shows := ""
 var _garrison_slot_bars := {}
+var _tactics_panel: PanelContainer
+var _stance_buttons := {}  # int stance -> Button
+var _spacing_buttons := {}  # int spacing -> Button
+var _sidebar_buttons := {}  # "repair"/"sell"/"power" -> Button
 var _sel_rank: VBoxContainer
 var _portrait_icon: TextureRect
 
@@ -200,6 +206,9 @@ func set_faction(fname: String, rebuild: bool = true) -> void:
 		_grid_shows = ""
 		_garrison_shows = ""
 		_garrison_slot_bars.clear()
+		_stance_buttons.clear()
+		_spacing_buttons.clear()
+		_sidebar_buttons.clear()
 		_build_vignette()
 		_build_top_bar()
 		_build_event_feed()
@@ -288,6 +297,24 @@ func set_active_control_group(group: int) -> void:
 	_refresh_groups()
 
 
+## Highlights Sell or Power in the right sidebar when armed, and updates their tooltips.
+func set_sidebar_mode(mode: String, sell_tip: String = "", power_tip: String = "") -> void:
+	var keys := [["repair", "wrench"], ["sell", "credits"], ["power", "power"]]
+	for k in keys:
+		var id: String = k[0]
+		if not _sidebar_buttons.has(id):
+			continue
+		var b: Button = _sidebar_buttons[id]
+		var on := id == mode
+		b.icon = UIStyle.icon(k[1], accent if on else UIStyle.TEXT, 18, 2.0)
+		UIStyle.style_button(b, UIStyle.SEL_BG if on else UIStyle.PANEL, accent if on else UIStyle.LINE_3, 2 if on else 1)
+		b.add_theme_color_override("font_color", accent if on else UIStyle.TEXT)
+	if _sidebar_buttons.has("sell") and sell_tip != "":
+		(_sidebar_buttons["sell"] as Button).tooltip_text = sell_tip
+	if _sidebar_buttons.has("power") and power_tip != "":
+		(_sidebar_buttons["power"] as Button).tooltip_text = power_tip
+
+
 func set_active_command(command: String) -> void:
 	_active_command = command
 	_refresh_commands()
@@ -329,6 +356,12 @@ func set_selection(info: Dictionary) -> void:
 		_garrison_panel.visible = false
 		_sel_grid.visible = true
 		_fill_selection_grid(healths, icon_path, str(info.get("name", "")))
+	if info.has("tactics") and info["tactics"] is Dictionary:
+		_tactics_panel.visible = true
+		var t: Dictionary = info["tactics"]
+		_refresh_tactics(int(t.get("stance", 0)), int(t.get("spacing", 0)))
+	else:
+		_tactics_panel.visible = false
 
 
 func clear_selection() -> void:
@@ -848,6 +881,78 @@ func _build_selection_panel() -> void:
 	_garrison_panel.add_child(_garrison_grid)
 	row.add_child(_garrison_panel)
 
+	# Unit stance & formation spacing strip (visible when friendly mobile units are selected)
+	_tactics_panel = PanelContainer.new()
+	_tactics_panel.name = "TacticsPanel"
+	_tactics_panel.custom_minimum_size = Vector2(210, 192)
+	var tbox := UIStyle.box(UIStyle.PANEL_DEEP, UIStyle.LINE_2, 1, 2)
+	tbox.content_margin_left = 10
+	tbox.content_margin_right = 10
+	tbox.content_margin_top = 8
+	tbox.content_margin_bottom = 8
+	_tactics_panel.add_theme_stylebox_override("panel", tbox)
+	_tactics_panel.visible = false
+	var tcol := VBoxContainer.new()
+	tcol.add_theme_constant_override("separation", 6)
+	tcol.add_child(UIStyle.caption("STANCE", 11, UIStyle.TEXT_MUTED, 2))
+	var sgrid := GridContainer.new()
+	sgrid.columns = 2
+	sgrid.add_theme_constant_override("h_separation", 5)
+	sgrid.add_theme_constant_override("v_separation", 5)
+	var stances := [
+		[2, "Aggressive", "Aggressive: pursue enemies freely without returning"],
+		[0, "Guard", "Guard (default): defend area and return after chasing"],
+		[1, "Hold Pos", "Hold Position (H): shoot enemies in range, never chase"],
+		[3, "Hold Fire", "Hold Fire: stay passive unless ordered to attack"],
+	]
+	for st in stances:
+		var sid: int = st[0]
+		var sb := Button.new()
+		sb.text = st[1]
+		sb.tooltip_text = st[2]
+		sb.custom_minimum_size = Vector2(0, 32)
+		sb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sb.add_theme_font_size_override("font_size", 12)
+		sb.focus_mode = Control.FOCUS_NONE
+		sb.pressed.connect(func(): stance_selected.emit(sid))
+		sgrid.add_child(sb)
+		_stance_buttons[sid] = sb
+	tcol.add_child(sgrid)
+
+	var tdiv := ColorRect.new()
+	tdiv.color = UIStyle.LINE_1
+	tdiv.custom_minimum_size = Vector2(0, 1)
+	tcol.add_child(tdiv)
+
+	tcol.add_child(UIStyle.caption("SPACING", 11, UIStyle.TEXT_MUTED, 2))
+	var spgrid := GridContainer.new()
+	spgrid.columns = 3
+	spgrid.add_theme_constant_override("h_separation", 5)
+	var spacings := [
+		[1, "Tight", "M8 10h2v4H8zM11 10h2v4h-2zM14 10h2v4h-2z", "Tight spacing (1 cell): compact for bridges and chokes"],
+		[0, "Normal", "M5 10h2v4H5zM11 10h2v4h-2zM17 10h2v4h-2z", "Normal spacing (2 cells): standard formation"],
+		[2, "Spread", "M2 10h2v4H2zM11 10h2v4h-2zM20 10h2v4h-2z", "Spread spacing (4 cells): wide formation against splash damage"],
+	]
+	for sp in spacings:
+		var spid: int = sp[0]
+		var spb := Button.new()
+		spb.text = sp[1]
+		spb.tooltip_text = sp[3]
+		spb.set_meta("icon_path", sp[2])
+		spb.custom_minimum_size = Vector2(0, 44)
+		spb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		spb.add_theme_font_size_override("font_size", 11)
+		spb.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		spb.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+		spb.focus_mode = Control.FOCUS_NONE
+		spb.pressed.connect(func(): spacing_selected.emit(spid))
+		spgrid.add_child(spb)
+		_spacing_buttons[spid] = spb
+	tcol.add_child(spgrid)
+	_tactics_panel.add_child(tcol)
+	row.add_child(_tactics_panel)
+	_refresh_tactics(0, 0)
+
 	# Commands
 	var cmds := GridContainer.new()
 	cmds.columns = 4
@@ -883,6 +988,21 @@ func _refresh_commands() -> void:
 		var off: bool = _disabled_commands.has(cmd)
 		b.icon = UIStyle.icon(parts[1], accent if on else (UIStyle.LINE_4 if off else UIStyle.TEXT), 26, 2.0)
 		UIStyle.style_button(b, UIStyle.SEL_BG if on else UIStyle.PANEL, accent if on else UIStyle.LINE_3, 1)
+
+
+func _refresh_tactics(active_stance: int, active_spacing: int) -> void:
+	for sid in _stance_buttons.keys():
+		var b: Button = _stance_buttons[sid]
+		var on: bool = sid == active_stance
+		UIStyle.style_button(b, UIStyle.SEL_BG if on else UIStyle.PANEL, accent if on else UIStyle.LINE_3, 1)
+		b.add_theme_color_override("font_color", accent if on else UIStyle.TEXT_2)
+	for spid in _spacing_buttons.keys():
+		var b: Button = _spacing_buttons[spid]
+		var on: bool = spid == active_spacing
+		var ipath: String = b.get_meta("icon_path")
+		b.icon = UIStyle.icon(ipath, accent if on else UIStyle.TEXT_3, 18, 1.8)
+		UIStyle.style_button(b, UIStyle.SEL_BG if on else UIStyle.PANEL, accent if on else UIStyle.LINE_3, 1)
+		b.add_theme_color_override("font_color", accent if on else UIStyle.TEXT_2)
 
 
 var _grid_shows := ""
@@ -1280,20 +1400,25 @@ func _build_sidebar() -> void:
 	var bottom := GridContainer.new()
 	bottom.columns = 3
 	bottom.add_theme_constant_override("h_separation", 8)
-	var actions := [["Repair", "wrench", repair_pressed], ["Sell", "credits", sell_pressed], ["Power", "power", power_toggle_pressed]]
+	var actions := [
+		["repair", "Repair", "wrench", repair_pressed],
+		["sell", "Sell", "credits", sell_pressed],
+		["power", "Power", "power", power_toggle_pressed],
+	]
 	for a in actions:
 		var b := Button.new()
-		b.text = a[0]
-		b.icon = UIStyle.icon(a[1], UIStyle.TEXT, 18, 2.0)
+		b.text = a[1]
+		b.icon = UIStyle.icon(a[2], UIStyle.TEXT, 18, 2.0)
 		b.custom_minimum_size = Vector2(0, 48)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.add_theme_font_size_override("font_size", 14)
 		b.add_theme_constant_override("h_separation", 8)
 		UIStyle.style_button(b, UIStyle.PANEL, UIStyle.LINE_3, 1)
 		b.focus_mode = Control.FOCUS_NONE
-		var sig: Signal = a[2]
+		var sig: Signal = a[3]
 		b.pressed.connect(func(): sig.emit())
 		bottom.add_child(b)
+		_sidebar_buttons[a[0]] = b
 	col.add_child(bottom)
 
 	_select_tab(_tab)
@@ -1588,6 +1713,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			ids.append(t[0])
 		var next: int = (ids.find(_tab) + (-1 if k.shift_pressed else 1) + ids.size()) % ids.size()
 		_select_tab(ids[next])
+		get_viewport().set_input_as_handled()
+		return
+	if code == KEY_H and _tactics_panel != null and _tactics_panel.visible:
+		stance_selected.emit(1)
 		get_viewport().set_input_as_handled()
 		return
 	var letter := OS.get_keycode_string(code)

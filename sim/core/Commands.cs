@@ -90,3 +90,9 @@ public sealed record RepairModeCommand(int Tick, int Faction, EntityId Building,
 
 /// <summary>T26: work on bridge `Bridge` (BridgeStore id): armed units attack it, engineers repair it.</summary>
 public sealed record BridgeCommand(int Tick, int Faction, EntityId[] Units, int Bridge) : Command(Tick, Faction);
+
+/// <summary>Set engagement stance (Guard / HoldPosition / Aggressive / HoldFire) for own mobile units.</summary>
+public sealed record StanceCommand(int Tick, int Faction, EntityId[] Units, Rts.Sim.World.UnitStance Stance) : Command(Tick, Faction);
+
+/// <summary>Set formation spacing (Tight / Normal / Spread) for own mobile units, reforming multi-unit groups in place.</summary>
+public sealed record SpacingCommand(int Tick, int Faction, EntityId[] Units, Rts.Sim.World.UnitSpacing Spacing) : Command(Tick, Faction);

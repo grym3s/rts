@@ -238,4 +238,49 @@ public class CombatTests
         }
         Assert.Equal(Run(), Run());
     }
+
+    [Fact]
+    public void HoldPosition_fires_in_range_but_never_chases_and_HoldFire_stays_silent()
+    {
+        var (w, units, _) = World();
+        var start = new FixVec2(Fix64.FromInt(5), Fix64.FromInt(5));
+        var a = units.Spawn(w.Ids.Next(), start, Fix64.FromInt(2), Fix64.Half, Profile(0, range: 4, sight: 10));
+        var farEnemy = units.Spawn(w.Ids.Next(), new FixVec2(Fix64.FromInt(12), Fix64.FromInt(5)), Fix64.Zero, Fix64.Half, Profile(1, hp: 500, dmg: 0, sight: 0));
+        w.Step(new Command[] { new StanceCommand(w.Tick, 0, new[] { a.Id }, UnitStance.HoldPosition) });
+        for (var i = 0; i < 30; i++) w.Step(Array.Empty<Command>());
+        Assert.Equal(start, a.Position); // never chased
+        Assert.Equal(farEnemy.MaxHp, farEnemy.Hp);
+
+        // Move an enemy into weapon range: HoldPosition shoots without moving
+        var closeEnemy = units.Spawn(w.Ids.Next(), new FixVec2(Fix64.FromInt(8), Fix64.FromInt(5)), Fix64.Zero, Fix64.Half, Profile(1, hp: 500, dmg: 0, sight: 0));
+        for (var i = 0; i < 20; i++) w.Step(Array.Empty<Command>());
+        Assert.Equal(start, a.Position);
+        Assert.True(closeEnemy.Hp < closeEnemy.MaxHp);
+
+        // HoldFire stops firing even at close enemy
+        var hpAfterHoldPos = closeEnemy.Hp;
+        w.Step(new Command[] { new StanceCommand(w.Tick, 0, new[] { a.Id }, UnitStance.HoldFire) });
+        for (var i = 0; i < 30; i++) w.Step(Array.Empty<Command>());
+        Assert.Equal(hpAfterHoldPos, closeEnemy.Hp);
+    }
+
+    [Fact]
+    public void SpacingCommand_reforms_group_and_applies_spread_vs_tight_formation()
+    {
+        var a = new Arena();
+        var men = Enumerable.Range(0, 4).Select(i => a.Unit("conscript", 1, 20.5 + i * 0.6, 20.5)).ToArray();
+        a.Step(new SpacingCommand(a.W.Tick, 1, men.Select(m => m.Id).ToArray(), UnitSpacing.Spread));
+        Assert.All(men, m => Assert.Equal(UnitSpacing.Spread, m.Spacing));
+        a.Run(120);
+        var spreadSpan = men.Max(m => m.Position.X.ToDouble()) - men.Min(m => m.Position.X.ToDouble())
+            + men.Max(m => m.Position.Y.ToDouble()) - men.Min(m => m.Position.Y.ToDouble());
+
+        a.Step(new SpacingCommand(a.W.Tick, 1, men.Select(m => m.Id).ToArray(), UnitSpacing.Tight));
+        Assert.All(men, m => Assert.Equal(UnitSpacing.Tight, m.Spacing));
+        a.Run(120);
+        var tightSpan = men.Max(m => m.Position.X.ToDouble()) - men.Min(m => m.Position.X.ToDouble())
+            + men.Max(m => m.Position.Y.ToDouble()) - men.Min(m => m.Position.Y.ToDouble());
+
+        Assert.True(spreadSpan > tightSpan + 2.5, $"expected spread ({spreadSpan:F2}) noticeably wider than tight ({tightSpan:F2})");
+    }
 }

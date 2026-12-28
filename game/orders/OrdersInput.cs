@@ -7,8 +7,8 @@ using Rts.Sim.World;
 
 namespace Rts.Game;
 
-/// <summary>An order waiting for a left click on the ground.</summary>
-public enum ArmedOrder { None, Move, AttackMove, Strike }
+/// <summary>An order waiting for a left click on the ground or a building.</summary>
+public enum ArmedOrder { None, Move, AttackMove, Strike, Sell, Power }
 
 /// <summary>Mouse/keyboard intent for the 3D battlefield. Emits Commands only; never changes sim state.
 /// Right-click builds the context order (move / attack / attack-move / harvest / capture / repair /
@@ -38,8 +38,10 @@ public partial class OrdersInput : Node
     public ArmedOrder Armed { get; private set; }
     /// <summary>Every order joins the end of the queue, as with Shift held.</summary>
     public bool QueueOrders { get; set; }
-    /// <summary>What a click does while a superweapon strike is armed.</summary>
+    /// <summary>What a click does while a superweapon strike, sell mode, or power mode is armed.</summary>
     public Action<Vector3>? Strike;
+    public Action<Unit?>? SellTarget;
+    public Action<Unit?>? PowerTarget;
     private OrderFeedback? _feedback;
     public Action<Vector2, Vector2>? DragBoxChanged; // screen-space rectangle for the HUD overlay
 
@@ -84,7 +86,17 @@ public partial class OrdersInput : Node
     {
         if (!_pressed) return; // that press was for a HUD panel
         _pressed = false;
-        // an armed order: a click issues it and disarms
+        // sell / power sidebar tool mode: left-click a building directly (Shift keeps tool armed)
+        if (Armed is ArmedOrder.Sell or ArmedOrder.Power)
+        {
+            var hitUnit = HitTest(screen) is { } hid ? Units.Find(new EntityId(hid)) : null;
+            if (Armed == ArmedOrder.Sell) SellTarget?.Invoke(hitUnit);
+            else PowerTarget?.Invoke(hitUnit);
+            if (!shift) Armed = ArmedOrder.None;
+            DragBoxChanged?.Invoke(screen, screen);
+            return;
+        }
+        // an armed ground order: a click issues it and disarms
         if (Armed != ArmedOrder.None && !shift && OrderGroundPoint(screen) is { } ground)
         {
             if (Armed == ArmedOrder.Strike) Strike?.Invoke(ground);
@@ -123,7 +135,7 @@ public partial class OrdersInput : Node
 
     private void OnOrderPress(Vector2 screen, bool ctrl, bool shiftQueue)
     {
-        if (Armed == ArmedOrder.Strike) { Armed = ArmedOrder.None; return; }
+        if (Armed is ArmedOrder.Strike or ArmedOrder.Sell or ArmedOrder.Power) { Armed = ArmedOrder.None; return; }
         shiftQueue |= QueueOrders;
         if (SelectedIds().Count == 0) return;
         var selected = SelectedIds().Select(id => Units.Find(new EntityId(id))).Where(u => u != null)

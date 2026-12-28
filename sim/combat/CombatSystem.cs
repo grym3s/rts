@@ -33,7 +33,10 @@ public static class CombatSystem
             // auto-acquire for attack-move: nearest living enemy in sight, first wins on ties (store order)
             if (u.AttackMoving && !HasLiveTarget(u, units))
             {
-                if (orders.ContainsKey(u.Id)) u.TargetId = Acquire(u, units, tick);
+                if (orders.ContainsKey(u.Id))
+                {
+                    if (u.Stance != UnitStance.HoldFire) u.TargetId = Acquire(u, units, tick);
+                }
                 else u.AttackMoving = false; // route finished: from here on the unit guards where it stopped
             }
 
@@ -74,10 +77,10 @@ public static class CombatSystem
                     if (u.Ability.PhasesBetweenShots) u.PhaseUntilTick = tick + 1 + u.CooldownTicks / 2;
                 }
             }
-            else if (u.Speed.Raw == 0)
+            else if (u.Speed.Raw == 0 || u.Stance == UnitStance.HoldPosition)
             {
-                // static guard or a defense building: out of reach, look again next tick
-                if (u.Guarding || u.Building != null) { u.TargetId = EntityId.None; u.Guarding = false; }
+                // static guard, Hold Position unit, or defense building: out of reach, never chase
+                if (u.Guarding || u.Building != null || u.Stance == UnitStance.HoldPosition) { u.TargetId = EntityId.None; u.Guarding = false; }
             }
             else if (u.AttackMoving && !orders.ContainsKey(u.Id))
             {
@@ -213,18 +216,34 @@ public static class CombatSystem
             return;
         }
 
+        if (u.Stance == UnitStance.HoldFire) return;
         var hasLive = HasLiveTarget(u, units);
+        if (u.Stance == UnitStance.HoldPosition)
+        {
+            if (hasOrder || hasLive) return;
+            var inRange = Acquire(u, units, tick, onlyInRange: true);
+            if (inRange != EntityId.None) u.TargetId = inRange;
+            return;
+        }
         if (u.Guarding)
         {
-            var leash = u.Sight * LeashSights;
-            if ((u.Position - u.GuardAnchor).LengthSquared > leash * leash)
+            if (u.Stance != UnitStance.Aggressive)
             {
-                ReturnToAnchor(u, orders, tick);
-                return;
+                var leash = u.Sight * LeashSights;
+                if ((u.Position - u.GuardAnchor).LengthSquared > leash * leash)
+                {
+                    ReturnToAnchor(u, orders, tick);
+                    return;
+                }
             }
             if (hasLive) return;
             var next = Acquire(u, units, tick);
             if (next != EntityId.None) { u.TargetId = next; return; }
+            if (u.Stance == UnitStance.Aggressive)
+            {
+                u.Guarding = false;
+                return;
+            }
             ReturnToAnchor(u, orders, tick);
             return;
         }
@@ -270,7 +289,7 @@ public static class CombatSystem
 
     /// <summary>Nearest enemy inside sight range, or inside weapon range and spotted by a friend, that
     /// the weapon can engage; store order breaks distance ties.</summary>
-    private static EntityId Acquire(Unit u, UnitStore units, int tick)
+    private static EntityId Acquire(Unit u, UnitStore units, int tick, bool onlyInRange = false)
     {
         var best = EntityId.None;
         var bestD = Fix64.Zero;
@@ -280,6 +299,11 @@ public static class CombatSystem
             if (e.Inside != EntityId.None || !Support.CanSee(u.Faction, e, tick)) continue; // carried, or cloaked and undetected
             var d = (e.Position - u.Position).LengthSquared;
             if (d < u.Ability.MinRange * u.Ability.MinRange) continue;
+            if (onlyInRange)
+            {
+                var fireRange = u.Range + u.Radius + e.HitRadius;
+                if (d > fireRange * fireRange) continue;
+            }
             if (d > u.Sight * u.Sight && !((best == EntityId.None || d < bestD) && FiresOnSpotted(u, e) && d <= u.Range * u.Range && Spotted(u.Faction, e, units))) continue;
             if (best == EntityId.None || d < bestD)
             {
