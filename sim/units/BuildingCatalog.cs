@@ -14,11 +14,23 @@ public sealed class BuildingCatalog
         Fix64 MarkRadius = default, bool ConscriptionHall = false, int OilIncome = 0, bool Restorable = false,
         string Description = "", Weapon? Gun = null, Rts.Sim.World.Abilities? Ability = null, Fix64? OwnSight = null)
     {
-        /// <summary>A defense sees as far as it shoots unless `stats.sight` says otherwise (coastal guns see less).</summary>
-        public Fix64 Sight => OwnSight ?? Gun?.Range ?? Fix64.Zero;
+        /// <summary>A defense sees as far as it shoots unless `stats.sight` says otherwise (coastal guns see less);
+        /// unarmed buildings still provide baseline line of sight around their footprint.</summary>
+        public Fix64 Sight => OwnSight ?? Gun?.Range ?? DefaultSight(Category);
         /// <summary>T25: naval and offshore buildings stand on water (shipyards, sea platforms).</summary>
         public bool OnWater => Category is "naval" or "offshore";
     }
+
+    /// <summary>Baseline fog-of-war sight radius (cells) for buildings that declare neither `stats.sight`
+    /// nor a weapon range.</summary>
+    public static Fix64 DefaultSight(string category) => Fix64.FromInt(category switch
+    {
+        "construction-yard" => 12,
+        "tech" => 11,
+        "production" or "air" or "naval" or "superweapon" => 10,
+        "economy" or "offshore" => 9,
+        _ => 8,
+    });
 
     /// <summary>A defense's gun (content `weapon`, same shape as a unit's). Buildings without
     /// one never fire.</summary>

@@ -31,17 +31,29 @@ public static class TransportSystem
         return h.Ability.Carries == "ground" || p.Armor == ArmorClass.Infantry;
     }
 
+    /// <summary>Whether `p` currently rides inside `h` (or inside any of `h.Faction`'s tunnels for a tunnel).</summary>
+    public static bool IsPassengerOf(Unit h, Unit p, UnitStore units) =>
+        p.Inside != EntityId.None && p.Hp.Raw > 0
+        && (p.Inside == h.Id || (h.Ability.Tunnel && units.Find(p.Inside) is { Ability.Tunnel: true } t && t.Faction == h.Faction));
+
+    /// <summary>Live passengers currently riding inside `h` (or its shared tunnel network), in deterministic store order.</summary>
+    public static List<Unit> Passengers(Unit h, UnitStore units)
+    {
+        var list = new List<Unit>();
+        foreach (var p in units.Units)
+            if (IsPassengerOf(h, p, units))
+                list.Add(p);
+        return list;
+    }
+
     /// <summary>Slots used in `h`: its own passengers, or for a tunnel every passenger in any of
     /// its side's tunnels.</summary>
     public static int Used(Unit h, UnitStore units)
     {
         var n = 0;
         foreach (var p in units.Units)
-        {
-            if (p.Inside == EntityId.None || p.Hp.Raw <= 0) continue;
-            if (p.Inside == h.Id || (h.Ability.Tunnel && units.Find(p.Inside) is { Ability.Tunnel: true } t && t.Faction == h.Faction))
+            if (IsPassengerOf(h, p, units))
                 n += Slots(p);
-        }
         return n;
     }
 
@@ -65,7 +77,8 @@ public static class TransportSystem
                         }
                     break;
                 case UnloadCommand ul:
-                    if (units.Find(ul.Holder) is { } h && h.Faction == ul.Faction && h.Hp.Raw > 0) Unload(h, units, orders, map, tick, events);
+                    if (units.Find(ul.Holder) is { } h && h.Faction == ul.Faction && h.Hp.Raw > 0)
+                        Unload(h, units, orders, map, tick, events, ul.Passenger);
                     break;
                 case TeleportCommand tp:
                     Teleport(tp, units, orders, map, events);
@@ -156,17 +169,16 @@ public static class TransportSystem
         return (h.Position - p.Position).Length <= reach + p.Radius + h.Radius;
     }
 
-    /// <summary>Set every passenger down on the nearest free cells it can stand on; any that
-    /// find none (a ship far from shore) stay aboard.</summary>
-    private static void Unload(Unit h, UnitStore units, Dictionary<EntityId, MoveOrder> orders, GameMap map, int tick, SimWorld? events)
+    /// <summary>Set passengers down on the nearest free cells they can stand on (all passengers
+    /// when `only` is null, or only that single passenger when specified); any that find none stay aboard.</summary>
+    private static void Unload(Unit h, UnitStore units, Dictionary<EntityId, MoveOrder> orders, GameMap map, int tick,
+        SimWorld? events, EntityId? only = null)
     {
         var taken = new HashSet<(int, int)>();
         foreach (var p in units.Units)
         {
-            if (p.Inside == EntityId.None || p.Hp.Raw <= 0) continue;
-            var mine = p.Inside == h.Id
-                || (h.Ability.Tunnel && units.Find(p.Inside) is { Ability.Tunnel: true } t && t.Faction == h.Faction);
-            if (!mine) continue;
+            if (only is { } target && p.Id != target) continue;
+            if (!IsPassengerOf(h, p, units)) continue;
             if (FreeCell(map, units, h.Position, p.Domain, taken) is not { } cell) continue;
             taken.Add((GameMap.CellOf(cell.X), GameMap.CellOf(cell.Y)));
             var from = p.Inside;
@@ -175,6 +187,7 @@ public static class TransportSystem
             p.TargetId = EntityId.None;
             orders.Remove(p.Id);
             if (from != h.Id) events?.Emit(SimEventKind.Teleported, p.Id, h.Id, faction: p.Faction); // out of another tunnel
+            if (only.HasValue) break;
         }
     }
 

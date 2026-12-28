@@ -565,10 +565,11 @@ public partial class UnitRenderer : Node3D
     }
 
     private bool IsShown(Unit unit) =>
-        Lineup
-        || (unit.Building != null && unit.Ability.HoldCapture)
-        || (!_fogOverlay.FogEnabled && unit.Building?.Id != "neutral-bridge-hut")
-        || _fog.IsUnitVisible(unit, _tick);
+        unit.Inside == EntityId.None
+        && (Lineup
+            || (unit.Building != null && unit.Ability.HoldCapture)
+            || (!_fogOverlay.FogEnabled && unit.Building?.Id != "neutral-bridge-hut")
+            || _fog.IsUnitVisible(unit, _tick));
 
     /// <summary>The GLB for a unit: buildings resolve through building-only fallbacks;
     /// mobile units resolve through ModelRegistry, then armor/domain archetypes without ever

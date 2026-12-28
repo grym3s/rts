@@ -675,7 +675,7 @@ public partial class Main : Node3D
             AudioDiffs();
             RenderProbe.Ema(ref RenderProbe.DiffsMs, seg.Elapsed.TotalMilliseconds);
             seg.Restart();
-            _selection.Prune(id => _units.Find(new EntityId(id)) != null);
+            _selection.Prune(id => _units.Find(new EntityId(id)) is { Hp.Raw: > 0 } u && u.Inside == EntityId.None);
             RenderProbe.Ema(ref RenderProbe.PruneMs, seg.Elapsed.TotalMilliseconds);
             seg.Restart();
             _terrain.UpdateBridges(_bridges);

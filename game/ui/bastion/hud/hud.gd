@@ -20,6 +20,8 @@ signal repair_pressed
 signal sell_pressed
 signal power_toggle_pressed
 signal selected_unit_pressed(index: int)  # clicked a unit in the selection grid
+signal garrison_slot_pressed(passenger_id: int)  # clicked an occupied garrison/cargo slot to unload that unit
+signal unload_all_pressed  # clicked Unload All in the garrison/cargo header
 
 const SIDEBAR_W := 384
 var MINIMAP_TEXTURE: Texture2D = UIStyle.art("tripoint_minimap.jpg")
@@ -149,6 +151,14 @@ var _sel_health_pct: Label
 var _sel_health_fill: ColorRect
 var _sel_stats := {}
 var _sel_grid: GridContainer
+var _garrison_panel: VBoxContainer
+var _garrison_title: Label
+var _garrison_count: Label
+var _garrison_hint: Label
+var _garrison_unload_btn: Button
+var _garrison_grid: GridContainer
+var _garrison_shows := ""
+var _garrison_slot_bars := {}
 var _sel_rank: VBoxContainer
 var _portrait_icon: TextureRect
 
@@ -187,6 +197,9 @@ func set_faction(fname: String, rebuild: bool = true) -> void:
 		_tab_buttons.clear()
 		_group_buttons.clear()
 		_sel_stats.clear()
+		_grid_shows = ""
+		_garrison_shows = ""
+		_garrison_slot_bars.clear()
 		_build_vignette()
 		_build_top_bar()
 		_build_event_feed()
@@ -308,7 +321,14 @@ func set_selection(info: Dictionary) -> void:
 	var rank: int = info.get("rank", 0)
 	for i in _sel_rank.get_child_count():
 		(_sel_rank.get_child(i) as CanvasItem).visible = i < rank
-	_fill_selection_grid(healths, icon_path, str(info.get("name", "")))
+	if info.has("garrison") and info["garrison"] is Dictionary:
+		_sel_grid.visible = false
+		_garrison_panel.visible = true
+		_fill_garrison_slots(info["garrison"])
+	else:
+		_garrison_panel.visible = false
+		_sel_grid.visible = true
+		_fill_selection_grid(healths, icon_path, str(info.get("name", "")))
 
 
 func clear_selection() -> void:
@@ -783,6 +803,51 @@ func _build_selection_panel() -> void:
 	_sel_grid.add_theme_constant_override("v_separation", 8)
 	row.add_child(_sel_grid)
 
+	# Garrison / cargo slots (replaces _sel_grid when a single bunker, tunnel, or transport is selected)
+	_garrison_panel = VBoxContainer.new()
+	_garrison_panel.name = "GarrisonPanel"
+	_garrison_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_garrison_panel.size_flags_vertical = Control.SIZE_FILL
+	_garrison_panel.add_theme_constant_override("separation", 8)
+	_garrison_panel.visible = false
+	var ghead := HBoxContainer.new()
+	ghead.custom_minimum_size = Vector2(0, 34)
+	ghead.add_theme_constant_override("separation", 12)
+	_garrison_title = UIStyle.title("GARRISON", 15, UIStyle.TEXT, 2)
+	_garrison_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_garrison_title.size_flags_vertical = Control.SIZE_FILL
+	ghead.add_child(_garrison_title)
+	_garrison_count = UIStyle.label("0 / 5", 16, accent, UIStyle.display_font(700))
+	_garrison_count.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_garrison_count.size_flags_vertical = Control.SIZE_FILL
+	ghead.add_child(_garrison_count)
+	_garrison_hint = UIStyle.label("", 12, UIStyle.TEXT_MUTED)
+	_garrison_hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_garrison_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_garrison_hint.size_flags_vertical = Control.SIZE_FILL
+	_garrison_hint.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	ghead.add_child(_garrison_hint)
+	_garrison_unload_btn = Button.new()
+	_garrison_unload_btn.text = "Unload All"
+	_garrison_unload_btn.icon = UIStyle.icon("M12 15V3M7 8l5-5 5 5M4 21h16", UIStyle.TEXT, 16, 2.0)
+	_garrison_unload_btn.custom_minimum_size = Vector2(126, 32)
+	_garrison_unload_btn.add_theme_font_size_override("font_size", 13)
+	_garrison_unload_btn.add_theme_constant_override("h_separation", 6)
+	_garrison_unload_btn.tooltip_text = "Unload all garrisoned units (U)"
+	_garrison_unload_btn.focus_mode = Control.FOCUS_NONE
+	_garrison_unload_btn.pressed.connect(func(): unload_all_pressed.emit())
+	ghead.add_child(_garrison_unload_btn)
+	_garrison_panel.add_child(ghead)
+
+	_garrison_grid = GridContainer.new()
+	_garrison_grid.columns = 5
+	_garrison_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_garrison_grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_garrison_grid.add_theme_constant_override("h_separation", 8)
+	_garrison_grid.add_theme_constant_override("v_separation", 8)
+	_garrison_panel.add_child(_garrison_grid)
+	row.add_child(_garrison_panel)
+
 	# Commands
 	var cmds := GridContainer.new()
 	cmds.columns = 4
@@ -879,6 +944,164 @@ func _fill_selection_grid(healths: Array, icon_path: String, unit_name: String) 
 			empty.add_theme_stylebox_override("panel", eb)
 			empty.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			_sel_grid.add_child(empty)
+
+
+func _fill_garrison_slots(g: Dictionary) -> void:
+	var holder_id: int = int(g.get("holder_id", -1))
+	var title: String = str(g.get("title", "GARRISON"))
+	var capacity: int = maxi(1, int(g.get("capacity", 0)))
+	var used: int = int(g.get("used", 0))
+	var hint: String = str(g.get("hint", ""))
+	var passengers: Array = g.get("passengers", [])
+
+	_garrison_title.text = title
+	_garrison_count.text = "%d / %d" % [used, capacity]
+	_garrison_count.add_theme_color_override("font_color", accent if used > 0 else UIStyle.TEXT_MUTED)
+	_garrison_hint.text = hint
+	_garrison_unload_btn.disabled = used <= 0
+	_garrison_unload_btn.icon = UIStyle.icon("M12 15V3M7 8l5-5 5 5M4 21h16", accent if used > 0 else UIStyle.TEXT_DIM, 16, 2.0)
+	_style_hud_button(_garrison_unload_btn, used > 0)
+	_garrison_unload_btn.add_theme_color_override("font_color", UIStyle.TEXT if used > 0 else UIStyle.TEXT_DIM)
+
+	var sig := "%d|%d|%d|" % [holder_id, capacity, used]
+	for p in passengers:
+		sig += "%d:%s:%d," % [int(p.get("id", -1)), str(p.get("name", "")), int(p.get("slots", 1))]
+	if sig == _garrison_shows:
+		for p in passengers:
+			var pid: int = int(p.get("id", -1))
+			var hp: float = clampf(float(p.get("hp", 100.0)), 0.0, 100.0)
+			if _garrison_slot_bars.has(pid):
+				for entry in _garrison_slot_bars[pid]:
+					var btn: Button = entry[0]
+					var fill: ColorRect = entry[1]
+					var pname: String = entry[2]
+					fill.color = _hp_colour(hp)
+					fill.anchor_right = hp / 100.0
+					btn.tooltip_text = "Click to unload %s (%d%% health)" % [pname, roundi(hp)]
+		return
+
+	_garrison_shows = sig
+	_garrison_slot_bars.clear()
+	for c in _garrison_grid.get_children():
+		_garrison_grid.remove_child(c)
+		c.queue_free()
+
+	var compact := capacity > 6
+	var cols := ceili(float(capacity) / 2.0) if compact else maxi(capacity, 4)
+	_garrison_grid.columns = cols
+	var slot_h := 70 if compact else 146
+
+	var slot_idx := 0
+	for p in passengers:
+		var pid: int = int(p.get("id", -1))
+		var pname: String = str(p.get("name", "Unit"))
+		var picon: String = str(p.get("icon", "tank_small"))
+		var hp: float = clampf(float(p.get("hp", 100.0)), 0.0, 100.0)
+		var span: int = maxi(1, int(p.get("slots", 1)))
+		var entries := []
+		for k in span:
+			if slot_idx >= capacity:
+				break
+			var b := Button.new()
+			b.custom_minimum_size = Vector2(0, slot_h)
+			b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			b.focus_mode = Control.FOCUS_NONE
+			b.tooltip_text = "Click to unload %s (%d%% health)" % [pname, roundi(hp)]
+			if k == 0:
+				UIStyle.style_button(b, Color("#0E151C"), accent, 1)
+				var num := UIStyle.label(str(slot_idx + 1), 11 if compact else 12, accent, UIStyle.display_font(700))
+				UIStyle.place(num, Vector2(6, 3))
+				b.add_child(num)
+				var eject := UIStyle.label("×", 12 if compact else 14, UIStyle.TEXT_3, UIStyle.display_font(700))
+				eject.anchor_left = 1.0
+				eject.anchor_right = 1.0
+				eject.offset_left = -18
+				eject.offset_right = -5
+				eject.offset_top = 2
+				eject.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+				eject.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				b.add_child(eject)
+				var icon_rect := TextureRect.new()
+				icon_rect.texture = UIStyle.icon(picon, Color("#DCE5EE"), 26 if compact else 48, 1.5)
+				icon_rect.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
+				icon_rect.anchor_right = 1.0
+				icon_rect.anchor_bottom = 1.0
+				icon_rect.offset_top = 4 if compact else 12
+				icon_rect.offset_bottom = -22 if compact else -36
+				icon_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				b.add_child(icon_rect)
+				var nl := UIStyle.label(pname, 11 if compact else 13, UIStyle.TEXT, UIStyle.body_font(500))
+				nl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+				nl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+				nl.anchor_top = 1.0
+				nl.anchor_bottom = 1.0
+				nl.anchor_right = 1.0
+				nl.offset_left = 4
+				nl.offset_right = -4
+				nl.offset_top = -24 if compact else -32
+				nl.offset_bottom = -10 if compact else -14
+				nl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				b.add_child(nl)
+			else:
+				UIStyle.style_button(b, Color(0.055, 0.082, 0.11, 0.85), UIStyle.LINE_3, 1)
+				var num := UIStyle.label(str(slot_idx + 1), 11 if compact else 12, UIStyle.TEXT_MUTED, UIStyle.display_font(600))
+				UIStyle.place(num, Vector2(6, 3))
+				b.add_child(num)
+				var cont := UIStyle.label("↳ " + pname, 11, UIStyle.TEXT_3)
+				cont.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+				cont.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+				cont.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+				cont.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+				cont.offset_left = 6
+				cont.offset_right = -6
+				cont.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				b.add_child(cont)
+			var track := ColorRect.new()
+			track.color = Color("#1A222A")
+			track.anchor_top = 1.0
+			track.anchor_bottom = 1.0
+			track.anchor_right = 1.0
+			track.offset_left = 6
+			track.offset_right = -6
+			track.offset_top = -8 if compact else -11
+			track.offset_bottom = -4 if compact else -5
+			track.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			var fill := ColorRect.new()
+			fill.color = _hp_colour(hp)
+			fill.anchor_bottom = 1.0
+			fill.anchor_right = hp / 100.0
+			fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			track.add_child(fill)
+			b.add_child(track)
+			b.pressed.connect(func(): garrison_slot_pressed.emit(pid))
+			_garrison_grid.add_child(b)
+			entries.append([b, fill, pname])
+			slot_idx += 1
+		_garrison_slot_bars[pid] = entries
+
+	while slot_idx < capacity:
+		var empty := Panel.new()
+		empty.custom_minimum_size = Vector2(0, slot_h)
+		empty.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		empty.add_theme_stylebox_override("panel", UIStyle.box(Color(0.031, 0.043, 0.055, 0.55), UIStyle.LINE_2, 1))
+		empty.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var num := UIStyle.label(str(slot_idx + 1), 11 if compact else 12, UIStyle.TEXT_DIM, UIStyle.display_font(600))
+		UIStyle.place(num, Vector2(6, 3))
+		empty.add_child(num)
+		var el := UIStyle.caption("EMPTY", 10 if compact else 12, UIStyle.TEXT_DIM, 2)
+		el.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		el.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		el.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		empty.add_child(el)
+		_garrison_grid.add_child(empty)
+		slot_idx += 1
+
+	if not compact and capacity < cols:
+		for _pad in range(capacity, cols):
+			var sp := Control.new()
+			sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			_garrison_grid.add_child(sp)
 
 
 func _hp_colour(h: float) -> Color:

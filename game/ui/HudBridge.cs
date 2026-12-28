@@ -273,7 +273,7 @@ public partial class HudBridge : Node
         {
             new(HudAbility.Phase, selected.Any(u => u.Phases)),
             new(HudAbility.Conscript, selected.Any(u => u.Conscriptable)),
-            new(HudAbility.Unload, selected.Any(u => u.Ability.Holds)),
+            new(HudAbility.Unload, selected.Any(u => u.Ability.Holds && Rts.Sim.Transport.TransportSystem.Used(u, Units) > 0)),
             new(HudAbility.Teleport, selected.Count > 0 && own.Any(u => u.Ability.Teleport)),
             new(HudAbility.Deploy, selected.Any(u => u.DeploysTo != null)),
             new(HudAbility.RepairMode, selected.Any(Rts.Sim.Combat.RepairSystem.Switches)),
@@ -481,6 +481,24 @@ public partial class HudBridge : Node
         var sw = Units.Units.FirstOrDefault(u => u.Faction == PlayerFaction && SuperweaponSystem.Ready(u, World.Tick));
         if (sw != null)
             Emit(new FireCommand(World.Tick, PlayerFaction, sw.Id, new FixVec2(Fix64.FromDouble(ground.X), Fix64.FromDouble(ground.Z))));
+    }
+
+    /// <summary>Unloads a single passenger from a friendly holder (bunker, tunnel, transport).</summary>
+    public void UnloadPassenger(EntityId holderId, EntityId passengerId)
+    {
+        if (Units.Find(holderId) is not { } h || h.Faction != PlayerFaction || !h.Ability.Holds) return;
+        Emit(new UnloadCommand(World.Tick, PlayerFaction, holderId, passengerId));
+        UiSound?.Invoke("ability");
+        Refresh();
+    }
+
+    /// <summary>Unloads every passenger from a friendly holder (bunker, tunnel, transport).</summary>
+    public void UnloadHolder(EntityId holderId)
+    {
+        if (Units.Find(holderId) is not { } h || h.Faction != PlayerFaction || !h.Ability.Holds) return;
+        Emit(new UnloadCommand(World.Tick, PlayerFaction, holderId));
+        UiSound?.Invoke("ability");
+        Refresh();
     }
 
     private void UseAbility(HudAbility ability)

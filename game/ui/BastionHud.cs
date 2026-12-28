@@ -58,6 +58,7 @@ public partial class BastionHud : Node
     private Dictionary<int, Known>? _known;
     private readonly HashSet<int> _outAnnounced = new();
     private List<int> _shownIds = new();
+    private EntityId _garrisonHolderId = EntityId.None;
     private Image? _mapImage;
     private ImageTexture? _mapTexture;
     private byte[]? _mapPixels;
@@ -102,6 +103,8 @@ public partial class BastionHud : Node
         On(_hud, "minimap_clicked", Callable.From<Vector2>(p => Bridge.Model.PanFromMinimap(p)));
         On(_hud, "minimap_ordered", Callable.From<Vector2>(p => Bridge.Model.OrderFromMinimap(p, Orders.Armed == ArmedOrder.AttackMove ? HudOrderKind.Attack : HudOrderKind.Move)));
         On(_hud, "selected_unit_pressed", Callable.From<int>(i => { if (i < _shownIds.Count) Selection.SelectAll(new[] { _shownIds[i] }); }));
+        On(_hud, "garrison_slot_pressed", Callable.From<int>(pid => { if (_garrisonHolderId != EntityId.None) Bridge.UnloadPassenger(_garrisonHolderId, new EntityId(pid)); }));
+        On(_hud, "unload_all_pressed", Callable.From(() => { if (_garrisonHolderId != EntityId.None) Bridge.UnloadHolder(_garrisonHolderId); }));
         On(_hud, "objectives_pressed", Callable.From(() => Say("Destroy every enemy building and every vehicle that can set up a new base")));
         On(_hud, "menu_pressed", Callable.From(MenuPressed));
         On(_hud, "repair_pressed", Callable.From(Repair));
@@ -324,13 +327,19 @@ public partial class BastionHud : Node
 
     private void ShowSelection()
     {
-        var units = Selection.Selected.Select(id => Bridge.Units.Find(new EntityId(id))).Where(u => u != null && u.Hp.Raw > 0)
+        var units = Selection.Selected.Select(id => Bridge.Units.Find(new EntityId(id)))
+            .Where(u => u != null && u.Hp.Raw > 0 && u.Inside == EntityId.None)
             .Select(u => u!).OrderBy(u => u.TypeId, StringComparer.Ordinal).ThenBy(u => u.Id.Value).ToList();
         _shownIds = units.Select(u => u.Id.Value).ToList();
-        if (units.Count == 0) { _hud.Call("clear_selection"); return; }
+        if (units.Count == 0)
+        {
+            _garrisonHolderId = EntityId.None;
+            _hud.Call("clear_selection");
+            return;
+        }
         var lead = units.GroupBy(u => u.TypeId).MaxBy(g => g.Count())!.First();
         var types = units.Select(u => u.TypeId).Distinct().Count();
-        _hud.Call("set_selection", new GDict
+        var info = new GDict
         {
             ["name"] = types == 1 ? NameOf(lead) : $"{NameOf(lead)} + {types - 1} more",
             ["kind"] = types == 1 ? KindOf(lead) : "Mixed group",
@@ -345,7 +354,42 @@ public partial class BastionHud : Node
                 ["Weak vs"] = WeakTo(lead.Armor),
             },
             ["rank"] = 0,
-        });
+        };
+        if (units.Count == 1 && lead.Faction == Player && lead.Ability.Holds
+            && lead.Building is not { ConstructionRemaining: > 0 })
+        {
+            _garrisonHolderId = lead.Id;
+            var passengers = Rts.Sim.Transport.TransportSystem.Passengers(lead, Bridge.Units);
+            var used = Rts.Sim.Transport.TransportSystem.Used(lead, Bridge.Units);
+            var list = new GArray();
+            foreach (var p in passengers)
+            {
+                list.Add(new GDict
+                {
+                    ["id"] = p.Id.Value,
+                    ["name"] = NameOf(p),
+                    ["icon"] = IconOf(p),
+                    ["hp"] = Math.Clamp(100.0 * p.Hp.ToDouble() / Math.Max(1, p.MaxHp.ToDouble()), 0, 100),
+                    ["slots"] = Rts.Sim.Transport.TransportSystem.Slots(p),
+                });
+            }
+            info["garrison"] = new GDict
+            {
+                ["holder_id"] = lead.Id.Value,
+                ["title"] = lead.Ability.Tunnel ? "TUNNEL NETWORK" : lead.Ability.Garrison ? "GARRISON" : "CARGO",
+                ["capacity"] = lead.Ability.Capacity,
+                ["used"] = used,
+                ["hint"] = lead.Ability.Carries == "ground"
+                    ? "Click a slot to unload · Right-click with units to load"
+                    : "Click a slot to unload · Right-click with infantry to load",
+                ["passengers"] = list,
+            };
+        }
+        else
+        {
+            _garrisonHolderId = EntityId.None;
+        }
+        _hud.Call("set_selection", info);
     }
 
     /// <summary>The ground, as far as the player has explored it, with a border so the map keeps its shape.</summary>

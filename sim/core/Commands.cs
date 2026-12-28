@@ -76,8 +76,8 @@ public sealed record CaptureCommand(int Tick, int Faction, EntityId[] Units, Ent
 public sealed record LoadCommand(int Tick, int Faction, EntityId[] Units, EntityId Holder) : Command(Tick, Faction);
 
 /// <summary>sim/transport: everyone in `Holder` gets out beside it (a tunnel: everyone in any of
-/// the side's tunnels gets out at this one).</summary>
-public sealed record UnloadCommand(int Tick, int Faction, EntityId Holder) : Command(Tick, Faction);
+/// the side's tunnels gets out at this one). When `Passenger` is set, only that one unit gets out.</summary>
+public sealed record UnloadCommand(int Tick, int Faction, EntityId Holder, EntityId? Passenger = null) : Command(Tick, Faction);
 
 /// <summary>sim/transport: units near any other own Teleport Node appear beside `Node`.</summary>
 public sealed record TeleportCommand(int Tick, int Faction, EntityId[] Units, EntityId Node) : Command(Tick, Faction);

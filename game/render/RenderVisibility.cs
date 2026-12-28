@@ -49,7 +49,7 @@ public sealed class RenderVisibility
         for (var i = 0; i < list.Count; i++)
         {
             var u = list[i];
-            if (u.Faction != LocalFaction || u.Inside != EntityId.None) continue;
+            if (u.Faction != LocalFaction || u.Inside != EntityId.None || u.Hp.Raw <= 0) continue;
             Stamp(u.Position, u.Sight);
             Stamp(u.Position, u.Ability.RadarRadius);
         }

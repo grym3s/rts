@@ -103,9 +103,9 @@ public partial class OrdersInput : Node
         else
         {
             var rect = MakeRect(_dragStart, screen);
-            // Box select takes movable units only; buildings are click-selected.
+            // Box select takes movable units only; buildings and garrisoned passengers are skipped.
             var ids = Units.Units
-                .Where(unit => unit.Building == null && unit.Faction == Faction && rect.HasPoint(UnitScreenPosition(unit)))
+                .Where(unit => unit.Building == null && unit.Faction == Faction && unit.Hp.Raw > 0 && unit.Inside == EntityId.None && rect.HasPoint(UnitScreenPosition(unit)))
                 .Select(unit => unit.Id.Value);
             Selection.BoxSelect(ids, shift);
         }
@@ -136,7 +136,7 @@ public partial class OrdersInput : Node
         var tick = CurrentTick();
         var dest = new FixVec2(Fix64.FromDouble(ground.X), Fix64.FromDouble(ground.Z));
 
-        var target = ResolveTarget(dest, screen, selected.Any(u => u.RepairsStructures));
+        var target = ResolveTarget(dest, screen, selected);
         var kind = OrderIntent.Resolve(
             ctrl, Armed == ArmedOrder.AttackMove,
             allSelectedHarvest: selected.All(u => u.Harvest),
@@ -202,9 +202,9 @@ public partial class OrdersInput : Node
     /// <summary>Selects every own unit of the kinds already selected, across the map.</summary>
     public void SelectSameType()
     {
-        var types = SelectedUnits().Where(u => u.Faction == Faction && u.Building == null).Select(u => u.TypeId).ToHashSet();
+        var types = SelectedUnits().Where(u => u.Faction == Faction && u.Building == null && u.Hp.Raw > 0 && u.Inside == EntityId.None).Select(u => u.TypeId).ToHashSet();
         if (types.Count > 0)
-            Selection.SelectAll(Units.Units.Where(u => u.Faction == Faction && u.Building == null && types.Contains(u.TypeId)).Select(u => u.Id.Value));
+            Selection.SelectAll(Units.Units.Where(u => u.Faction == Faction && u.Building == null && u.Hp.Raw > 0 && u.Inside == EntityId.None && types.Contains(u.TypeId)).Select(u => u.Id.Value));
     }
 
     /// <summary>Recalls control group 0 to 5; twice in a row also moves the camera there.</summary>
@@ -227,7 +227,7 @@ public partial class OrdersInput : Node
 
     /// <summary>Classify what the right-click landed on: bridge first (ground feature), then a
     /// hit unit (enemy / holder / capture / repair), then a vein, else bare ground.</summary>
-    private (OrderTargetKind Kind, int? UnitId, int? VeinId, int? BridgeId) ResolveTarget(FixVec2 ground, Vector2 screen, bool repairer)
+    private (OrderTargetKind Kind, int? UnitId, int? VeinId, int? BridgeId) ResolveTarget(FixVec2 ground, Vector2 screen, Unit[] selected)
     {
         if (BridgeAt is { } bridgeAt && bridgeAt(ground) is { } bridge)
             return (OrderTargetKind.Bridge, null, null, bridge);
@@ -240,9 +240,12 @@ public partial class OrdersInput : Node
                 // to Attack when the selection holds no engineer or Mindbender.
                 if (EnemiesOf(hitId))
                     return (hit.Building != null ? OrderTargetKind.CaptureTarget : OrderTargetKind.EnemyUnit, hitId, null, null);
+                var repairer = selected.Any(u => u.RepairsStructures);
                 if (repairer && hit.Building == null && Rts.Sim.Combat.RepairSystem.Mendable(hit))
                     return (OrderTargetKind.RepairTarget, hitId, null, null);
-                if (hit.Ability.Holds && hit.Building == null && hit.Hp == hit.MaxHp)
+                if (repairer && hit.Building is { Wrecked: false } && hit.Hp < hit.MaxHp)
+                    return (OrderTargetKind.RepairTarget, hitId, null, null);
+                if (hit.Ability.Holds && selected.Any(u => Rts.Sim.Transport.TransportSystem.Accepts(hit, u)))
                     return (OrderTargetKind.OwnHolder, hitId, null, null);
                 if (hit.Building is { } state && !state.Wrecked && hit.Hp < hit.MaxHp)
                     return (OrderTargetKind.RepairTarget, hitId, null, null);
@@ -274,7 +277,7 @@ public partial class OrdersInput : Node
         if (ctrl && key == Key.A)
         {
             Selection.SelectAll(Units.Units
-                .Where(u => u.Faction == Faction && u.Building == null)
+                .Where(u => u.Faction == Faction && u.Building == null && u.Hp.Raw > 0 && u.Inside == EntityId.None)
                 .Select(u => u.Id.Value));
             return;
         }
@@ -335,9 +338,13 @@ public partial class OrdersInput : Node
         (bool Building, float Off, int Id)? best = null;
         foreach (var unit in Units.Units)
         {
+            if (unit.Hp.Raw <= 0 || unit.Inside != EntityId.None) continue;
             var center = UnitScreenPosition(unit);
             var world = UnitRenderer.ToWorld(unit, Map) + Vector3.Up * 0.75f;
-            var edge = Camera.UnprojectPosition(world + Camera.GlobalBasis.X * Mathf.Max(0.32f, (float)unit.Radius.ToDouble()));
+            var pickRadius = unit.Building != null
+                ? Mathf.Max((float)unit.Building.Extent.ToDouble() + 0.65f, (float)unit.Radius.ToDouble())
+                : Mathf.Max(0.32f, (float)unit.Radius.ToDouble());
+            var edge = Camera.UnprojectPosition(world + Camera.GlobalBasis.X * pickRadius);
             var off = screen.DistanceTo(center) / Mathf.Max(MinPickPixels, center.DistanceTo(edge) + 4.0f);
             if (off > 1) continue;
             var found = (unit.Building != null, off, unit.Id.Value);
