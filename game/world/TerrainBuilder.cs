@@ -24,6 +24,7 @@ public partial class TerrainBuilder : Node3D
         render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_schlick_ggx;
 
         uniform sampler2D shore_dist_map : filter_linear, repeat_disable;
+        uniform sampler2D wave_normal_map : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
         uniform vec2 map_size = vec2(260.0, 232.0);
         uniform vec3 shallow_color : source_color = vec3(0.11, 0.27, 0.30);
         uniform vec3 mid_color : source_color = vec3(0.055, 0.15, 0.22);
@@ -38,7 +39,6 @@ public partial class TerrainBuilder : Node3D
             return fract(p.x * p.y);
         }
 
-        // Quintic C2-continuous value noise: zero derivative creases along lattice lines.
         float vnoise(vec2 p) {
             vec2 i = floor(p);
             vec2 f = fract(p);
@@ -54,36 +54,6 @@ public partial class TerrainBuilder : Node3D
             return vec2(p.x * c - p.y * s, p.x * s + p.y * c);
         }
 
-        // Analytical multi-directional ocean wave gradient (C-infinity smooth, zero grid creases).
-        vec2 wave_grad(vec2 xz, float t) {
-            vec2 g = vec2(0.0);
-            float p1 = dot(xz, vec2(0.31, 0.14)) + t * 0.85;
-            g += vec2(0.31, 0.14) * cos(p1) * 0.28;
-
-            float p2 = dot(xz, vec2(-0.23, 0.37)) + t * 0.72;
-            g += vec2(-0.23, 0.37) * cos(p2) * 0.24;
-
-            float p3 = dot(xz, vec2(0.54, -0.41)) - t * 1.05;
-            g += vec2(0.54, -0.41) * cos(p3) * 0.17;
-
-            float p4 = dot(xz, vec2(-0.67, -0.29)) + t * 1.18;
-            g += vec2(-0.67, -0.29) * cos(p4) * 0.13;
-
-            float p5 = dot(xz, vec2(0.95, 0.62)) - t * 1.45;
-            g += vec2(0.95, 0.62) * cos(p5) * 0.085;
-
-            float p6 = dot(xz, vec2(-1.18, 0.78)) + t * 1.62;
-            g += vec2(-1.18, 0.78) * cos(p6) * 0.065;
-
-            float p7 = dot(xz, vec2(1.73, -1.31)) - t * 2.05;
-            g += vec2(1.73, -1.31) * cos(p7) * 0.04;
-
-            float p8 = dot(xz, vec2(-2.15, -1.64)) + t * 2.35;
-            g += vec2(-2.15, -1.64) * cos(p8) * 0.03;
-
-            return g;
-        }
-
         void vertex() {
             v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
         }
@@ -97,11 +67,14 @@ public partial class TerrainBuilder : Node3D
             float in_map = step(0.0, map_uv.x) * step(map_uv.x, 1.0) * step(0.0, map_uv.y) * step(map_uv.y, 1.0);
             float shore_d = mix(1.0, texture(shore_dist_map, clamp(map_uv, vec2(0.002), vec2(0.998))).r, in_map);
 
-            // Exact analytical ocean wave normal — silky swells with zero lattice artifacts.
-            vec2 wg = wave_grad(xz, t);
-            float chop = mix(0.28, 0.52, shore_d);
-            vec3 world_n = normalize(vec3(-wg.x * chop, 1.0, -wg.y * chop));
-            NORMAL = normalize((VIEW_MATRIX * vec4(world_n, 0.0)).xyz);
+            // Dual scrolling mipmapped seamless normal maps: zero crosshatching, smooth at all zoom levels.
+            vec2 uv1 = xz * 0.032 + vec2(t * 0.014, t * 0.009);
+            vec2 uv2 = rot2(xz, 0.809, 0.588) * 0.058 + vec2(-t * 0.011, t * 0.016);
+            vec3 n1 = texture(wave_normal_map, uv1).rgb * 2.0 - 1.0;
+            vec3 n2 = texture(wave_normal_map, uv2).rgb * 2.0 - 1.0;
+            vec3 blended_n = normalize(vec3(n1.xy + n2.xy * 0.8, n1.z * n2.z));
+            NORMAL_MAP = blended_n * 0.5 + 0.5;
+            NORMAL_MAP_DEPTH = mix(0.28, 0.52, shore_d);
 
             // Depth-based coastal water absorption: shallow sea-glass -> tactical slate -> deep navy.
             vec3 water_col = mix(shallow_color, mid_color, smoothstep(0.04, 0.34, shore_d));
@@ -121,14 +94,14 @@ public partial class TerrainBuilder : Node3D
             // Fresnel sky reflection so oblique camera views read like real ocean water.
             float ndotv = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
             float fresnel = pow(1.0 - ndotv, 4.0);
-            vec3 sky_tint = vec3(0.24, 0.31, 0.37);
-            vec3 final_col = mix(water_col, sky_tint, fresnel * 0.38);
+            vec3 sky_tint = vec3(0.22, 0.29, 0.35);
+            vec3 final_col = mix(water_col, sky_tint, fresnel * 0.35);
             final_col = mix(final_col, foam_color, foam);
 
             ALBEDO = final_col;
-            METALLIC = 0.04 * (1.0 - foam);
-            ROUGHNESS = mix(0.20 + (1.0 - shore_d) * 0.06, 0.84, foam);
-            SPECULAR = mix(0.58, 0.18, foam);
+            METALLIC = 0.03 * (1.0 - foam);
+            ROUGHNESS = mix(0.24 + (1.0 - shore_d) * 0.06, 0.84, foam);
+            SPECULAR = mix(0.52, 0.18, foam);
         }
         """;
 
@@ -147,8 +120,10 @@ public partial class TerrainBuilder : Node3D
         Clear();
 
         var shoreTex = BuildShoreDistanceTexture(map);
+        var waveNormalTex = BuildWaterNormalTexture();
         var waterMat = new ShaderMaterial { Shader = new Shader { Code = WaterShaderSource } };
         waterMat.SetShaderParameter("shore_dist_map", shoreTex);
+        waterMat.SetShaderParameter("wave_normal_map", waveNormalTex);
         waterMat.SetShaderParameter("map_size", new Vector2(map.Width * CellSize, map.Height * CellSize));
 
         var water = new MeshInstance3D
@@ -340,6 +315,92 @@ public partial class TerrainBuilder : Node3D
         if (hasCurb) { curb.GenerateNormals(); curb.SetMaterial(_curbMat!); curb.Commit(arrayMesh); }
         if (hasTrim) { trim.GenerateNormals(); trim.SetMaterial(_trimMat!); trim.Commit(arrayMesh); }
         _bridgeMesh.Mesh = arrayMesh;
+    }
+
+    private static ImageTexture BuildWaterNormalTexture()
+    {
+        // Seamless 256x256 mipmapped ocean wave normal map generated from isotropic gradient noise
+        // so dual-scrolled normals have zero grid lines or crosshatching at any zoom.
+        const int size = 256;
+        var h = new float[size * size];
+        for (var y = 0; y < size; y++)
+            for (var x = 0; x < size; x++)
+            {
+                var v = 0f;
+                var amp = 0.5f;
+                var norm = 0f;
+                var period = 4;
+                for (var o = 0; o < 5; o++)
+                {
+                    var u = x * (float)period / size;
+                    var w = y * (float)period / size;
+                    v += amp * PeriodicGradNoise(u, w, period, 401 + o * 83);
+                    norm += amp;
+                    amp *= 0.52f;
+                    period <<= 1;
+                }
+                h[y * size + x] = v / norm;
+            }
+
+        var bytes = new byte[size * size * 3];
+        const float strength = 3.2f;
+        for (var y = 0; y < size; y++)
+        {
+            var ym = (y - 1 + size) & (size - 1);
+            var yp = (y + 1) & (size - 1);
+            for (var x = 0; x < size; x++)
+            {
+                var xm = (x - 1 + size) & (size - 1);
+                var xp = (x + 1) & (size - 1);
+                var dx = (h[y * size + xp] - h[y * size + xm]) * strength;
+                var dy = (h[yp * size + x] - h[ym * size + x]) * strength;
+                var nx = -dx;
+                var ny = -dy;
+                var nz = 1.0f;
+                var inv = 1.0f / MathF.Sqrt(nx * nx + ny * ny + nz * nz);
+                var idx = (y * size + x) * 3;
+                bytes[idx + 0] = (byte)Math.Clamp((int)MathF.Round((nx * inv * 0.5f + 0.5f) * 255f), 0, 255);
+                bytes[idx + 1] = (byte)Math.Clamp((int)MathF.Round((ny * inv * 0.5f + 0.5f) * 255f), 0, 255);
+                bytes[idx + 2] = (byte)Math.Clamp((int)MathF.Round((nz * inv * 0.5f + 0.5f) * 255f), 0, 255);
+            }
+        }
+        var img = Image.CreateFromData(size, size, false, Image.Format.Rgb8, bytes);
+        img.GenerateMipmaps();
+        return ImageTexture.CreateFromImage(img);
+    }
+
+    private static float PeriodicGradNoise(float x, float y, int period, int seed)
+    {
+        var x0 = (int)MathF.Floor(x);
+        var y0 = (int)MathF.Floor(y);
+        var fx = x - x0;
+        var fy = y - y0;
+        var u = fx * fx * fx * (fx * (fx * 6f - 15f) + 10f);
+        var v = fy * fy * fy * (fy * (fy * 6f - 15f) + 10f);
+        var mask = period - 1;
+        var ix0 = x0 & mask;
+        var ix1 = (x0 + 1) & mask;
+        var iy0 = y0 & mask;
+        var iy1 = (y0 + 1) & mask;
+        var n00 = GradDot(ix0, iy0, fx, fy, seed);
+        var n10 = GradDot(ix1, iy0, fx - 1f, fy, seed);
+        var n01 = GradDot(ix0, iy1, fx, fy - 1f, seed);
+        var n11 = GradDot(ix1, iy1, fx - 1f, fy - 1f, seed);
+        var a = n00 + (n10 - n00) * u;
+        var b = n01 + (n11 - n01) * u;
+        return 0.5f + 0.5f * (a + (b - a) * v);
+    }
+
+    private static float GradDot(int ix, int iy, float dx, float dy, int seed)
+    {
+        unchecked
+        {
+            uint h = (uint)(ix * 374761393 + iy * 668265263 + seed * 1442695041);
+            h = (h ^ (h >> 13)) * 1274126177u;
+            h ^= h >> 16;
+            var angle = (h & 0xFFFFu) * (MathF.Tau / 65536f);
+            return MathF.Cos(angle) * dx + MathF.Sin(angle) * dy;
+        }
     }
 
     private static ImageTexture BuildShoreDistanceTexture(GameMap map)
