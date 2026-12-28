@@ -94,21 +94,23 @@ public partial class Terrain3DBuilder : Node3D
         var distToOre = ComputeResourceDistanceField(map, 6);
 
         var rawHeights = new float[vw * vh];
+        var vertexKind = new byte[vw * vh]; // 0 = water/bed, 1 = land (flush 0), 2 = cliff
         for (var vy = 0; vy < vh; vy++)
         {
             var wy = vy * (float)VertexSpacing;
-            var cy = Math.Clamp((int)MathF.Floor(wy), 0, h - 1);
             for (var vx = 0; vx < vw; vx++)
             {
                 var wx = vx * (float)VertexSpacing;
-                var cx = Math.Clamp((int)MathF.Floor(wx), 0, w - 1);
-                rawHeights[vy * vw + vx] = EvaluateHeight(map, cx, cy, wx, wy,
-                    distToWater, distToLand, distToNonCliff);
+                var kind = ClassifyVertex(map, vx, vy);
+                vertexKind[vy * vw + vx] = kind;
+                rawHeights[vy * vw + vx] = EvaluateVertexHeight(map, kind, wx, wy,
+                    distToLand, distToNonCliff);
             }
         }
 
-        // Smooth ONLY non-land vertices (cliffs and coastlines/seabeds) so navigable land cells
-        // remain strictly flat at 0.0 for building placement and unit grounding.
+        // Smooth ONLY non-land vertices (cliffs and water seabeds) while keeping every vertex
+        // touching a playable Land cell strictly flush at y=0.0 so islands never shift or shrink
+        // away from bridge landings.
         var heights = new float[vw * vh];
         Array.Copy(rawHeights, heights, rawHeights.Length);
         for (var pass = 0; pass < 2; pass++)
@@ -118,30 +120,24 @@ public partial class Terrain3DBuilder : Node3D
             Array.Copy(src, dst, src.Length);
             for (var vy = 1; vy < vh - 1; vy++)
             {
-                var cy = Math.Clamp(vy / Subdiv, 0, h - 1);
                 for (var vx = 1; vx < vw - 1; vx++)
                 {
-                    var cx = Math.Clamp(vx / Subdiv, 0, w - 1);
-                    var t = map.TerrainAt(cx, cy);
-                    if (t == Terrain.Land)
+                    var idx = vy * vw + vx;
+                    var kind = vertexKind[idx];
+                    if (kind == 1)
                     {
-                        // Keep interior playable land strictly flat at 0; only feather the exact
-                        // shared vertex sitting right on a cliff or water boundary.
-                        if (!TouchesNonLand(map, vx, vy)) { dst[vy * vw + vx] = LandHeight; continue; }
-                        var avg = (src[vy * vw + vx] * 4f + src[vy * vw + vx - 1] + src[vy * vw + vx + 1]
-                                 + src[(vy - 1) * vw + vx] + src[(vy + 1) * vw + vx]) / 8f;
-                        dst[vy * vw + vx] = Math.Clamp(avg, -0.18f, 0.35f);
+                        dst[idx] = LandHeight;
                         continue;
                     }
-                    var sum = src[vy * vw + vx] * 4f
-                            + src[vy * vw + vx - 1] + src[vy * vw + vx + 1]
-                            + src[(vy - 1) * vw + vx] + src[(vy + 1) * vw + vx]
-                            + 0.5f * (src[(vy - 1) * vw + vx - 1] + src[(vy - 1) * vw + vx + 1]
-                                    + src[(vy + 1) * vw + vx - 1] + src[(vy + 1) * vw + vx + 1]);
+                    var sum = src[idx] * 4f
+                            + src[idx - 1] + src[idx + 1]
+                            + src[idx - vw] + src[idx + vw]
+                            + 0.5f * (src[idx - vw - 1] + src[idx - vw + 1]
+                                    + src[idx + vw - 1] + src[idx + vw + 1]);
                     var blurred = sum / 10f;
-                    if (t == Terrain.Cliff) blurred = MathF.Max(blurred, CliffBaseHeight);
-                    else blurred = MathF.Min(blurred, -0.06f);
-                    dst[vy * vw + vx] = blurred;
+                    if (kind == 2) blurred = MathF.Max(blurred, CliffBaseHeight);
+                    else blurred = MathF.Min(blurred, -0.22f);
+                    dst[idx] = blurred;
                 }
             }
             heights = dst;
@@ -166,7 +162,8 @@ public partial class Terrain3DBuilder : Node3D
                 var cx = Math.Clamp((int)MathF.Floor(wx), 0, w - 1);
                 var idx = vy * vw + vx;
                 var y = heights[idx];
-                var terrain = map.TerrainAt(cx, cy);
+                var kind = vertexKind[idx];
+                var terrain = kind == 2 ? Terrain.Cliff : kind == 1 ? Terrain.Land : Terrain.Water;
 
                 // Compute approximate slope from finite differences in heightfield.
                 var hL = heights[vy * vw + Math.Max(0, vx - 1)];
@@ -296,15 +293,39 @@ public partial class Terrain3DBuilder : Node3D
         return (heightImg, controlImg, colorImg);
     }
 
-    private static float EvaluateHeight(
-        GameMap map, int cx, int cy, float wx, float wy,
-        float[] distToWater, float[] distToLand, float[] distToNonCliff)
+    /// <summary>Symmetrically classifies a sub-cell vertex by inspecting every cell it touches.
+    /// Interior cell vertices (odd vx/vy) take that cell's terrain; shared boundary vertices (even
+    /// vx or vy) preserve Cliff > Land > Water so land footprints never shift or shrink by half a
+    /// cell relative to bridges and units.</summary>
+    private static byte ClassifyVertex(GameMap map, int vx, int vy)
     {
-        var t = map.TerrainAt(cx, cy);
-        if (t == Terrain.Land)
+        var cxMin = (vx & 1) == 0 ? Math.Max(0, vx / Subdiv - 1) : Math.Min(map.Width - 1, vx / Subdiv);
+        var cxMax = (vx & 1) == 0 ? Math.Min(map.Width - 1, vx / Subdiv) : cxMin;
+        var cyMin = (vy & 1) == 0 ? Math.Max(0, vy / Subdiv - 1) : Math.Min(map.Height - 1, vy / Subdiv);
+        var cyMax = (vy & 1) == 0 ? Math.Min(map.Height - 1, vy / Subdiv) : cyMin;
+
+        var hasLand = false;
+        var hasCliff = false;
+        for (var cy = cyMin; cy <= cyMax; cy++)
+            for (var cx = cxMin; cx <= cxMax; cx++)
+            {
+                var t = map.TerrainAt(cx, cy);
+                if (t == Terrain.Cliff) hasCliff = true;
+                else if (t == Terrain.Land) hasLand = true;
+            }
+        if (hasCliff) return 2;
+        if (hasLand) return 1;
+        return 0;
+    }
+
+    private static float EvaluateVertexHeight(
+        GameMap map, byte kind, float wx, float wy,
+        float[] distToLand, float[] distToNonCliff)
+    {
+        if (kind == 1)
             return LandHeight;
 
-        if (t == Terrain.Cliff)
+        if (kind == 2)
         {
             var inward = SampleField(distToNonCliff, map.Width, map.Height, wx, wy);
             var ridgeNoise = WorldFbm(wx * 0.22f, wy * 0.22f, 3, 101);
@@ -319,19 +340,6 @@ public partial class Terrain3DBuilder : Node3D
         var bedNoise = (WorldFbm(wx * 0.12f, wy * 0.12f, 2, 59) - 0.5f) * 0.22f;
         var deepT = Smoothstep(0.4f, 6.0f, fromLand);
         return Lerp(ShallowBedHeight, DeepBedHeight, deepT) + bedNoise;
-    }
-
-    private static bool TouchesNonLand(GameMap map, int vx, int vy)
-    {
-        // Only vertices directly on a cell boundary (even vx or vy) can sit between two different cells.
-        var cx0 = Math.Clamp((vx - 1) / Subdiv, 0, map.Width - 1);
-        var cx1 = Math.Clamp(vx / Subdiv, 0, map.Width - 1);
-        var cy0 = Math.Clamp((vy - 1) / Subdiv, 0, map.Height - 1);
-        var cy1 = Math.Clamp(vy / Subdiv, 0, map.Height - 1);
-        for (var cy = cy0; cy <= cy1; cy++)
-            for (var cx = cx0; cx <= cx1; cx++)
-                if (map.TerrainAt(cx, cy) != Terrain.Land) return true;
-        return false;
     }
 
     /// <summary>Packs Terrain3D control map bits matching Terrain3D's native shader macros:

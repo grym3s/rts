@@ -106,6 +106,7 @@ public partial class TerrainBuilder : Node3D
         """;
 
     private MeshInstance3D? _bridgeMesh;
+    private GameMap? _map;
     private readonly List<(int Id, bool Broken, long HpRaw)> _lastBridgeState = new();
     private bool _bridgeInitialized;
 
@@ -118,6 +119,7 @@ public partial class TerrainBuilder : Node3D
     public void Build(GameMap map)
     {
         Clear();
+        _map = map;
 
         var shoreTex = BuildShoreDistanceTexture(map);
         var waveNormalTex = BuildWaterNormalTexture();
@@ -200,14 +202,20 @@ public partial class TerrainBuilder : Node3D
         var hasCurb = false;
         var hasTrim = false;
 
+        // Collect every standing bridge cell across all bridges so touching bridges merge seamlessly
+        // without internal curbs.
+        var allStanding = new HashSet<(int X, int Y)>();
+        foreach (var b in bridges.Bridges)
+            if (!b.Broken)
+                foreach (var c in b.Cells)
+                    allStanding.Add((c.X, c.Y));
+
         foreach (var b in bridges.Bridges)
         {
-            var cellSet = new HashSet<(int X, int Y)>(b.Cells.Count);
             var minX = int.MaxValue; var maxX = int.MinValue;
             var minY = int.MaxValue; var maxY = int.MinValue;
             foreach (var c in b.Cells)
             {
-                cellSet.Add((c.X, c.Y));
                 if (c.X < minX) minX = c.X;
                 if (c.X > maxX) maxX = c.X;
                 if (c.Y < minY) minY = c.Y;
@@ -221,13 +229,10 @@ public partial class TerrainBuilder : Node3D
 
             if (b.Broken)
             {
-                // Demolished bridge: concrete abutment stubs at the two outer ends.
+                // Demolished bridge: concrete abutment stubs only on cells adjacent to Land.
                 foreach (var c in b.Cells)
                 {
-                    var isEnd = horizontal
-                        ? (c.X == minX || c.X == maxX)
-                        : (c.Y == minY || c.Y == maxY);
-                    if (!isEnd) continue;
+                    if (!TouchesLand(c.X, c.Y)) continue;
                     var x0 = c.X * CellSize;
                     var z0 = c.Y * CellSize;
                     AddBox(curb, new Vector3(x0 + 0.08f, BridgePierBottomY, z0 + 0.08f),
@@ -248,54 +253,73 @@ public partial class TerrainBuilder : Node3D
                 AddBox(deck, new Vector3(x0, BridgeSlabBottomY, z0), new Vector3(x1, BridgeDeckY, z1));
                 hasDeck = true;
 
-                // Outer edge concrete parapets/curbs, guardrail posts, and support piers into water.
-                var spanIndex = horizontal ? (c.X - minX) : (c.Y - minY);
-                var placePier = spanIndex % 4 == 1;
+                // Classify each of the 4 cardinal neighbors using the real GameMap:
+                // - Water: raised concrete curb + hazard trim + occasional pier into seabed.
+                // - Land: smooth sloped approach ramp flush down to y=0.0 (never a blocking curb!).
+                // - Standing bridge: open interior roadway.
+                var nNorth = NeighborKind(c.X, c.Y - 1, allStanding);
+                var nSouth = NeighborKind(c.X, c.Y + 1, allStanding);
+                var nWest = NeighborKind(c.X - 1, c.Y, allStanding);
+                var nEast = NeighborKind(c.X + 1, c.Y, allStanding);
+                var pierSlot = ((c.X + c.Y) & 3) == 1;
 
-                if (horizontal)
+                if (nNorth == EdgeKind.Water)
                 {
-                    if (!cellSet.Contains((c.X, c.Y - 1)))
-                    {
-                        AddBox(curb, new Vector3(x0, BridgeDeckY, z0), new Vector3(x1, BridgeCurbTopY, z0 + 0.16f));
-                        AddBox(trim, new Vector3(x0 + 0.12f, BridgeCurbTopY, z0 + 0.04f), new Vector3(x1 - 0.12f, BridgeCurbTopY + 0.05f, z0 + 0.12f));
-                        hasCurb = true; hasTrim = true;
-                        if (placePier)
-                            AddBox(curb, new Vector3(x0 + 0.25f, BridgePierBottomY, z0 + 0.05f), new Vector3(x0 + 0.75f, BridgeSlabBottomY, z0 + 0.45f));
-                    }
-                    if (!cellSet.Contains((c.X, c.Y + 1)))
-                    {
-                        AddBox(curb, new Vector3(x0, BridgeDeckY, z1 - 0.16f), new Vector3(x1, BridgeCurbTopY, z1));
-                        AddBox(trim, new Vector3(x0 + 0.12f, BridgeCurbTopY, z1 - 0.12f), new Vector3(x1 - 0.12f, BridgeCurbTopY + 0.05f, z1 - 0.04f));
-                        hasCurb = true; hasTrim = true;
-                        if (placePier)
-                            AddBox(curb, new Vector3(x0 + 0.25f, BridgePierBottomY, z1 - 0.45f), new Vector3(x0 + 0.75f, BridgeSlabBottomY, z1 - 0.05f));
-                    }
-                    // Single clean dashed centerline on straight roadways.
-                    if (isStraight && c.Y == midCoord && (c.X & 1) == 0 && cellSet.Contains((c.X, c.Y - 1)) && cellSet.Contains((c.X, c.Y + 1)))
+                    AddBox(curb, new Vector3(x0, BridgeDeckY, z0), new Vector3(x1, BridgeCurbTopY, z0 + 0.16f));
+                    AddBox(trim, new Vector3(x0 + 0.10f, BridgeCurbTopY, z0 + 0.04f), new Vector3(x1 - 0.10f, BridgeCurbTopY + 0.04f, z0 + 0.12f));
+                    hasCurb = true; hasTrim = true;
+                    if (pierSlot) AddBox(curb, new Vector3(x0 + 0.25f, BridgePierBottomY, z0 + 0.05f), new Vector3(x0 + 0.75f, BridgeSlabBottomY, z0 + 0.45f));
+                }
+                else if (nNorth == EdgeKind.Land)
+                {
+                    AddRampNorth(deck, x0, x1, z0, 0.45f, BridgeDeckY, 0.01f);
+                }
+
+                if (nSouth == EdgeKind.Water)
+                {
+                    AddBox(curb, new Vector3(x0, BridgeDeckY, z1 - 0.16f), new Vector3(x1, BridgeCurbTopY, z1));
+                    AddBox(trim, new Vector3(x0 + 0.10f, BridgeCurbTopY, z1 - 0.12f), new Vector3(x1 - 0.10f, BridgeCurbTopY + 0.04f, z1 - 0.04f));
+                    hasCurb = true; hasTrim = true;
+                    if (pierSlot) AddBox(curb, new Vector3(x0 + 0.25f, BridgePierBottomY, z1 - 0.45f), new Vector3(x0 + 0.75f, BridgeSlabBottomY, z1 - 0.05f));
+                }
+                else if (nSouth == EdgeKind.Land)
+                {
+                    AddRampSouth(deck, x0, x1, z1, 0.45f, BridgeDeckY, 0.01f);
+                }
+
+                if (nWest == EdgeKind.Water)
+                {
+                    AddBox(curb, new Vector3(x0, BridgeDeckY, z0), new Vector3(x0 + 0.16f, BridgeCurbTopY, z1));
+                    AddBox(trim, new Vector3(x0 + 0.04f, BridgeCurbTopY, z0 + 0.10f), new Vector3(x0 + 0.12f, BridgeCurbTopY + 0.04f, z1 - 0.10f));
+                    hasCurb = true; hasTrim = true;
+                    if (pierSlot) AddBox(curb, new Vector3(x0 + 0.05f, BridgePierBottomY, z0 + 0.25f), new Vector3(x0 + 0.45f, BridgeSlabBottomY, z0 + 0.75f));
+                }
+                else if (nWest == EdgeKind.Land)
+                {
+                    AddRampWest(deck, z0, z1, x0, 0.45f, BridgeDeckY, 0.01f);
+                }
+
+                if (nEast == EdgeKind.Water)
+                {
+                    AddBox(curb, new Vector3(x1 - 0.16f, BridgeDeckY, z0), new Vector3(x1, BridgeCurbTopY, z1));
+                    AddBox(trim, new Vector3(x1 - 0.12f, BridgeCurbTopY, z0 + 0.10f), new Vector3(x1 - 0.04f, BridgeCurbTopY + 0.04f, z1 - 0.10f));
+                    hasCurb = true; hasTrim = true;
+                    if (pierSlot) AddBox(curb, new Vector3(x1 - 0.45f, BridgePierBottomY, z0 + 0.25f), new Vector3(x1 - 0.05f, BridgeSlabBottomY, z0 + 0.75f));
+                }
+                else if (nEast == EdgeKind.Land)
+                {
+                    AddRampEast(deck, z0, z1, x1, 0.45f, BridgeDeckY, 0.01f);
+                }
+
+                // Single clean dashed centerline on straight long roadways.
+                if (isStraight)
+                {
+                    if (horizontal && c.Y == midCoord && (c.X & 1) == 0 && nNorth == EdgeKind.Bridge && nSouth == EdgeKind.Bridge)
                     {
                         AddTopQuad(trim, x0 + 0.16f, z0 + 0.45f, x1 - 0.16f, z0 + 0.55f, BridgeDeckY + 0.012f);
                         hasTrim = true;
                     }
-                }
-                else
-                {
-                    if (!cellSet.Contains((c.X - 1, c.Y)))
-                    {
-                        AddBox(curb, new Vector3(x0, BridgeDeckY, z0), new Vector3(x0 + 0.16f, BridgeCurbTopY, z1));
-                        AddBox(trim, new Vector3(x0 + 0.04f, BridgeCurbTopY, z0 + 0.12f), new Vector3(x0 + 0.12f, BridgeCurbTopY + 0.05f, z1 - 0.12f));
-                        hasCurb = true; hasTrim = true;
-                        if (placePier)
-                            AddBox(curb, new Vector3(x0 + 0.05f, BridgePierBottomY, z0 + 0.25f), new Vector3(x0 + 0.45f, BridgeSlabBottomY, z0 + 0.75f));
-                    }
-                    if (!cellSet.Contains((c.X + 1, c.Y)))
-                    {
-                        AddBox(curb, new Vector3(x1 - 0.16f, BridgeDeckY, z0), new Vector3(x1, BridgeCurbTopY, z1));
-                        AddBox(trim, new Vector3(x1 - 0.12f, BridgeCurbTopY, z0 + 0.12f), new Vector3(x1 - 0.04f, BridgeCurbTopY + 0.05f, z1 - 0.12f));
-                        hasCurb = true; hasTrim = true;
-                        if (placePier)
-                            AddBox(curb, new Vector3(x1 - 0.45f, BridgePierBottomY, z0 + 0.25f), new Vector3(x1 - 0.05f, BridgeSlabBottomY, z0 + 0.75f));
-                    }
-                    if (isStraight && c.X == midCoord && (c.Y & 1) == 0 && cellSet.Contains((c.X - 1, c.Y)) && cellSet.Contains((c.X + 1, c.Y)))
+                    else if (!horizontal && c.X == midCoord && (c.Y & 1) == 0 && nWest == EdgeKind.Bridge && nEast == EdgeKind.Bridge)
                     {
                         AddTopQuad(trim, x0 + 0.45f, z0 + 0.16f, x0 + 0.55f, z1 - 0.16f, BridgeDeckY + 0.012f);
                         hasTrim = true;
@@ -484,6 +508,49 @@ public partial class TerrainBuilder : Node3D
             Roughness = 0.72f,
             Metallic = 0.22f,
         };
+    }
+
+    private enum EdgeKind { Bridge, Land, Water }
+
+    private EdgeKind NeighborKind(int nx, int ny, HashSet<(int X, int Y)> standing)
+    {
+        if (standing.Contains((nx, ny))) return EdgeKind.Bridge;
+        if (_map != null && _map.InBounds(nx, ny))
+        {
+            var t = _map.TerrainAt(nx, ny);
+            if (t == Terrain.Land || t == Terrain.Cliff) return EdgeKind.Land;
+        }
+        return EdgeKind.Water;
+    }
+
+    private bool TouchesLand(int cx, int cy)
+    {
+        if (_map == null) return false;
+        return (_map.InBounds(cx, cy - 1) && _map.TerrainAt(cx, cy - 1) == Terrain.Land)
+            || (_map.InBounds(cx, cy + 1) && _map.TerrainAt(cx, cy + 1) == Terrain.Land)
+            || (_map.InBounds(cx - 1, cy) && _map.TerrainAt(cx - 1, cy) == Terrain.Land)
+            || (_map.InBounds(cx + 1, cy) && _map.TerrainAt(cx + 1, cy) == Terrain.Land);
+    }
+
+    private static void AddRampNorth(SurfaceTool st, float x0, float x1, float z0, float len, float yHigh, float yLow)
+    {
+        // Sloped deck descending toward -Z onto land, CW from +Y
+        Quad(st, new(x0, yLow, z0 - len), new(x1, yLow, z0 - len), new(x1, yHigh, z0), new(x0, yHigh, z0));
+    }
+
+    private static void AddRampSouth(SurfaceTool st, float x0, float x1, float z1, float len, float yHigh, float yLow)
+    {
+        Quad(st, new(x0, yHigh, z1), new(x1, yHigh, z1), new(x1, yLow, z1 + len), new(x0, yLow, z1 + len));
+    }
+
+    private static void AddRampWest(SurfaceTool st, float z0, float z1, float x0, float len, float yHigh, float yLow)
+    {
+        Quad(st, new(x0 - len, yLow, z0), new(x0, yHigh, z0), new(x0, yHigh, z1), new(x0 - len, yLow, z1));
+    }
+
+    private static void AddRampEast(SurfaceTool st, float z0, float z1, float x1, float len, float yHigh, float yLow)
+    {
+        Quad(st, new(x1, yHigh, z0), new(x1 + len, yLow, z0), new(x1 + len, yLow, z1), new(x1, yHigh, z1));
     }
 
     private static void AddTopQuad(SurfaceTool st, float x0, float z0, float x1, float z1, float y)
