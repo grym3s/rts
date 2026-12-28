@@ -52,6 +52,7 @@ public partial class Main : Node3D
     private Terrain3DBuilder _terrain3d = null!;
     private VeinVisuals _veins = null!;
     private BridgeVisuals _bridgeVisuals = null!;
+    private OilRigVisuals _oilRigs = null!;
     private RtsAudioController _audio = null!;
     private HudBridge _bridge = null!;
     /// <summary>The player's HUD in a match from the menu; null in scenario runs, which keep the plain one.</summary>
@@ -142,6 +143,9 @@ public partial class Main : Node3D
         _bridgeVisuals = new BridgeVisuals { Name = "Bridges" };
         AddChild(_bridgeVisuals);
 
+        _oilRigs = new OilRigVisuals { Name = "OilRigs" };
+        AddChild(_oilRigs);
+
         var camera = new RtsCamera();
         AddChild(camera);
         camera.Configure(new Vector3(_map.Width * 0.5f, 0, _map.Height * 0.5f), new Vector2(_map.Width, _map.Height));
@@ -168,6 +172,7 @@ public partial class Main : Node3D
         _terrain.UpdateBridges(_bridges);
         _veins.Update(_econ.Veins);
         _bridgeVisuals.Update(_bridges, _map);
+        _oilRigs.Update(_units, 0f);
 
         _audio = new RtsAudioController { Name = "Audio" };
         AddChild(_audio);
@@ -618,6 +623,7 @@ public partial class Main : Node3D
     public override void _Process(double delta)
     {
         if (_shotsEnabled) ShotStep();
+        _oilRigs?.Update(_units, (float)delta);
         var sw = Stopwatch.StartNew();
         var stepSw = new Stopwatch();
         var snapSw = new Stopwatch();

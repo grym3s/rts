@@ -423,43 +423,52 @@ public partial class UnitRenderer : Node3D
 
             if (unit.Building is { } building)
             {
-                var cells = FootprintOf?.Invoke(building.Id) ?? Vector2I.One;
-                const float size = 2.4f; // a box stand-in is about two cells high whatever its footprint
-                if (!_buildTotal.TryGetValue(id, out var total) || building.ConstructionRemaining > total)
-                    _buildTotal[id] = Math.Max(1, building.ConstructionRemaining);
-                total = _buildTotal[id];
-                // a building being sold sinks the way it rose
-                var progress = building.SellLeft > 0 ? (float)building.SellLeft / Rts.Sim.Production.ProductionSystem.SellTicks
-                    : 1f - Mathf.Clamp((float)building.ConstructionRemaining / total, 0f, 1f);
-                // Smooth rise: the sim progress is a coarse tick countdown; ease the drawn height.
-                if (!_buildRise.TryGetValue(id, out var rise)) rise = progress;
-                rise = Mathf.Lerp(rise, progress, 1f - Mathf.Exp(-3f * dt));
-                _buildRise[id] = rise;
-                var height = building.Wrecked ? 0.35f : Mathf.Lerp(0.15f, size * 0.8f, rise);
-                if (_animSet.Contains(id))
+                if (!Lineup && Rts.Game.World.OilRigVisuals.HandlesUnit(unit))
                 {
-                    // GRY-931: the building id resolved to a GLB — draw the model view and use
-                    // the eased rise as a Y scale instead of always drawing the batched box.
-                    if (!_views.TryGetValue(id, out var view))
-                    {
-                        view = AcquireView(unit, 0f, scene);
-                        _views.Add(id, view);
-                    }
-                    view.Root.Position = ground;
-                    SetDark(view, building.Off);
-                    view.Model.Scale = new Vector3(1f, Mathf.Max(0.05f, height / (size * 0.8f)), 1f);
-                    UpdateView(view, unit, ground, 0f, false, dt);
-                    UpdateAnimation(view.Animator, unit, false);
+                    // Drawn by dedicated 3D OilRigVisuals (with capture ring & animated derrick);
+                    // still let UnitRenderer draw selection ring and HP bar below.
+                    if (_views.ContainsKey(id)) RemoveView(id);
                 }
                 else
                 {
-                    var color = building.Wrecked ? new Color(0.4f, 0.38f, 0.36f) : RenderPalette.Faction(unit.Faction);
-                    if (building.Off) color = color.Darkened(0.65f);
-                    _buildings.Add(new Transform3D(Basis.FromScale(new Vector3(cells.X * 0.92f, height, cells.Y * 0.92f)), ground + Vector3.Up * (height / 2f)), color);
+                    var cells = FootprintOf?.Invoke(building.Id) ?? Vector2I.One;
+                    const float size = 2.4f; // a box stand-in is about two cells high whatever its footprint
+                    if (!_buildTotal.TryGetValue(id, out var total) || building.ConstructionRemaining > total)
+                        _buildTotal[id] = Math.Max(1, building.ConstructionRemaining);
+                    total = _buildTotal[id];
+                    // a building being sold sinks the way it rose
+                    var progress = building.SellLeft > 0 ? (float)building.SellLeft / Rts.Sim.Production.ProductionSystem.SellTicks
+                        : 1f - Mathf.Clamp((float)building.ConstructionRemaining / total, 0f, 1f);
+                    // Smooth rise: the sim progress is a coarse tick countdown; ease the drawn height.
+                    if (!_buildRise.TryGetValue(id, out var rise)) rise = progress;
+                    rise = Mathf.Lerp(rise, progress, 1f - Mathf.Exp(-3f * dt));
+                    _buildRise[id] = rise;
+                    var height = building.Wrecked ? 0.35f : Mathf.Lerp(0.15f, size * 0.8f, rise);
+                    if (_animSet.Contains(id))
+                    {
+                        // GRY-931: the building id resolved to a GLB — draw the model view and use
+                        // the eased rise as a Y scale instead of always drawing the batched box.
+                        if (!_views.TryGetValue(id, out var view))
+                        {
+                            view = AcquireView(unit, 0f, scene);
+                            _views.Add(id, view);
+                        }
+                        view.Root.Position = ground;
+                        SetDark(view, building.Off);
+                        view.Model.Scale = new Vector3(1f, Mathf.Max(0.05f, height / (size * 0.8f)), 1f);
+                        UpdateView(view, unit, ground, 0f, false, dt);
+                        UpdateAnimation(view.Animator, unit, false);
+                    }
+                    else
+                    {
+                        var color = building.Wrecked ? new Color(0.4f, 0.38f, 0.36f) : RenderPalette.Faction(unit.Faction);
+                        if (building.Off) color = color.Darkened(0.65f);
+                        _buildings.Add(new Transform3D(Basis.FromScale(new Vector3(cells.X * 0.92f, height, cells.Y * 0.92f)), ground + Vector3.Up * (height / 2f)), color);
+                    }
+                    if (building.ConstructionRemaining > 0)
+                        _footprints.Add(new Transform3D(Basis.FromScale(new Vector3(cells.X + 0.6f, 1f, cells.Y + 0.6f)), ground + Vector3.Up * 0.03f),
+                            RenderPalette.PhaseRing with { A = 0.5f });
                 }
-                if (building.ConstructionRemaining > 0)
-                    _footprints.Add(new Transform3D(Basis.FromScale(new Vector3(cells.X + 0.6f, 1f, cells.Y + 0.6f)), ground + Vector3.Up * 0.03f),
-                        RenderPalette.PhaseRing with { A = 0.5f });
             }
             else if (_animSet.Contains(id))
             {
@@ -518,7 +527,11 @@ public partial class UnitRenderer : Node3D
         RenderProbe.Ema(ref RenderProbe.FxMs, fxSw.Elapsed.TotalMilliseconds);
     }
 
-    private bool IsShown(Unit unit) => Lineup || _fog.IsUnitVisible(unit, _tick);
+    private bool IsShown(Unit unit) =>
+        Lineup
+        || (unit.Building != null && unit.Ability.HoldCapture)
+        || (!_fogOverlay.FogEnabled && unit.Building?.Id != "neutral-bridge-hut")
+        || _fog.IsUnitVisible(unit, _tick);
 
     /// <summary>The GLB for a unit: buildings resolve through building-only fallbacks;
     /// mobile units resolve through ModelRegistry, then armor/domain archetypes without ever
