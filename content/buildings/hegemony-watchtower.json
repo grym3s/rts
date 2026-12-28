@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "hegemony-watchtower",
   "name": "Watchtower",
-  "description": "Cheap lookout tower with wide radar-range line of sight",
+  "description": "Cheap lookout tower: wide radar vision",
   "faction": "hegemony",
   "category": "recon",
   "tier": 1,

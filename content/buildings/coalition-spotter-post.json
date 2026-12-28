@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "coalition-spotter-post",
   "name": "Spotter Post",
-  "description": "Cheap optical relay tower with wide radar-range line of sight",
+  "description": "Cheap optical relay: wide radar vision",
   "faction": "coalition",
   "category": "recon",
   "tier": 1,

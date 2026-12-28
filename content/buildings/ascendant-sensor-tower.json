@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "ascendant-sensor-tower",
   "name": "Sensor Tower",
-  "description": "Cheap crystal lookout spire with wide radar-range line of sight",
+  "description": "Cheap crystal spire: wide radar vision",
   "faction": "ascendant",
   "category": "recon",
   "tier": 1,
