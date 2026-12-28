@@ -674,9 +674,18 @@ public partial class HudBridge : Node
         }
     }
 
+    private Vector3? PlacementPoint(out float planeY)
+    {
+        var onWater = _placing != null && Buildings.Get(_placing).OnWater;
+        planeY = onWater ? Rts.Game.World.TerrainBuilder.WaterLevel : 0f;
+        return onWater
+            ? Camera.PlanePointAt(_mouse, planeY) ?? Camera.GroundPointAt(_mouse)
+            : Camera.GroundPointAt(_mouse);
+    }
+
     private void TryPlace()
     {
-        if (_placing == null || Camera.GroundPointAt(_mouse) is not { } ground) return;
+        if (_placing == null || PlacementPoint(out _) is not { } ground) return;
         var at = new FixVec2(Fix64.FromDouble(ground.X), Fix64.FromDouble(ground.Z));
         var (verdict, _, _, _, _) = ProductionSystem.CheckPlace(Buildings, Units, Map, PlayerFaction,
             _placing, at, Econ.Credits(PlayerFaction));
@@ -688,7 +697,7 @@ public partial class HudBridge : Node
 
     private void UpdateGhost()
     {
-        if (_placing == null || Camera.GroundPointAt(_mouse) is not { } ground) return;
+        if (_placing == null || PlacementPoint(out var planeY) is not { } ground) return;
         var at = new FixVec2(Fix64.FromDouble(ground.X), Fix64.FromDouble(ground.Z));
         var (verdict, x, y, w, h) = ProductionSystem.CheckPlace(Buildings, Units, Map, PlayerFaction,
             _placing, at, Econ.Credits(PlayerFaction));
@@ -698,7 +707,7 @@ public partial class HudBridge : Node
         var max = new Vector2(float.MinValue, float.MinValue);
         foreach (var (cx, cy) in new[] { (x, y), (x + w, y), (x, y + h), (x + w, y + h) })
         {
-            var p = Camera.UnprojectPosition(new Vector3(cx, 0, cy));
+            var p = Camera.UnprojectPosition(new Vector3(cx, planeY, cy));
             min = new Vector2(Mathf.Min(min.X, p.X), Mathf.Min(min.Y, p.Y));
             max = new Vector2(Mathf.Max(max.X, p.X), Mathf.Max(max.Y, p.Y));
         }

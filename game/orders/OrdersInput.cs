@@ -142,7 +142,9 @@ public partial class OrdersInput : Node
         var selected = SelectedIds().Select(id => Units.Find(new EntityId(id))).Where(u => u != null)
             .Select(u => u!).ToArray();
         if (selected.Length == 0) return;
-        var allNaval = selected.All(u => u.Domain == MoveDomain.Naval);
+        var allNaval = selected.All(u => u.Domain == MoveDomain.Naval
+            || (u.Building != null && Map != null && Map.InBounds(GameMap.CellOf(u.Position.X), GameMap.CellOf(u.Position.Y))
+                && Map.TerrainAt(GameMap.CellOf(u.Position.X), GameMap.CellOf(u.Position.Y)) == Terrain.Water));
         var groundOpt = allNaval ? Camera.PlanePointAt(screen, Rts.Game.World.TerrainBuilder.WaterLevel) ?? Camera.GroundPointAt(screen)
                                  : Camera.GroundPointAt(screen);
         if (groundOpt is not { } ground) return;

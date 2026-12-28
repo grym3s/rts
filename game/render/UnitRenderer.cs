@@ -176,12 +176,14 @@ public partial class UnitRenderer : Node3D
             return unit.Armor == ArmorClass.Submerged
                 ? Rts.Game.World.TerrainBuilder.WaterLevel - 0.35f
                 : Rts.Game.World.TerrainBuilder.WaterLevel;
-        if (unit.Domain == MoveDomain.Hover && map != null)
+        if (map != null && (unit.Domain == MoveDomain.Hover || unit.Building != null))
         {
             var cx = GameMap.CellOf(unit.Position.X);
             var cy = GameMap.CellOf(unit.Position.Y);
             if (map.InBounds(cx, cy) && map.TerrainAt(cx, cy) == Terrain.Water)
-                return Rts.Game.World.TerrainBuilder.WaterLevel + 0.16f;
+                return unit.Domain == MoveDomain.Hover
+                    ? Rts.Game.World.TerrainBuilder.WaterLevel + 0.16f
+                    : Rts.Game.World.TerrainBuilder.WaterLevel;
         }
         return 0f;
     }
