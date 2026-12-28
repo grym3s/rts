@@ -26,10 +26,10 @@ public partial class TerrainBuilder : Node3D
         uniform sampler2D shore_dist_map : filter_linear, repeat_disable;
         uniform sampler2D wave_normal_map : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
         uniform vec2 map_size = vec2(260.0, 232.0);
-        uniform vec3 shallow_color : source_color = vec3(0.11, 0.27, 0.30);
-        uniform vec3 mid_color : source_color = vec3(0.055, 0.15, 0.22);
-        uniform vec3 deep_color : source_color = vec3(0.028, 0.075, 0.13);
-        uniform vec3 foam_color : source_color = vec3(0.70, 0.76, 0.79);
+        uniform vec3 shallow_color : source_color = vec3(0.14, 0.40, 0.43);
+        uniform vec3 mid_color : source_color = vec3(0.065, 0.21, 0.32);
+        uniform vec3 deep_color : source_color = vec3(0.032, 0.10, 0.19);
+        uniform vec3 foam_color : source_color = vec3(0.84, 0.90, 0.93);
 
         varying vec3 v_world_pos;
 
@@ -93,15 +93,15 @@ public partial class TerrainBuilder : Node3D
 
             // Fresnel sky reflection so oblique camera views read like real ocean water.
             float ndotv = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
-            float fresnel = pow(1.0 - ndotv, 4.0);
-            vec3 sky_tint = vec3(0.22, 0.29, 0.35);
-            vec3 final_col = mix(water_col, sky_tint, fresnel * 0.35);
+            float fresnel = pow(1.0 - ndotv, 3.6);
+            vec3 sky_tint = vec3(0.36, 0.50, 0.64);
+            vec3 final_col = mix(water_col, sky_tint, fresnel * 0.38);
             final_col = mix(final_col, foam_color, foam);
 
             ALBEDO = final_col;
-            METALLIC = 0.03 * (1.0 - foam);
-            ROUGHNESS = mix(0.24 + (1.0 - shore_d) * 0.06, 0.84, foam);
-            SPECULAR = mix(0.52, 0.18, foam);
+            METALLIC = 0.04 * (1.0 - foam);
+            ROUGHNESS = mix(0.20 + (1.0 - shore_d) * 0.06, 0.82, foam);
+            SPECULAR = mix(0.58, 0.18, foam);
         }
         """;
 

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Godot;
 using Rts.Sim.World;
 using TokisanGames;
@@ -6,33 +7,33 @@ using TokisanGames;
 namespace Rts.Game.World;
 
 /// <summary>Renders the map's ground as a high-detail Terrain3D heightfield at 0.5m sub-cell
-/// resolution (2x2 vertices per sim cell): playable land stays flush at y=0 for clean building
-/// and unit grounding, coastlines slope organically into sandy seabeds, and cliffs rise into
-/// sculpted stratified basalt ridges. Uses 4 seamless procedural PBR texture sets (albedo+height,
-/// normal+roughness), triplanar cliff projection, dual-scaling, macro variation, and a baked
-/// control + color/AO map tuned to the readability luminance ceiling (docs/readability.md).
-/// Reads GameMap only; no rules.</summary>
+/// resolution (2x2 vertices per sim cell): playable interior land stays flush at y=0 for clean
+/// building and unit grounding, open coastlines slope smoothly into warm sandy beaches and
+/// shallow seabeds (without blocky stair-steps), bridge abutments stay razor-flush, and cliffs
+/// rise into terraced sculpted rock formations. Uses 4 seamless 512x512 procedural PBR texture
+/// sets (CoastalMeadow, StratifiedRock, CoastalSand, TacticalRoad), triplanar cliff projection,
+/// dual-scaling, macro biome tinting, and automatic tactical dirt-road painting from bridge
+/// landings to island hubs and ore fields. Reads GameMap only; no rules.</summary>
 public partial class Terrain3DBuilder : Node3D
 {
     private const int Subdiv = 2;                   // 2 vertices per map cell (0.5m spacing)
     private const double VertexSpacing = 1.0 / Subdiv;
     private const float LandHeight = 0.0f;
-    private const float CliffBaseHeight = 2.0f;
-    private const float CliffPeakBonus = 1.55f;
-    private const float ShallowBedHeight = -0.55f;
-    private const float DeepBedHeight = -2.40f;
+    private const float CliffMaxHeight = 3.85f;
+    private const float ShallowBedHeight = -0.42f;
+    private const float DeepBedHeight = -2.35f;
 
-    private const int GroundId = 0;                 // Industrial olive-slate highland turf & soil
-    private const int RockId = 1;                   // Stratified dark basalt cliff rock
-    private const int SandId = 2;                   // Damp coastal shingle, sand & seabed
-    private const int GravelId = 3;                 // Compacted tactical gravel / scorched earth
+    private const int GroundId = 0;                 // Sunlit coastal highland grass & meadow
+    private const int RockId = 1;                   // Stratified coastal cliff rock
+    private const int SandId = 2;                   // Warm golden coastal beach sand & shingle
+    private const int RoadId = 3;                   // Compacted tactical dirt road & gravel
 
-    private const int TexSize = 256;
+    private const int TexSize = 512;
 
     private Terrain3D? _terrain;
 
     /// <summary>Build the Terrain3D ground from the map. Call once at boot.</summary>
-    public void Build(GameMap map)
+    public void Build(GameMap map, IReadOnlyList<Vector2>? landmarkCenters = null)
     {
         Clear();
 
@@ -52,98 +53,166 @@ public partial class Terrain3DBuilder : Node3D
         material.DualScalingEnabled = true;
         material.ProjectionEnabled = true;
         material.MacroVariationEnabled = true;
-        material.SetShaderParam("macro_variation1", new Color(0.84f, 0.87f, 0.84f));
-        material.SetShaderParam("macro_variation2", new Color(0.91f, 0.88f, 0.83f));
-        material.SetShaderParam("macro_variation_slope", 0.35f);
-        material.SetShaderParam("noise1_scale", 0.032f);
-        material.SetShaderParam("noise2_scale", 0.071f);
-        material.SetShaderParam("blend_sharpness", 0.62f);
-        material.SetShaderParam("dual_scale_far", 140.0f);
-        material.SetShaderParam("dual_scale_near", 55.0f);
-        material.SetShaderParam("dual_scale_reduction", 0.35f);
-        material.SetShaderParam("projection_threshold", 0.78f);
+        // Subtle warm/cool daylight macro breakup without darkening the terrain below readability band.
+        material.SetShaderParam("macro_variation1", new Color(0.95f, 0.97f, 0.93f));
+        material.SetShaderParam("macro_variation2", new Color(1.02f, 0.99f, 0.94f));
+        material.SetShaderParam("macro_variation_slope", 0.30f);
+        material.SetShaderParam("noise1_scale", 0.026f);
+        material.SetShaderParam("noise2_scale", 0.064f);
+        material.SetShaderParam("blend_sharpness", 0.68f);
+        material.SetShaderParam("dual_scale_far", 130.0f);
+        material.SetShaderParam("dual_scale_near", 48.0f);
+        material.SetShaderParam("dual_scale_reduction", 0.32f);
+        material.SetShaderParam("projection_threshold", 0.72f);
         _terrain.Material = material;
 
         var assets = _terrain.Assets ?? Terrain3DAssets.Instantiate();
-        assets.SetTextureAsset(GroundId, BuildGroundTexture());
+        assets.SetTextureAsset(GroundId, BuildGrassTexture());
         assets.SetTextureAsset(RockId, BuildRockTexture());
         assets.SetTextureAsset(SandId, BuildSandTexture());
-        assets.SetTextureAsset(GravelId, BuildGravelTexture());
+        assets.SetTextureAsset(RoadId, BuildRoadTexture());
         _terrain.Assets = assets;
 
-        var (heightImg, controlImg, colorImg) = BuildTerrainMaps(map);
-        var data = _terrain.Data; // node-owned, read-only; non-null once in the tree
+        var (heightImg, controlImg, colorImg) = BuildTerrainMaps(map, landmarkCenters);
+        var data = _terrain.Data;
         var images = new Godot.Collections.Array { heightImg, controlImg, colorImg };
         data.ImportImages(images, Vector3.Zero, 0.0, 1.0);
 
         Probe(map, data);
     }
 
-    private static (Image Height, Image Control, Image Color) BuildTerrainMaps(GameMap map)
+    private static (Image Height, Image Control, Image Color) BuildTerrainMaps(
+        GameMap map, IReadOnlyList<Vector2>? landmarkCenters)
     {
         var w = map.Width;
         var h = map.Height;
         var vw = w * Subdiv + 1;
         var vh = h * Subdiv + 1;
 
-        // Precompute cell distance fields for organic coastal slopes, cliff ridges, and transitions.
-        var distToWater = ComputeDistanceField(map, t => t == Terrain.Water || t == Terrain.Bridge, 10);
-        var distToLand = ComputeDistanceField(map, t => t == Terrain.Land, 10);
-        var distToCliff = ComputeDistanceField(map, t => t == Terrain.Cliff, 8);
-        var distToNonCliff = ComputeDistanceField(map, t => t != Terrain.Cliff, 8);
-        var distToOre = ComputeResourceDistanceField(map, 6);
+        // Cell distance fields for organic beaches, cliffs, roads, and bridge abutments.
+        var distToWater = ComputeDistanceField(map, t => t == Terrain.Water || t == Terrain.Bridge, 14);
+        var distToLand = ComputeDistanceField(map, t => t == Terrain.Land, 14);
+        var distToCliff = ComputeDistanceField(map, t => t == Terrain.Cliff, 10);
+        var distToNonCliff = ComputeDistanceField(map, t => t != Terrain.Cliff, 10);
+        var distToBridge = ComputeDistanceField(map, t => t == Terrain.Bridge, 10);
+        var distToOre = ComputeResourceDistanceField(map, 10);
+        var distToRoad = ComputeRoadDistanceField(map, distToWater, distToCliff, landmarkCenters);
 
-        var rawHeights = new float[vw * vh];
-        var vertexKind = new byte[vw * vh]; // 0 = water/bed, 1 = land (flush 0), 2 = cliff
+        // Build smooth sub-cell occupancy fields so coastlines and cliff bases curve organically
+        // instead of showing jagged 1-cell Minecraft stair-steps.
+        var landOcc = new float[vw * vh];
+        var cliffOcc = new float[vw * vh];
+        var vertexKind = new byte[vw * vh]; // 0 = water, 1 = land, 2 = cliff
+        for (var vy = 0; vy < vh; vy++)
+        {
+            for (var vx = 0; vx < vw; vx++)
+            {
+                var idx = vy * vw + vx;
+                var kind = ClassifyVertex(map, vx, vy);
+                vertexKind[idx] = kind;
+                landOcc[idx] = kind >= 1 ? 1f : 0f;
+                cliffOcc[idx] = kind == 2 ? 1f : 0f;
+            }
+        }
+
+        // Smooth shoreline & cliff silhouettes on the sub-cell grid (4 passes for organic curves).
+        var smoothLand = SmoothField(landOcc, vw, vh, 4);
+        var smoothCliff = SmoothField(cliffOcc, vw, vh, 3);
+
+        var heights = new float[vw * vh];
         for (var vy = 0; vy < vh; vy++)
         {
             var wy = vy * (float)VertexSpacing;
             for (var vx = 0; vx < vw; vx++)
             {
                 var wx = vx * (float)VertexSpacing;
-                var kind = ClassifyVertex(map, vx, vy);
-                vertexKind[vy * vw + vx] = kind;
-                rawHeights[vy * vw + vx] = EvaluateVertexHeight(map, kind, wx, wy,
-                    distToLand, distToNonCliff);
-            }
-        }
+                var idx = vy * vw + vx;
+                var kind = vertexKind[idx];
+                var dBridge = SampleField(distToBridge, w, h, wx, wy);
+                var dLand = SampleField(distToLand, w, h, wx, wy);
+                var dNonCliff = SampleField(distToNonCliff, w, h, wx, wy);
+                var sLand = smoothLand[idx];
+                var sCliff = smoothCliff[idx];
 
-        // Smooth ONLY non-land vertices (cliffs and water seabeds) while keeping every vertex
-        // touching a playable Land cell strictly flush at y=0.0 so islands never shift or shrink
-        // away from bridge landings.
-        var heights = new float[vw * vh];
-        Array.Copy(rawHeights, heights, rawHeights.Length);
-        for (var pass = 0; pass < 2; pass++)
-        {
-            var src = pass == 0 ? rawHeights : heights;
-            var dst = new float[vw * vh];
-            Array.Copy(src, dst, src.Length);
-            for (var vy = 1; vy < vh - 1; vy++)
-            {
-                for (var vx = 1; vx < vw - 1; vx++)
+                // Near bridges: keep exact hard land abutment at y=0.0 so concrete bridges meet land
+                // cleanly with zero water gaps or lip clipping.
+                if (dBridge < 2.4f && kind == 1)
                 {
-                    var idx = vy * vw + vx;
-                    var kind = vertexKind[idx];
-                    if (kind == 1)
-                    {
-                        dst[idx] = LandHeight;
-                        continue;
-                    }
-                    var sum = src[idx] * 4f
-                            + src[idx - 1] + src[idx + 1]
-                            + src[idx - vw] + src[idx + vw]
-                            + 0.5f * (src[idx - vw - 1] + src[idx - vw + 1]
-                                    + src[idx + vw - 1] + src[idx + vw + 1]);
-                    var blurred = sum / 10f;
-                    if (kind == 2) blurred = MathF.Max(blurred, CliffBaseHeight);
-                    else blurred = MathF.Min(blurred, -0.22f);
-                    dst[idx] = blurred;
+                    heights[idx] = LandHeight;
+                    continue;
+                }
+
+                // Smooth organic cliff mesas: keep true Land cell interiors strictly at y=0.0 while
+                // sculpting Cliff vertices (and shared cliff borders) into terraced natural rock crags.
+                if (kind == 2)
+                {
+                    var cliffNoise = WorldFbm(wx * 0.20f, wy * 0.20f, 3, 101);
+                    var cragDetail = WorldFbm(wx * 0.52f, wy * 0.52f, 2, 211);
+                    var cliffShape = Smoothstep(0.18f, 0.78f, sCliff + (cliffNoise - 0.5f) * 0.14f);
+                    var inward = Smoothstep(0.0f, 3.0f, dNonCliff);
+                    var rawH = 0.65f + cliffShape * (1.55f + inward * (CliffMaxHeight - 2.20f));
+                    var terraced = rawH + MathF.Sin(rawH * 2.8f) * 0.14f;
+                    var ridge = (1f - MathF.Abs(cliffNoise - 0.5f) * 2f) * 0.62f * inward;
+                    var hVal = terraced + ridge + (cragDetail - 0.5f) * 0.22f;
+                    if (dNonCliff >= 0.5f)
+                        hVal = MathF.Max(hVal, 2.05f);
+                    heights[idx] = MathF.Max(0.45f, hVal);
+                    continue;
+                }
+
+                // Open coastline & seabed: interior land stays strictly flush at y=0.0 so buildings
+                // and units ground cleanly, while the outer coastal rim slopes smoothly along a
+                // curved noise-perturbed contour into the sandy shallow seabed.
+                var coastWarp = (WorldFbm(wx * 0.24f, wy * 0.24f, 2, 41) - 0.5f) * 0.18f;
+                var shoreVal = sLand + coastWarp;
+                if (kind == 1 && shoreVal >= 0.56f)
+                {
+                    heights[idx] = LandHeight;
+                }
+                else if (shoreVal > 0.20f && dBridge >= 2.2f)
+                {
+                    // Gentle natural beach slope across the waterline (-0.10m).
+                    var t = Smoothstep(0.20f, 0.62f, shoreVal);
+                    heights[idx] = Lerp(ShallowBedHeight, LandHeight, t);
+                }
+                else
+                {
+                    var bedNoise = (WorldFbm(wx * 0.11f, wy * 0.11f, 2, 59) - 0.5f) * 0.20f;
+                    var deepT = Smoothstep(0.5f, 6.5f, dLand);
+                    heights[idx] = Lerp(ShallowBedHeight, DeepBedHeight, deepT) + bedNoise;
                 }
             }
-            heights = dst;
         }
 
-        // Write Height (Rf), Control (Rf bitfield), and Color (Rgba8 macro tint + roughness) images.
+        // One gentle smoothing pass on non-interior vertices to keep beach slopes silky smooth.
+        var finalHeights = new float[vw * vh];
+        Array.Copy(heights, finalHeights, heights.Length);
+        for (var vy = 1; vy < vh - 1; vy++)
+        {
+            var wy = vy * (float)VertexSpacing;
+            for (var vx = 1; vx < vw - 1; vx++)
+            {
+                var wx = vx * (float)VertexSpacing;
+                var idx = vy * vw + vx;
+                if (vertexKind[idx] == 1 && heights[idx] == LandHeight)
+                {
+                    finalHeights[idx] = LandHeight;
+                    continue;
+                }
+                if (SampleField(distToBridge, w, h, wx, wy) < 2.2f && vertexKind[idx] == 1)
+                {
+                    finalHeights[idx] = LandHeight;
+                    continue;
+                }
+                var sum = heights[idx] * 4f
+                        + heights[idx - 1] + heights[idx + 1]
+                        + heights[idx - vw] + heights[idx + vw]
+                        + 0.5f * (heights[idx - vw - 1] + heights[idx - vw + 1]
+                                + heights[idx + vw - 1] + heights[idx + vw + 1]);
+                finalHeights[idx] = sum / 10f;
+            }
+        }
+
         var heightImg = Image.CreateEmpty(vw, vh, false, Image.Format.Rf);
         var controlImg = Image.CreateEmpty(vw, vh, false, Image.Format.Rf);
         var colorImg = Image.CreateEmpty(vw, vh, false, Image.Format.Rgba8);
@@ -155,127 +224,146 @@ public partial class Terrain3DBuilder : Node3D
         for (var vy = 0; vy < vh; vy++)
         {
             var wy = vy * (float)VertexSpacing;
-            var cy = Math.Clamp((int)MathF.Floor(wy), 0, h - 1);
             for (var vx = 0; vx < vw; vx++)
             {
                 var wx = vx * (float)VertexSpacing;
-                var cx = Math.Clamp((int)MathF.Floor(wx), 0, w - 1);
                 var idx = vy * vw + vx;
-                var y = heights[idx];
-                var kind = vertexKind[idx];
-                var terrain = kind == 2 ? Terrain.Cliff : kind == 1 ? Terrain.Land : Terrain.Water;
+                var y = finalHeights[idx];
+                var sCliff = smoothCliff[idx];
 
-                // Compute approximate slope from finite differences in heightfield.
-                var hL = heights[vy * vw + Math.Max(0, vx - 1)];
-                var hR = heights[vy * vw + Math.Min(vw - 1, vx + 1)];
-                var hU = heights[Math.Max(0, vy - 1) * vw + vx];
-                var hD = heights[Math.Min(vh - 1, vy + 1) * vw + vx];
+                var hL = finalHeights[vy * vw + Math.Max(0, vx - 1)];
+                var hR = finalHeights[vy * vw + Math.Min(vw - 1, vx + 1)];
+                var hU = finalHeights[Math.Max(0, vy - 1) * vw + vx];
+                var hD = finalHeights[Math.Min(vh - 1, vy + 1) * vw + vx];
                 var grad = MathF.Sqrt((hR - hL) * (hR - hL) + (hD - hU) * (hD - hU)) / (2f * (float)VertexSpacing);
 
                 var dWater = SampleField(distToWater, w, h, wx, wy);
                 var dCliff = SampleField(distToCliff, w, h, wx, wy);
                 var dOre = SampleField(distToOre, w, h, wx, wy);
-                var macroA = WorldFbm(wx * 0.045f, wy * 0.045f, 3, 17);
-                var macroB = WorldFbm(wx * 0.13f, wy * 0.13f, 2, 73);
+                var dRoad = SampleField(distToRoad, w, h, wx, wy);
+                var dBridge = SampleField(distToBridge, w, h, wx, wy);
 
-                // Splat channel selection (base + overlay + blend 0..255).
+                var macroA = WorldFbm(wx * 0.036f, wy * 0.036f, 3, 17);
+                var macroB = WorldFbm(wx * 0.115f, wy * 0.115f, 2, 73);
+                var detailN = WorldFbm(wx * 0.28f, wy * 0.28f, 2, 149);
+
+                // --- 4-layer splat blending: Rock, Beach Sand, Tactical Road, Highland Meadow ---
                 int baseId;
                 int overId;
                 float blend;
 
-                if (terrain == Terrain.Cliff || grad > 0.55f || y > 0.65f)
+                var rockMask = Math.Clamp(MathF.Max(Smoothstep(0.22f, 0.75f, grad), Smoothstep(0.30f, 0.85f, y)), 0f, 1f);
+                var roadNoise = (macroB - 0.5f) * 1.45f + (detailN - 0.5f) * 0.95f;
+                var roadMask = (1f - Smoothstep(0.9f, 3.3f, dRoad + roadNoise)) * 0.78f;
+                // Keep bridge approaches gravel/road so concrete ramps flow organically onto dirt roads.
+                var bridgePad = (1f - Smoothstep(1.0f, 3.6f, dBridge + (detailN - 0.5f) * 0.9f)) * 0.88f;
+                var orePad = (1f - Smoothstep(0.8f, 3.4f, dOre + (macroB - 0.5f) * 1.0f)) * 0.76f;
+                var combinedRoad = Math.Clamp(MathF.Max(roadMask, MathF.Max(bridgePad, orePad)), 0f, 1f);
+                var beachWidth = 2.8f + (macroA - 0.5f) * 2.0f + (macroB - 0.5f) * 1.0f;
+
+                if (rockMask > 0.35f)
                 {
+                    // Cliff faces & rocky crags: stratified stone with dusty scree pockets on flatter ledges.
                     baseId = RockId;
-                    overId = GravelId;
-                    blend = Math.Clamp((0.45f - grad) * 0.8f + macroB * 0.25f, 0f, 0.42f);
+                    overId = RoadId;
+                    blend = Math.Clamp((1f - rockMask) * 0.55f + (macroB - 0.45f) * 0.22f, 0f, 0.42f);
                 }
-                else if (terrain == Terrain.Water || terrain == Terrain.Bridge || y < -0.04f)
+                else if (y < -0.02f)
                 {
+                    // Seabed: sunlit warm sand in shallows, rocky dark sediment deeper out.
                     baseId = SandId;
                     overId = RockId;
-                    blend = Math.Clamp((macroA - 0.35f) * 0.65f, 0f, 0.45f);
+                    blend = Math.Clamp(Smoothstep(-0.35f, -1.9f, y) * 0.55f + (macroA - 0.4f) * 0.25f, 0f, 0.62f);
                 }
-                else if (dWater < 2.2f)
+                else if (dWater < beachWidth && combinedRoad < 0.45f)
                 {
-                    // Coastal beach / shingle collar fading naturally into highland ground.
+                    // Golden coastal beaches fading organically into sunlit highland meadow.
                     baseId = SandId;
                     overId = GroundId;
-                    blend = Smoothstep(0.6f, 2.2f, dWater + (macroB - 0.5f) * 0.6f);
-                }
-                else if (dCliff < 1.8f)
-                {
-                    // Talus gravel apron around cliff bases.
-                    baseId = GravelId;
-                    overId = GroundId;
-                    blend = Smoothstep(0.5f, 1.8f, dCliff + (macroB - 0.5f) * 0.45f);
+                    blend = Smoothstep(0.55f, beachWidth, dWater + (detailN - 0.5f) * 0.85f);
                 }
                 else
                 {
-                    // Playable interior: dark olive-slate turf blended with compacted industrial gravel
-                    // around ore fields and organic tactical dirt patches.
+                    // Playable island interior: rich coastal meadow blended smoothly with rocky cliff-base
+                    // scree, worn tactical dirt roads, and subtle dry-earth highland patches.
                     baseId = GroundId;
-                    overId = GravelId;
-                    var oreWear = 1f - Smoothstep(0.8f, 3.6f, dOre);
-                    var patchWear = Smoothstep(0.46f, 0.78f, macroA * 0.72f + macroB * 0.28f);
-                    blend = Math.Clamp(MathF.Max(oreWear * 0.88f, patchWear * 0.75f), 0f, 0.92f);
+                    overId = RoadId;
+                    var talus = (1f - Smoothstep(0.4f, 2.5f, dCliff + (detailN - 0.5f) * 0.9f)) * 0.78f;
+                    var dryPatch = Smoothstep(0.55f, 0.85f, macroA * 0.65f + macroB * 0.35f) * 0.38f;
+                    blend = Math.Clamp(MathF.Max(combinedRoad, MathF.Max(talus, dryPatch)), 0f, 0.92f);
                 }
 
                 var packedControl = PackControl(baseId, overId, (int)MathF.Round(Math.Clamp(blend, 0f, 1f) * 255f));
                 Buffer.BlockCopy(BitConverter.GetBytes(y), 0, heightBytes, idx * 4, 4);
                 Buffer.BlockCopy(BitConverter.GetBytes(packedControl), 0, controlBytes, idx * 4, 4);
 
-                // Macro ColorMap: RGB modulates texture albedo (1.0 = neutral), A modulates roughness (0.5 = neutral).
-                var tintR = 0.92f + (macroA - 0.5f) * 0.18f;
-                var tintG = 0.94f + (macroA - 0.5f) * 0.16f;
-                var tintB = 0.92f + (macroB - 0.5f) * 0.14f;
-                var roughMod = 0.54f;
+                // --- Macro ColorMap: warm/cool biome variation, wet sand tide-line, cliff AO ---
+                // Centered near 1.0 so calibrated 512px textures stay vibrant and crisp (not crushed dark).
+                var biomeWarm = (macroA - 0.5f);
+                var tintR = 1.00f + biomeWarm * 0.14f + (macroB - 0.5f) * 0.06f;
+                var tintG = 1.01f + biomeWarm * 0.06f - (macroB - 0.5f) * 0.05f;
+                var tintB = 0.96f - biomeWarm * 0.08f + (detailN - 0.5f) * 0.04f;
+                var roughMod = 0.52f;
 
-                if (terrain == Terrain.Water || terrain == Terrain.Bridge || y < -0.02f)
+                if (y < -0.02f)
                 {
-                    // Wet darkened seabed so shallow water reads rich and deep water falls off cleanly.
+                    // Underwater seabed: warm sunlit shallow sand falling off cleanly into deep shadow.
                     var depthT = Math.Clamp((-y) / 2.2f, 0f, 1f);
-                    var wet = Lerp(0.68f, 0.36f, depthT);
-                    tintR = wet * 0.92f;
-                    tintG = wet * 0.98f;
-                    tintB = wet * 1.05f;
-                    roughMod = 0.18f;
+                    var wet = Lerp(0.82f, 0.42f, depthT);
+                    tintR = wet * 0.96f;
+                    tintG = wet * 1.00f;
+                    tintB = wet * 1.04f;
+                    roughMod = 0.16f;
                 }
-                else if (dWater < 1.6f)
+                else if (rockMask > 0.35f)
                 {
-                    // Damp waterline fringe right above sea level.
-                    var damp = 1f - Smoothstep(0.35f, 1.6f, dWater);
-                    tintR *= Lerp(1f, 0.68f, damp);
-                    tintG *= Lerp(1f, 0.70f, damp);
-                    tintB *= Lerp(1f, 0.72f, damp);
-                    roughMod = Lerp(0.55f, 0.22f, damp);
-                }
-                else if (terrain == Terrain.Cliff)
-                {
-                    // Stratified basalt shading: darker crevices near cliff base, lighter weathered ridges.
-                    var strata = 0.88f + 0.12f * MathF.Sin(y * 5.2f + macroB * 3.0f);
-                    var ridge = Smoothstep(CliffBaseHeight, CliffBaseHeight + CliffPeakBonus, y);
-                    var rockShade = strata * Lerp(0.76f, 1.04f, ridge);
-                    tintR = rockShade * 0.96f;
-                    tintG = rockShade * 0.97f;
-                    tintB = rockShade * 1.02f;
+                    // Stratified coastal cliff rock: cool shadowed crevices, warm sun-bleached crowns.
+                    var strata = 0.90f + 0.11f * MathF.Sin(y * 4.4f + macroB * 3.4f);
+                    var crown = Smoothstep(1.2f, CliffMaxHeight, y);
+                    var shade = strata * Lerp(0.84f, 1.12f, crown);
+                    tintR = shade * 1.02f;
+                    tintG = shade * 1.00f;
+                    tintB = shade * 0.96f;
                     roughMod = 0.78f;
                 }
                 else
                 {
-                    // Contact AO shadow right beside cliff walls + subtle warm mineral soil near ore veins.
-                    if (dCliff < 2.2f)
+                    // Realistic wet-sand tide line right along the shoreline (glossy dark sand strip).
+                    if (dWater < 1.25f && combinedRoad < 0.45f)
                     {
-                        var ao = 1f - Smoothstep(0.4f, 2.2f, dCliff);
-                        tintR *= Lerp(1f, 0.72f, ao);
-                        tintG *= Lerp(1f, 0.73f, ao);
-                        tintB *= Lerp(1f, 0.76f, ao);
+                        var wetLine = 1f - Smoothstep(0.15f, 1.25f, dWater + (detailN - 0.5f) * 0.35f);
+                        tintR *= Lerp(1f, 0.72f, wetLine);
+                        tintG *= Lerp(1f, 0.70f, wetLine);
+                        tintB *= Lerp(1f, 0.67f, wetLine);
+                        roughMod = Lerp(0.52f, 0.16f, wetLine);
                     }
-                    if (dOre < 3.0f)
+
+                    // Soft ambient occlusion tucked tightly under cliff bases.
+                    if (dCliff < 2.6f)
                     {
-                        var stain = 1f - Smoothstep(0.5f, 3.0f, dOre);
-                        tintR *= Lerp(1f, 0.84f, stain);
-                        tintG *= Lerp(1f, 0.80f, stain);
-                        tintB *= Lerp(1f, 0.70f, stain);
+                        var ao = 1f - Smoothstep(0.25f, 2.6f, dCliff);
+                        tintR *= Lerp(1f, 0.74f, ao);
+                        tintG *= Lerp(1f, 0.75f, ao);
+                        tintB *= Lerp(1f, 0.78f, ao);
+                    }
+
+                    // Subtle golden-ochre mineral stain around crystal ore veins.
+                    if (dOre < 3.4f)
+                    {
+                        var stain = 1f - Smoothstep(0.6f, 3.4f, dOre);
+                        tintR *= Lerp(1f, 1.04f, stain);
+                        tintG *= Lerp(1f, 0.96f, stain);
+                        tintB *= Lerp(1f, 0.80f, stain);
+                    }
+
+                    // Slight warm contrast on tactical roads so travel corridors pop cleanly.
+                    if (combinedRoad > 0.25f)
+                    {
+                        var rT = Smoothstep(0.25f, 0.85f, combinedRoad);
+                        tintR *= Lerp(1f, 1.02f, rT);
+                        tintG *= Lerp(1f, 0.99f, rT);
+                        tintB *= Lerp(1f, 0.94f, rT);
+                        roughMod = Lerp(roughMod, 0.62f, rT);
                     }
                 }
 
@@ -293,10 +381,224 @@ public partial class Terrain3DBuilder : Node3D
         return (heightImg, controlImg, colorImg);
     }
 
-    /// <summary>Symmetrically classifies a sub-cell vertex by inspecting every cell it touches.
-    /// Interior cell vertices (odd vx/vy) take that cell's terrain; shared boundary vertices (even
-    /// vx or vy) preserve Cliff > Land > Water so land footprints never shift or shrink by half a
-    /// cell relative to bridges and units.</summary>
+    /// <summary>Computes natural worn tactical dirt/gravel road corridors connecting bridge landings
+    /// to nearby island hubs, ore fields, and neutral landmarks.</summary>
+    private static float[] ComputeRoadDistanceField(
+        GameMap map, float[] distToWater, float[] distToCliff, IReadOnlyList<Vector2>? landmarkCenters)
+    {
+        var w = map.Width;
+        var h = map.Height;
+        var roadDist = new float[w * h];
+        Array.Fill(roadDist, 14f);
+
+        // 1. Find every bridge landing centroid (connected clusters of Land cells touching a Bridge).
+        var bridgeLanding = new bool[w * h];
+        for (var y = 1; y < h - 1; y++)
+            for (var x = 1; x < w - 1; x++)
+            {
+                if (map.TerrainAt(x, y) != Terrain.Land) continue;
+                if (map.TerrainAt(x - 1, y) == Terrain.Bridge || map.TerrainAt(x + 1, y) == Terrain.Bridge ||
+                    map.TerrainAt(x, y - 1) == Terrain.Bridge || map.TerrainAt(x, y + 1) == Terrain.Bridge)
+                    bridgeLanding[y * w + x] = true;
+            }
+
+        var visited = new bool[w * h];
+        var landings = new List<Vector2>();
+        var q = new Queue<(int X, int Y)>();
+        for (var y = 0; y < h; y++)
+            for (var x = 0; x < w; x++)
+            {
+                if (!bridgeLanding[y * w + x] || visited[y * w + x]) continue;
+                visited[y * w + x] = true;
+                q.Enqueue((x, y));
+                float sx = 0, sy = 0; int cnt = 0;
+                while (q.Count > 0)
+                {
+                    var (cx, cy) = q.Dequeue();
+                    sx += cx + 0.5f; sy += cy + 0.5f; cnt++;
+                    roadDist[cy * w + cx] = 0f;
+                    for (var dy = -1; dy <= 1; dy++)
+                        for (var dx = -1; dx <= 1; dx++)
+                        {
+                            var nx = cx + dx; var ny = cy + dy;
+                            if (nx >= 0 && nx < w && ny >= 0 && ny < h && bridgeLanding[ny * w + nx] && !visited[ny * w + nx])
+                            {
+                                visited[ny * w + nx] = true;
+                                q.Enqueue((nx, ny));
+                            }
+                        }
+                }
+                if (cnt > 0) landings.Add(new Vector2(sx / cnt, sy / cnt));
+            }
+
+        // 2. Collect island hub targets: ore field centroids + passed landmarks (start pads, oil rig, radars).
+        var hubs = new List<Vector2>();
+        if (landmarkCenters != null) hubs.AddRange(landmarkCenters);
+
+        var oreVis = new bool[w * h];
+        for (var y = 0; y < h; y++)
+            for (var x = 0; x < w; x++)
+            {
+                if (!map.IsResource(x, y) || oreVis[y * w + x]) continue;
+                oreVis[y * w + x] = true;
+                q.Enqueue((x, y));
+                float sx = 0, sy = 0; int cnt = 0;
+                while (q.Count > 0)
+                {
+                    var (cx, cy) = q.Dequeue();
+                    sx += cx + 0.5f; sy += cy + 0.5f; cnt++;
+                    for (var dy = -2; dy <= 2; dy++)
+                        for (var dx = -2; dx <= 2; dx++)
+                        {
+                            var nx = cx + dx; var ny = cy + dy;
+                            if (nx >= 0 && nx < w && ny >= 0 && ny < h && map.IsResource(nx, ny) && !oreVis[ny * w + nx])
+                            {
+                                oreVis[ny * w + nx] = true;
+                                q.Enqueue((nx, ny));
+                            }
+                        }
+                }
+                if (cnt > 0) hubs.Add(new Vector2(sx / cnt, sy / cnt));
+            }
+
+        // 3. Paint gently curved dirt road spines from each bridge landing to the nearest same-island hub(s).
+        var islandId = ComputeLandIslands(map);
+        foreach (var l in landings)
+        {
+            var lx = Math.Clamp((int)l.X, 0, w - 1);
+            var ly = Math.Clamp((int)l.Y, 0, h - 1);
+            var isl = islandId[ly * w + lx];
+            if (isl <= 0) continue;
+
+            Vector2? bestHub = null;
+            float bestD = float.MaxValue;
+            foreach (var hub in hubs)
+            {
+                var hx = Math.Clamp((int)hub.X, 0, w - 1);
+                var hy = Math.Clamp((int)hub.Y, 0, h - 1);
+                if (islandId[hy * w + hx] != isl) continue;
+                var d = l.DistanceTo(hub);
+                if (d < bestD && d < 65f)
+                {
+                    bestD = d;
+                    bestHub = hub;
+                }
+            }
+            if (bestHub.HasValue)
+                StampCurvedRoad(map, roadDist, distToWater, distToCliff, l, bestHub.Value);
+        }
+
+        // Also link nearby hubs on the same island (e.g. home start <-> forward expansion) when short.
+        for (var i = 0; i < hubs.Count; i++)
+        {
+            var a = hubs[i];
+            var ia = islandId[Math.Clamp((int)a.Y, 0, h - 1) * w + Math.Clamp((int)a.X, 0, w - 1)];
+            if (ia <= 0) continue;
+            for (var j = i + 1; j < hubs.Count; j++)
+            {
+                var b = hubs[j];
+                var ib = islandId[Math.Clamp((int)b.Y, 0, h - 1) * w + Math.Clamp((int)b.X, 0, w - 1)];
+                if (ib != ia) continue;
+                var d = a.DistanceTo(b);
+                if (d is > 8f and < 36f)
+                    StampCurvedRoad(map, roadDist, distToWater, distToCliff, a, b);
+            }
+        }
+
+        // Stamp a subtle circular staging plaza around central/landmark hubs (like the Oil Rig).
+        if (landmarkCenters != null)
+            foreach (var c in landmarkCenters)
+            {
+                var cx = Math.Clamp((int)c.X, 0, w - 1);
+                var cy = Math.Clamp((int)c.Y, 0, h - 1);
+                for (var dy = -4; dy <= 4; dy++)
+                    for (var dx = -4; dx <= 4; dx++)
+                    {
+                        var nx = cx + dx; var ny = cy + dy;
+                        if (nx >= 0 && nx < w && ny >= 0 && ny < h &&
+                            map.TerrainAt(nx, ny) == Terrain.Land && dx * dx + dy * dy <= 12)
+                            roadDist[ny * w + nx] = MathF.Min(roadDist[ny * w + nx], 0.5f);
+                    }
+            }
+
+        PropagateDistance(roadDist, w, h);
+        return roadDist;
+    }
+
+    private static void StampCurvedRoad(
+        GameMap map, float[] roadDist, float[] distToWater, float[] distToCliff, Vector2 a, Vector2 b)
+    {
+        var w = map.Width;
+        var h = map.Height;
+        var steps = Math.Max(8, (int)(a.DistanceTo(b) * 2.5f));
+        var dir = (b - a).Normalized();
+        var perp = new Vector2(-dir.Y, dir.X);
+        var bend = (Hash01((int)a.X + (int)b.X, (int)a.Y + (int)b.Y, 911) - 0.5f) * MathF.Min(6f, a.DistanceTo(b) * 0.16f);
+
+        for (var i = 0; i <= steps; i++)
+        {
+            var t = i / (float)steps;
+            var curve = MathF.Sin(t * MathF.PI) * bend;
+            var p = a.Lerp(b, t) + perp * curve;
+            var gx = Math.Clamp((int)p.X, 0, w - 1);
+            var gy = Math.Clamp((int)p.Y, 0, h - 1);
+            if (map.TerrainAt(gx, gy) == Terrain.Land && distToWater[gy * w + gx] >= 1.2f && distToCliff[gy * w + gx] >= 1.4f)
+                roadDist[gy * w + gx] = 0f;
+        }
+    }
+
+    private static int[] ComputeLandIslands(GameMap map)
+    {
+        var w = map.Width;
+        var h = map.Height;
+        var ids = new int[w * h];
+        var nextId = 1;
+        var q = new Queue<(int X, int Y)>();
+        for (var y = 0; y < h; y++)
+            for (var x = 0; x < w; x++)
+            {
+                if (ids[y * w + x] != 0 || map.TerrainAt(x, y) != Terrain.Land) continue;
+                var cur = nextId++;
+                ids[y * w + x] = cur;
+                q.Enqueue((x, y));
+                while (q.Count > 0)
+                {
+                    var (cx, cy) = q.Dequeue();
+                    ReadOnlySpan<(int Dx, int Dy)> dirs = stackalloc[] { (1, 0), (-1, 0), (0, 1), (0, -1) };
+                    foreach (var (dx, dy) in dirs)
+                    {
+                        var nx = cx + dx; var ny = cy + dy;
+                        if (nx >= 0 && nx < w && ny >= 0 && ny < h && ids[ny * w + nx] == 0 && map.TerrainAt(nx, ny) == Terrain.Land)
+                        {
+                            ids[ny * w + nx] = cur;
+                            q.Enqueue((nx, ny));
+                        }
+                    }
+                }
+            }
+        return ids;
+    }
+
+    private static float[] SmoothField(float[] src, int w, int h, int passes)
+    {
+        var cur = new float[src.Length];
+        Array.Copy(src, cur, src.Length);
+        var nxt = new float[src.Length];
+        for (var p = 0; p < passes; p++)
+        {
+            Array.Copy(cur, nxt, cur.Length);
+            for (var y = 1; y < h - 1; y++)
+                for (var x = 1; x < w - 1; x++)
+                {
+                    var i = y * w + x;
+                    nxt[i] = (cur[i] * 4f + cur[i - 1] + cur[i + 1] + cur[i - w] + cur[i + w]
+                            + 0.5f * (cur[i - w - 1] + cur[i - w + 1] + cur[i + w - 1] + cur[i + w + 1])) / 10f;
+                }
+            (cur, nxt) = (nxt, cur);
+        }
+        return cur;
+    }
+
     private static byte ClassifyVertex(GameMap map, int vx, int vy)
     {
         var cxMin = (vx & 1) == 0 ? Math.Max(0, vx / Subdiv - 1) : Math.Min(map.Width - 1, vx / Subdiv);
@@ -318,32 +620,6 @@ public partial class Terrain3DBuilder : Node3D
         return 0;
     }
 
-    private static float EvaluateVertexHeight(
-        GameMap map, byte kind, float wx, float wy,
-        float[] distToLand, float[] distToNonCliff)
-    {
-        if (kind == 1)
-            return LandHeight;
-
-        if (kind == 2)
-        {
-            var inward = SampleField(distToNonCliff, map.Width, map.Height, wx, wy);
-            var ridgeNoise = WorldFbm(wx * 0.22f, wy * 0.22f, 3, 101);
-            var detail = WorldFbm(wx * 0.55f, wy * 0.55f, 2, 211);
-            var rise = Smoothstep(0.2f, 2.8f, inward);
-            var crag = MathF.Abs(ridgeNoise - 0.5f) * 2.0f;
-            return CliffBaseHeight + rise * CliffPeakBonus * (0.45f + 0.55f * (1f - crag)) + (detail - 0.5f) * 0.28f;
-        }
-
-        // Water & Bridge cells: smooth sloping seabed so depth-tinted water reveals shorelines naturally.
-        var fromLand = SampleField(distToLand, map.Width, map.Height, wx, wy);
-        var bedNoise = (WorldFbm(wx * 0.12f, wy * 0.12f, 2, 59) - 0.5f) * 0.22f;
-        var deepT = Smoothstep(0.4f, 6.0f, fromLand);
-        return Lerp(ShallowBedHeight, DeepBedHeight, deepT) + bedNoise;
-    }
-
-    /// <summary>Packs Terrain3D control map bits matching Terrain3D's native shader macros:
-    /// bits 27..31 = base ID, bits 22..26 = overlay ID, bits 14..21 = blend (0..255).</summary>
     private static float PackControl(int baseId, int overlayId, int blend)
     {
         uint packed = (((uint)baseId & 0x1Fu) << 27)
@@ -352,129 +628,158 @@ public partial class Terrain3DBuilder : Node3D
         return BitConverter.UInt32BitsToSingle(packed);
     }
 
-    // --- Procedural seamless 256x256 PBR texture generation (Albedo+Height, Normal+Roughness) ---
+    // --- High-resolution 512x512 seamless PBR texture synthesis (Albedo+Height, Normal+Roughness) ---
 
-    private static Terrain3DTextureAsset BuildGroundTexture()
+    private static Terrain3DTextureAsset BuildGrassTexture()
     {
-        // Industrial coastal highland earth: muted dark olive-slate turf + fine gravel & dry grass tufts.
-        // Linear luminance stays strictly in the 0.18-0.28 readability band.
+        // Realistic coastal highland turf: natural muted olive-sage grass, warm wind-swept dry
+        // meadow patches, moss shadows, and rich loamy soil seams. Grounded within the readability
+        // luminance ceiling (~0.14-0.22 linear) so faction units and accents read clearly.
         return BuildProceduralAsset(
-            name: "HighlandGround",
-            uvScale: 0.085,
-            detileRot: 0.35,
-            detileShift: 0.25,
-            normalDepth: 1.15,
-            aoStrength: 0.65,
-            roughnessMod: 0.12,
+            name: "CoastalMeadow",
+            uvScale: 0.22,
+            detileRot: 0.42,
+            detileShift: 0.30,
+            normalDepth: 1.35,
+            aoStrength: 0.74,
+            roughnessMod: 0.10,
             generator: (x, y) =>
             {
-                var macro = TileFbm(x, y, 4, 4, 11);
-                var turf = TileFbm(x, y, 16, 4, 29);
-                var grit = TileFbm(x, y, 64, 2, 47);
-                var tuft = Smoothstep(0.52f, 0.80f, turf);
-                var h = Math.Clamp(0.45f * macro + 0.35f * turf + 0.20f * grit, 0f, 1f);
+                var macro = TileFbm(x, y, 4, 3, 11);
+                var clumps = TileFbm(x, y, 16, 4, 29);
+                var blades = TileFbm(x, y, 64, 3, 47);
+                var tuft = Smoothstep(0.36f, 0.78f, clumps * 0.62f + blades * 0.38f);
+                var dryStraw = Smoothstep(0.56f, 0.86f, macro * 0.65f + clumps * 0.35f);
+                var soilPocket = 1f - Smoothstep(0.22f, 0.44f, clumps);
 
-                // Industrial olive-slate highland soil + muted tactical moss/turf tufts.
-                // sRGB 0.34-0.46 (~0.10-0.18 linear), keeping clear separation under units (>=0.42 linear).
-                var soilR = 0.37f; var soilG = 0.38f; var soilB = 0.34f;
-                var grassR = 0.31f; var grassG = 0.42f; var grassB = 0.32f;
-                var speck = (grit - 0.5f) * 0.11f;
-                var r = Lerp(soilR, grassR, tuft) + speck;
-                var g = Lerp(soilG, grassG, tuft) + speck;
-                var b = Lerp(soilB, grassB, tuft) + speck * 0.9f;
-                var rough = Math.Clamp(0.88f + (1f - tuft) * 0.06f - (grit - 0.5f) * 0.06f, 0.78f, 0.97f);
-                return (r, g, b, h, rough);
+                var h = Math.Clamp(0.25f * macro + 0.38f * clumps + 0.37f * blades, 0f, 1f);
+
+                // Natural muted coastal turf (earthy Normandy/Pacific highland palette, not neon green).
+                var lushR = 0.24f; var lushG = 0.33f; var lushB = 0.20f;
+                var sunlitR = 0.34f; var sunlitG = 0.41f; var sunlitB = 0.25f;
+                var strawR = 0.44f; var strawG = 0.42f; var strawB = 0.29f;
+                var soilR = 0.34f; var soilG = 0.31f; var soilB = 0.24f;
+
+                var r = Lerp(lushR, sunlitR, tuft);
+                var g = Lerp(lushG, sunlitG, tuft);
+                var b = Lerp(lushB, sunlitB, tuft);
+                r = Lerp(r, strawR, dryStraw * 0.44f);
+                g = Lerp(g, strawG, dryStraw * 0.44f);
+                b = Lerp(b, strawB, dryStraw * 0.44f);
+                r = Lerp(r, soilR, soilPocket * 0.58f);
+                g = Lerp(g, soilG, soilPocket * 0.58f);
+                b = Lerp(b, soilB, soilPocket * 0.58f);
+
+                var micro = (blades - 0.5f) * 0.10f;
+                var rough = Math.Clamp(0.86f + soilPocket * 0.08f - (blades - 0.5f) * 0.07f, 0.76f, 0.97f);
+                return (r + micro, g + micro * 1.02f, b + micro * 0.85f, h, rough);
             },
-            normalStrength: 2.6f);
+            normalStrength: 3.2f);
     }
 
     private static Terrain3DTextureAsset BuildRockTexture()
     {
-        // Stratified weathered basalt cliff rock with fractured cracks and matte stone roughness.
+        // Natural domain-warped stratified coastal cliff rock: layered sedimentary/volcanic ledges,
+        // diagonal erosion fissures, weathered grey-taupe granite and warm ochre dust crevices
+        // (zero cobblestone Voronoi tiling).
         return BuildProceduralAsset(
-            name: "BasaltCliff",
-            uvScale: 0.075,
-            detileRot: 0.12,
-            detileShift: 0.18,
-            normalDepth: 1.35,
-            aoStrength: 0.75,
-            roughnessMod: 0.22,
+            name: "StratifiedRock",
+            uvScale: 0.14,
+            detileRot: 0.10,
+            detileShift: 0.20,
+            normalDepth: 1.55,
+            aoStrength: 0.80,
+            roughnessMod: 0.20,
             generator: (x, y) =>
             {
-                var warp = TileFbm(x, y, 8, 3, 131);
-                var strataCoord = (y / (float)TexSize) * 14f + warp * 2.2f;
-                var strata = 0.5f + 0.5f * MathF.Sin(strataCoord * MathF.Tau);
-                var crag = 1f - MathF.Abs(TileFbm(x, y, 16, 4, 157) - 0.5f) * 2f;
-                var crack = Smoothstep(0.72f, 0.96f, crag);
-                var fine = TileFbm(x, y, 64, 2, 193);
-                var h = Math.Clamp(0.45f * strata + 0.35f * (1f - crack) + 0.20f * fine, 0f, 1f);
+                var warpA = TileFbm(x, y, 4, 3, 131);
+                var warpB = TileFbm(x, y, 8, 3, 149);
+                // Anisotropic horizontal strata + sheared rocky ridges
+                var sx = (x + (int)((warpA - 0.5f) * 90f)) & (TexSize - 1);
+                var sy = (y + (int)((warpB - 0.5f) * 54f)) & (TexSize - 1);
+                var strataWave = MathF.Sin((sy / (float)TexSize) * 10f * MathF.Tau + warpA * 4.5f) * 0.5f + 0.5f;
+                var strataFine = TileFbm(sx, sy, 8, 4, 157);
+                var ridge = 1f - MathF.Abs(TileFbm(sx, sy, 16, 4, 179) - 0.5f) * 2f;
+                var fissure = Smoothstep(0.76f, 0.96f, ridge);
+                var grain = TileFbm(x, y, 64, 3, 193);
 
-                // Weathered charcoal-slate basalt with subtle warm mineral ochre in seams.
-                var shade = Lerp(0.28f, 0.49f, h);
-                var r = shade * 1.01f + crack * 0.03f;
-                var g = shade * 0.99f + crack * 0.015f;
-                var b = shade * 1.01f - crack * 0.02f;
-                var rough = Math.Clamp(0.86f + crack * 0.10f - (fine - 0.5f) * 0.06f, 0.80f, 0.98f);
+                var h = Math.Clamp((0.36f * strataWave + 0.34f * strataFine + 0.18f * (1f - ridge * 0.6f) + 0.12f * grain) * (1f - fissure * 0.50f), 0f, 1f);
+
+                // Realistic weathered coastal basalt/shale with subtle warm sandstone highlights.
+                var shade = Lerp(0.26f, 0.50f, h);
+                var warm = Smoothstep(0.45f, 0.85f, strataWave * 0.6f + warpA * 0.4f);
+                var r = shade * Lerp(0.96f, 1.07f, warm) - fissure * 0.07f;
+                var g = shade * Lerp(0.97f, 1.02f, warm) - fissure * 0.07f;
+                var b = shade * Lerp(1.01f, 0.93f, warm) - fissure * 0.06f;
+                var rough = Math.Clamp(0.86f + fissure * 0.10f - (grain - 0.5f) * 0.07f, 0.78f, 0.98f);
                 return (r, g, b, h, rough);
             },
-            normalStrength: 3.8f);
+            normalStrength: 4.0f);
     }
 
     private static Terrain3DTextureAsset BuildSandTexture()
     {
-        // Damp coastal shingle, weathered beach sand, and wave-rippled seabed sediment.
+        // Natural warm coastal sand & shingle with gentle wind ripples and subtle dark sea pebbles.
         return BuildProceduralAsset(
-            name: "CoastalShingle",
-            uvScale: 0.10,
-            detileRot: 0.40,
+            name: "CoastalSand",
+            uvScale: 0.24,
+            detileRot: 0.38,
             detileShift: 0.30,
-            normalDepth: 1.00,
-            aoStrength: 0.45,
-            roughnessMod: 0.04,
+            normalDepth: 1.15,
+            aoStrength: 0.48,
+            roughnessMod: 0.06,
             generator: (x, y) =>
             {
                 var drift = TileFbm(x, y, 8, 3, 223);
-                var ripple = 0.5f + 0.5f * MathF.Sin(((x + y * 0.35f) / (float)TexSize) * 18f * MathF.Tau + drift * 2.8f);
-                var pebbles = TileFbm(x, y, 32, 3, 251);
+                var ripple = 0.5f + 0.5f * MathF.Sin(((x + y * 0.42f) / (float)TexSize) * 18f * MathF.Tau + drift * 2.8f);
+                var vor = PeriodicVoronoi(x, y, 32, 251);
+                var pebble = (1f - Smoothstep(0.14f, 0.28f, vor.F1)) * Smoothstep(0.72f, 0.86f, vor.CellHash);
                 var grain = TileFbm(x, y, 64, 2, 277);
-                var h = Math.Clamp(0.32f * ripple + 0.38f * pebbles + 0.30f * grain, 0f, 1f);
 
-                var baseShade = Lerp(0.42f, 0.55f, h);
-                var r = baseShade * 1.05f;
-                var g = baseShade * 1.00f;
-                var b = baseShade * 0.88f;
-                var rough = Math.Clamp(0.76f + (pebbles - 0.5f) * 0.14f, 0.62f, 0.92f);
+                var h = Math.Clamp(0.28f * ripple + 0.32f * drift + 0.24f * grain + 0.16f * pebble, 0f, 1f);
+
+                var baseS = Lerp(0.45f, 0.55f, h);
+                var r = baseS * 1.06f;
+                var g = baseS * 1.00f;
+                var b = baseS * 0.85f;
+                r = Lerp(r, 0.38f + vor.CellHash * 0.09f, pebble * 0.60f);
+                g = Lerp(g, 0.37f + vor.CellHash * 0.08f, pebble * 0.60f);
+                b = Lerp(b, 0.35f + vor.CellHash * 0.07f, pebble * 0.60f);
+                var rough = Math.Clamp(0.80f - pebble * 0.12f + (grain - 0.5f) * 0.09f, 0.64f, 0.93f);
                 return (r, g, b, h, rough);
             },
-            normalStrength: 2.0f);
+            normalStrength: 2.3f);
     }
 
-    private static Terrain3DTextureAsset BuildGravelTexture()
+    private static Terrain3DTextureAsset BuildRoadTexture()
     {
-        // Compacted tactical gravel, industrial dirt, and worn ground around bases and ore veins.
+        // Compacted tactical dirt road & crushed gravel with natural earth tones and fine aggregate.
         return BuildProceduralAsset(
-            name: "IndustrialEarth",
-            uvScale: 0.095,
-            detileRot: 0.25,
+            name: "TacticalRoad",
+            uvScale: 0.26,
+            detileRot: 0.28,
             detileShift: 0.25,
-            normalDepth: 1.20,
-            aoStrength: 0.65,
+            normalDepth: 1.40,
+            aoStrength: 0.68,
             roughnessMod: 0.14,
             generator: (x, y) =>
             {
                 var patch = TileFbm(x, y, 8, 3, 307);
-                var stones = TileFbm(x, y, 32, 3, 331);
-                var dust = TileFbm(x, y, 64, 2, 353);
-                var h = Math.Clamp(0.30f * patch + 0.45f * stones + 0.25f * dust, 0f, 1f);
+                var grit = TileFbm(x, y, 32, 3, 331);
+                var dust = TileFbm(x, y, 64, 3, 353);
 
-                var shade = Lerp(0.34f, 0.47f, h);
-                var r = shade * 1.04f;
-                var g = shade * 1.00f;
-                var b = shade * 0.94f;
-                var rough = Math.Clamp(0.88f - (stones - 0.5f) * 0.10f, 0.76f, 0.97f);
+                var h = Math.Clamp(0.28f * patch + 0.42f * grit + 0.30f * dust, 0f, 1f);
+
+                var earthR = 0.42f; var earthG = 0.38f; var earthB = 0.31f;
+                var gravelR = 0.46f; var gravelG = 0.44f; var gravelB = 0.39f;
+                var tone = Lerp(0.86f, 1.09f, 0.5f * patch + 0.5f * dust);
+                var r = Lerp(earthR, gravelR, Smoothstep(0.45f, 0.78f, grit) * 0.55f) * tone;
+                var g = Lerp(earthG, gravelG, Smoothstep(0.45f, 0.78f, grit) * 0.55f) * tone;
+                var b = Lerp(earthB, gravelB, Smoothstep(0.45f, 0.78f, grit) * 0.55f) * tone;
+                var rough = Math.Clamp(0.88f - (grit - 0.5f) * 0.10f, 0.74f, 0.97f);
                 return (r, g, b, h, rough);
             },
-            normalStrength: 2.8f);
+            normalStrength: 3.1f);
     }
 
     private static Terrain3DTextureAsset BuildProceduralAsset(
@@ -501,7 +806,6 @@ public partial class Terrain3DBuilder : Node3D
                 albedoBytes[i * 4 + 3] = ToByte(h);
             }
 
-        // Compute tangent-space normal map + pack roughness in alpha (Terrain3D convention).
         for (var y = 0; y < TexSize; y++)
         {
             var ym = (y - 1 + TexSize) & (TexSize - 1);
@@ -542,7 +846,42 @@ public partial class Terrain3DBuilder : Node3D
         return ta;
     }
 
-    // --- Fast distance fields (Chamfer 2-pass) & deterministic noise ---
+    // --- Seamless periodic Voronoi + FBM & fast Chamfer distance fields ---
+
+    private static (float F1, float Edge, float CellHash) PeriodicVoronoi(int px, int py, int period, int seed)
+    {
+        var u = px * (float)period / TexSize;
+        var v = py * (float)period / TexSize;
+        var ix = (int)MathF.Floor(u);
+        var iy = (int)MathF.Floor(v);
+        var fx = u - ix;
+        var fy = v - iy;
+        var mask = period - 1;
+
+        var d1 = 9f;
+        var d2 = 9f;
+        var bestHash = 0.5f;
+        for (var oy = -1; oy <= 1; oy++)
+            for (var ox = -1; ox <= 1; ox++)
+            {
+                var cx = (ix + ox) & mask;
+                var cy = (iy + oy) & mask;
+                var rx = ox + Hash01(cx, cy, seed) - fx;
+                var ry = oy + Hash01(cx, cy, seed + 17) - fy;
+                var d = MathF.Sqrt(rx * rx + ry * ry);
+                if (d < d1)
+                {
+                    d2 = d1;
+                    d1 = d;
+                    bestHash = Hash01(cx, cy, seed + 53);
+                }
+                else if (d < d2)
+                {
+                    d2 = d;
+                }
+            }
+        return (Math.Clamp(d1, 0f, 1f), Math.Clamp(d2 - d1, 0f, 1f), bestHash);
+    }
 
     private static float[] ComputeDistanceField(GameMap map, Func<Terrain, bool> match, float cap)
     {
