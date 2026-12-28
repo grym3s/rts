@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "id": "ascendant-sensor-tower",
+  "name": "Sensor Tower",
+  "description": "Cheap crystal lookout spire with wide radar-range line of sight",
+  "faction": "ascendant",
+  "category": "recon",
+  "tier": 1,
+  "prereq": "ascendant-construction-yard",
+  "cost": 150,
+  "buildTimeSeconds": 6,
+  "power": -5,
+  "footprint": [
+    2,
+    2
+  ],
+  "produces": [
+    "recon"
+  ],
+  "verbs": {
+    "radarRadius": 22,
+    "lowPriority": true
+  },
+  "stats": {
+    "hp": 200,
+    "sight": 22.0
+  }
+}

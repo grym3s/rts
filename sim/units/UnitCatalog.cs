@@ -168,6 +168,7 @@ public sealed class UnitCatalog
             CloakRadius = F("cloakRadius"),
             DetectRadius = F("detectRadius"),
             RadarRadius = F("radarRadius"),
+            LowPriority = B("lowPriority"),
             HoldCapture = B("holdCapture"),
             HoldRadius = F("holdRadius"),
             ChargeTicks = Ticks("chargeSeconds"),

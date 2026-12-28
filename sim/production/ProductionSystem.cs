@@ -289,7 +289,7 @@ public static class ProductionSystem
     public const int ForwardBuildRadius = 18;
 
     public static int ReachFor(string category) =>
-        category is "naval" or "offshore" or "defense" ? ForwardBuildRadius : BuildRadius;
+        category is "naval" or "offshore" or "defense" or "recon" ? ForwardBuildRadius : BuildRadius;
 
     public static bool InBuildRadius(UnitStore units, Rts.Sim.World.GameMap map, int faction, int ox, int oy, int w, int h, int reach = BuildRadius)
     {

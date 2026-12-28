@@ -1079,6 +1079,7 @@ public partial class BastionHud : Node
         "superweapon" => "Force fire",
         "logistics" => "Gate",
         "offshore" => "rig",
+        "recon" => "Radar",
         "tech" => b.Cost >= 2000 ? "Tech Centre" : "Radar",
         "production" => Bridge.UnitCatalog.All.Any(u => u.Armor == ArmorClass.Infantry && u.BuiltFrom == b.Id) ? "Barracks" : "War Factory",
         _ => b.RequiresShore ? "Coastal Gun"

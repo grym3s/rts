@@ -82,8 +82,10 @@ public sealed record Abilities
     public Fix64 CloakRadius { get; init; }
     /// <summary>Spotlight Bunker / Scout Halftrack: reveals cloaked enemies within DetectRadius.</summary>
     public Fix64 DetectRadius { get; init; }
-    /// <summary>Seam Radar: its owner sees this far around it (vision only: fog is presentation).</summary>
+    /// <summary>Seam Radar / Lookout Towers: its owner sees this far around it (vision only: fog is presentation).</summary>
     public Fix64 RadarRadius { get; init; }
+    /// <summary>Lookout towers: unarmed vision-only structures that enemies only auto-target when no higher-priority target is available.</summary>
+    public bool LowPriority { get; init; }
 
     // ---- hold-to-capture (sim/combat Control) ----
     /// <summary>Tri-Point rig: a side with the majority of units within HoldRadius takes it over time.</summary>

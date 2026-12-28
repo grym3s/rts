@@ -297,14 +297,14 @@ public class RosterTests
     }
 
     /// <summary>T29 roster completeness: content/units has all 86 units (83 buildable +
-    /// 3 carrier-launched) and content/buildings has all 53 buildings (50 faction + 3 neutral).</summary>
+    /// 3 carrier-launched) and content/buildings has all 56 buildings (53 faction + 3 neutral).</summary>
     [Fact]
-    public void RosterCount_matches86UnitsAnd53Buildings()
+    public void RosterCount_matches86UnitsAnd56Buildings()
     {
         var units = UnitsCat.All.ToList();
         var buildings = BuildingsCat.All.ToList();
         Assert.Equal(86, units.Count);
-        Assert.Equal(53, buildings.Count);
+        Assert.Equal(56, buildings.Count);
 
         var buildable = units.Where(p => Exists(BuildingsCat, p.BuiltFrom)).ToList();
         var carrierCraft = units.Where(p => !Exists(BuildingsCat, p.BuiltFrom)).ToList();
@@ -314,10 +314,10 @@ public class RosterTests
 
         var factionBuildings = buildings.Where(b => b.Faction != Factions.Neutral).ToList();
         var neutralBuildings = buildings.Where(b => b.Faction == Factions.Neutral).ToList();
-        Assert.Equal(50, factionBuildings.Count);
-        Assert.Equal(15, factionBuildings.Count(b => b.Faction == 0));
-        Assert.Equal(19, factionBuildings.Count(b => b.Faction == 1));
-        Assert.Equal(16, factionBuildings.Count(b => b.Faction == 2));
+        Assert.Equal(53, factionBuildings.Count);
+        Assert.Equal(16, factionBuildings.Count(b => b.Faction == 0));
+        Assert.Equal(20, factionBuildings.Count(b => b.Faction == 1));
+        Assert.Equal(17, factionBuildings.Count(b => b.Faction == 2));
         Assert.Equal(3, neutralBuildings.Count);
     }
 
@@ -534,6 +534,7 @@ public class RosterTests
         {
             (4, 18), (10, 18), (16, 18), (22, 18),
             (4, 24), (10, 24), (16, 24), (22, 24),
+            (4, 30), (10, 30),
             (4, 36), (10, 36), (16, 36), (22, 36),
             (4, 42), (10, 42), (16, 42), (22, 42),
         };

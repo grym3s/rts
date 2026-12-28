@@ -267,4 +267,35 @@ public class MatchTests
         Assert.True(econ.Credits(1) < startCredits);
         Assert.True(yard.Hp > startHp);
     }
+
+    [Fact]
+    public void Lookout_towers_have_radar_sight_and_low_target_priority()
+    {
+        var repoRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
+        var bcat = Rts.Sim.Units.BuildingCatalog.LoadFromDirectory(Path.Combine(repoRoot, "content", "buildings"));
+        foreach (var id in new[] { "hegemony-watchtower", "coalition-spotter-post", "ascendant-sensor-tower" })
+        {
+            var bp = bcat.Get(id);
+            Assert.Equal(Fix64.FromInt(22), bp.Sight);
+            Assert.Equal(Fix64.FromInt(22), bp.Ability!.RadarRadius);
+            Assert.True(bp.Ability.LowPriority);
+            Assert.Null(bp.Gun);
+            Assert.True(bp.Cost <= 200);
+        }
+
+        // LowPriority test: shooter prefers a farther normal target over a closer lookout tower,
+        // and still destroys the lookout tower once no normal target remains.
+        var (w, units, _) = World();
+        var shooter = units.Spawn(w.Ids.Next(), At(2, 2), Fix64.Zero, Fix64.FromInt(1), Profile(0, dmg: 30, cd: 1) with { Range = Fix64.FromInt(8) });
+        var tower = units.Spawn(w.Ids.Next(), At(4, 2), Fix64.Zero, Fix64.FromInt(1),
+            Profile(1, hp: 30, dmg: 0) with { Ability = new Abilities { RadarRadius = Fix64.FromInt(22), LowPriority = true } });
+        var soldier = units.Spawn(w.Ids.Next(), At(7, 2), Fix64.Zero, Fix64.FromInt(1), Profile(1, hp: 30, dmg: 0));
+
+        w.Step(Array.Empty<Command>());
+        Assert.Null(units.Find(soldier.Id));   // shot normal target first despite tower being closer
+        Assert.NotNull(units.Find(tower.Id));
+
+        w.Step(Array.Empty<Command>());
+        Assert.Null(units.Find(tower.Id));     // now shoots the lookout tower since it's the only target left
+    }
 }

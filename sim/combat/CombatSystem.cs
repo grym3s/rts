@@ -141,11 +141,18 @@ public static class CombatSystem
         {
             t = null;
             var bestD = Fix64.Zero;
+            var bestLow = true;
             foreach (var e in units.Units)
             {
                 if (!Ok(e)) continue;
+                var low = e.Ability.LowPriority;
                 var d = (e.Position - h.Position).LengthSquared;
-                if (t == null || d < bestD) { t = e; bestD = d; }
+                if (t == null || (!low && bestLow) || (low == bestLow && d < bestD))
+                {
+                    t = e;
+                    bestD = d;
+                    bestLow = low;
+                }
             }
         }
         u.TargetId = t?.Id ?? EntityId.None;
@@ -335,11 +342,13 @@ public static class CombatSystem
     }
 
     /// <summary>Nearest enemy inside sight range, or inside weapon range and spotted by a friend, that
-    /// the weapon can engage; store order breaks distance ties.</summary>
+    /// the weapon can engage; normal-priority targets always beat LowPriority lookout towers, and store
+    /// order breaks distance ties.</summary>
     private static EntityId Acquire(Unit u, UnitStore units, int tick, bool onlyInRange = false, GameMap? map = null)
     {
         var best = EntityId.None;
         var bestD = Fix64.Zero;
+        var bestLow = true;
         var minR2 = u.Ability.MinRange * u.Ability.MinRange;
         var sight2 = u.Sight * u.Sight;
         var range2 = u.Range * u.Range;
@@ -347,8 +356,10 @@ public static class CombatSystem
         {
             if (e.Faction == u.Faction || e.Hp.Raw <= 0 || !CanHit(u, e) || e.IsPhased(tick)) continue; // T29: phased = untargetable
             if (e.Inside != EntityId.None || !Support.CanSee(u.Faction, e, tick)) continue; // carried, or cloaked and undetected
+            var low = e.Ability.LowPriority;
+            if (best != EntityId.None && low && !bestLow) continue; // never downgrade from normal target to low-priority tower
             var d = (e.Position - u.Position).LengthSquared;
-            if (best != EntityId.None && d >= bestD) continue; // cheap reject before LOS/Spotted
+            if (best != EntityId.None && low == bestLow && d >= bestD) continue; // cheap reject before LOS/Spotted
             if (d < minR2) continue;
             if (onlyInRange)
             {
@@ -362,11 +373,13 @@ public static class CombatSystem
                 if (!Spotted(u.Faction, e, units, map)) continue;
                 best = e.Id;
                 bestD = d;
+                bestLow = low;
                 continue;
             }
             if (!HasLineOfSight(map, u, e)) continue;
             best = e.Id;
             bestD = d;
+            bestLow = low;
         }
         return best;
     }
