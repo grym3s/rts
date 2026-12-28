@@ -43,6 +43,21 @@ public partial class WorldPropsBuilder : Node3D
             return false;
         }
 
+        bool IsCliffChokepoint(int cx, int cy)
+        {
+            // Detects narrow cliff gates (e.g. classic circular crater exits) where cliffs flank
+            // both sides within 6 cells so pine trees never spawn inside base doorways.
+            bool cW = false, cE = false, cN = false, cS = false;
+            for (var d = 1; d <= 6; d++)
+            {
+                if (cx - d >= 0 && map.TerrainAt(cx - d, cy) == Terrain.Cliff) cW = true;
+                if (cx + d < w && map.TerrainAt(cx + d, cy) == Terrain.Cliff) cE = true;
+                if (cy - d >= 0 && map.TerrainAt(cx, cy - d) == Terrain.Cliff) cN = true;
+                if (cy + d < h && map.TerrainAt(cx, cy + d) == Terrain.Cliff) cS = true;
+            }
+            return (cW && cE) || (cN && cS);
+        }
+
         for (var cy = 3; cy < h - 3; cy++)
         {
             for (var cx = 3; cx < w - 3; cx++)
@@ -84,11 +99,13 @@ public partial class WorldPropsBuilder : Node3D
                     }
                 }
 
-                // 2. Coastal pine trees in scenic groves along cliff skirts & outer island bluffs.
-                // Guaranteed clear of base build pads (12.5m), landmarks (7.5m), bridges, and ore fields.
-                var nearCliffPocket = dc >= 1.7f && dc <= 4.8f && groveNoise > 0.42f && h0 < 0.19f;
-                var nearScenicCoast = dw >= 2.6f && dw <= 5.8f && dc >= 2.2f && groveNoise > 0.58f && h0 < 0.11f;
-                if ((nearCliffPocket || nearScenicCoast) && db >= 6.5f && dr >= 4.5f && !TooCloseToExclusion(wx, wy, 12.0f))
+                // 2. Coastal pine trees in scenic groves along cliff skirts & wide island shoulders.
+                // Guaranteed clear of base build pads (12.5m), landmarks, bridges, ore fields,
+                // cliff gate chokepoints, and narrow causeways/harbor islets (dw >= 3.4m).
+                var nearCliffPocket = dc >= 1.7f && dc <= 4.6f && dw >= 3.4f && groveNoise > 0.44f && h0 < 0.17f;
+                var nearScenicCoast = dw >= 3.6f && dw <= 6.2f && dc >= 2.2f && groveNoise > 0.60f && h0 < 0.10f;
+                if ((nearCliffPocket || nearScenicCoast) && db >= 6.5f && dr >= 4.5f &&
+                    !IsCliffChokepoint(cx, cy) && !TooCloseToExclusion(wx, wy, 12.0f))
                 {
                     var scale = 0.78f + h1 * 0.62f;
                     var yaw = h2 * MathF.Tau;

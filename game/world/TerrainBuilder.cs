@@ -86,22 +86,22 @@ public partial class TerrainBuilder : Node3D
 
             // Animated shoreline foam band lapping gently against coasts and cliff bases.
             float foam_noise = vnoise(rot2(xz, 0.707, 0.707) * 0.65 + vec2(t * 0.14, -t * 0.11));
-            float wave_lap = sin(shore_d * 26.0 - t * 1.9 + foam_noise * 3.8) * 0.5 + 0.5;
-            float inner_foam = (1.0 - smoothstep(0.0, 0.095, shore_d)) * smoothstep(0.28, 0.72, foam_noise + 0.28);
-            float ripple_foam = (1.0 - smoothstep(0.03, 0.19, shore_d)) * smoothstep(0.68, 0.95, wave_lap * foam_noise);
-            float foam = clamp(inner_foam * 0.80 + ripple_foam * 0.40, 0.0, 0.82);
+            float wave_lap = sin(shore_d * 24.0 - t * 1.8 + foam_noise * 3.6) * 0.5 + 0.5;
+            float inner_foam = (1.0 - smoothstep(0.0, 0.085, shore_d)) * smoothstep(0.32, 0.78, foam_noise + 0.24);
+            float ripple_foam = (1.0 - smoothstep(0.03, 0.18, shore_d)) * smoothstep(0.68, 0.95, wave_lap * foam_noise);
+            float foam = clamp(inner_foam * 0.68 + ripple_foam * 0.34, 0.0, 0.72);
 
             // Fresnel sky reflection so oblique camera views read like real ocean water.
             float ndotv = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
-            float fresnel = pow(1.0 - ndotv, 3.6);
-            vec3 sky_tint = vec3(0.36, 0.50, 0.64);
-            vec3 final_col = mix(water_col, sky_tint, fresnel * 0.38);
+            float fresnel = pow(1.0 - ndotv, 3.8);
+            vec3 sky_tint = vec3(0.32, 0.45, 0.58);
+            vec3 final_col = mix(water_col, sky_tint, fresnel * 0.32);
             final_col = mix(final_col, foam_color, foam);
 
             ALBEDO = final_col;
-            METALLIC = 0.04 * (1.0 - foam);
-            ROUGHNESS = mix(0.20 + (1.0 - shore_d) * 0.06, 0.82, foam);
-            SPECULAR = mix(0.58, 0.18, foam);
+            METALLIC = 0.03 * (1.0 - foam);
+            ROUGHNESS = mix(0.28 + (1.0 - shore_d) * 0.06, 0.84, foam);
+            SPECULAR = mix(0.38, 0.16, foam);
         }
         """;
 
@@ -242,6 +242,17 @@ public partial class TerrainBuilder : Node3D
                 continue;
             }
 
+            // Detect straight diagonal spans (e.g. Tri-Point Classic's diagonal spoke bridges) via
+            // principal-axis analysis and build a sleek oriented highway deck with continuous straight
+            // guardrails, evenly spaced piers, end ramps, and dashed centerlines instead of 1-cell stairs.
+            if (TryEmitOrientedDiagonalBridge(b, deck, curb, trim))
+            {
+                hasDeck = true;
+                hasCurb = true;
+                hasTrim = true;
+                continue;
+            }
+
             foreach (var c in b.Cells)
             {
                 var x0 = c.X * CellSize;
@@ -254,7 +265,7 @@ public partial class TerrainBuilder : Node3D
                 hasDeck = true;
 
                 // Classify each of the 4 cardinal neighbors using the real GameMap:
-                // - Water: raised concrete curb + hazard trim + occasional pier into seabed.
+                // - Water: raised concrete curb + hazard trim (on straight runs) + occasional pier.
                 // - Land: smooth sloped approach ramp flush down to y=0.0 (never a blocking curb!).
                 // - Standing bridge: open interior roadway.
                 var nNorth = NeighborKind(c.X, c.Y - 1, allStanding);
@@ -265,9 +276,14 @@ public partial class TerrainBuilder : Node3D
 
                 if (nNorth == EdgeKind.Water)
                 {
-                    AddBox(curb, new Vector3(x0, BridgeDeckY, z0), new Vector3(x1, BridgeCurbTopY, z0 + 0.16f));
-                    AddBox(trim, new Vector3(x0 + 0.10f, BridgeCurbTopY, z0 + 0.04f), new Vector3(x1 - 0.10f, BridgeCurbTopY + 0.04f, z0 + 0.12f));
-                    hasCurb = true; hasTrim = true;
+                    var straightEdge = nWest == EdgeKind.Bridge || nEast == EdgeKind.Bridge;
+                    AddBox(curb, new Vector3(x0, BridgeDeckY, z0), new Vector3(x1, straightEdge ? BridgeCurbTopY : BridgeDeckY + 0.14f, z0 + 0.16f));
+                    hasCurb = true;
+                    if (straightEdge && isStraight)
+                    {
+                        AddBox(trim, new Vector3(x0 + 0.10f, BridgeCurbTopY, z0 + 0.04f), new Vector3(x1 - 0.10f, BridgeCurbTopY + 0.04f, z0 + 0.12f));
+                        hasTrim = true;
+                    }
                     if (pierSlot) AddBox(curb, new Vector3(x0 + 0.25f, BridgePierBottomY, z0 + 0.05f), new Vector3(x0 + 0.75f, BridgeSlabBottomY, z0 + 0.45f));
                 }
                 else if (nNorth == EdgeKind.Land)
@@ -277,9 +293,14 @@ public partial class TerrainBuilder : Node3D
 
                 if (nSouth == EdgeKind.Water)
                 {
-                    AddBox(curb, new Vector3(x0, BridgeDeckY, z1 - 0.16f), new Vector3(x1, BridgeCurbTopY, z1));
-                    AddBox(trim, new Vector3(x0 + 0.10f, BridgeCurbTopY, z1 - 0.12f), new Vector3(x1 - 0.10f, BridgeCurbTopY + 0.04f, z1 - 0.04f));
-                    hasCurb = true; hasTrim = true;
+                    var straightEdge = nWest == EdgeKind.Bridge || nEast == EdgeKind.Bridge;
+                    AddBox(curb, new Vector3(x0, BridgeDeckY, z1 - 0.16f), new Vector3(x1, straightEdge ? BridgeCurbTopY : BridgeDeckY + 0.14f, z1));
+                    hasCurb = true;
+                    if (straightEdge && isStraight)
+                    {
+                        AddBox(trim, new Vector3(x0 + 0.10f, BridgeCurbTopY, z1 - 0.12f), new Vector3(x1 - 0.10f, BridgeCurbTopY + 0.04f, z1 - 0.04f));
+                        hasTrim = true;
+                    }
                     if (pierSlot) AddBox(curb, new Vector3(x0 + 0.25f, BridgePierBottomY, z1 - 0.45f), new Vector3(x0 + 0.75f, BridgeSlabBottomY, z1 - 0.05f));
                 }
                 else if (nSouth == EdgeKind.Land)
@@ -289,9 +310,14 @@ public partial class TerrainBuilder : Node3D
 
                 if (nWest == EdgeKind.Water)
                 {
-                    AddBox(curb, new Vector3(x0, BridgeDeckY, z0), new Vector3(x0 + 0.16f, BridgeCurbTopY, z1));
-                    AddBox(trim, new Vector3(x0 + 0.04f, BridgeCurbTopY, z0 + 0.10f), new Vector3(x0 + 0.12f, BridgeCurbTopY + 0.04f, z1 - 0.10f));
-                    hasCurb = true; hasTrim = true;
+                    var straightEdge = nNorth == EdgeKind.Bridge || nSouth == EdgeKind.Bridge;
+                    AddBox(curb, new Vector3(x0, BridgeDeckY, z0), new Vector3(x0 + 0.16f, straightEdge ? BridgeCurbTopY : BridgeDeckY + 0.14f, z1));
+                    hasCurb = true;
+                    if (straightEdge && isStraight)
+                    {
+                        AddBox(trim, new Vector3(x0 + 0.04f, BridgeCurbTopY, z0 + 0.10f), new Vector3(x0 + 0.12f, BridgeCurbTopY + 0.04f, z1 - 0.10f));
+                        hasTrim = true;
+                    }
                     if (pierSlot) AddBox(curb, new Vector3(x0 + 0.05f, BridgePierBottomY, z0 + 0.25f), new Vector3(x0 + 0.45f, BridgeSlabBottomY, z0 + 0.75f));
                 }
                 else if (nWest == EdgeKind.Land)
@@ -301,9 +327,14 @@ public partial class TerrainBuilder : Node3D
 
                 if (nEast == EdgeKind.Water)
                 {
-                    AddBox(curb, new Vector3(x1 - 0.16f, BridgeDeckY, z0), new Vector3(x1, BridgeCurbTopY, z1));
-                    AddBox(trim, new Vector3(x1 - 0.12f, BridgeCurbTopY, z0 + 0.10f), new Vector3(x1 - 0.04f, BridgeCurbTopY + 0.04f, z1 - 0.10f));
-                    hasCurb = true; hasTrim = true;
+                    var straightEdge = nNorth == EdgeKind.Bridge || nSouth == EdgeKind.Bridge;
+                    AddBox(curb, new Vector3(x1 - 0.16f, BridgeDeckY, z0), new Vector3(x1, straightEdge ? BridgeCurbTopY : BridgeDeckY + 0.14f, z1));
+                    hasCurb = true;
+                    if (straightEdge && isStraight)
+                    {
+                        AddBox(trim, new Vector3(x1 - 0.12f, BridgeCurbTopY, z0 + 0.10f), new Vector3(x1 - 0.04f, BridgeCurbTopY + 0.04f, z1 - 0.10f));
+                        hasTrim = true;
+                    }
                     if (pierSlot) AddBox(curb, new Vector3(x1 - 0.45f, BridgePierBottomY, z0 + 0.25f), new Vector3(x1 - 0.05f, BridgeSlabBottomY, z0 + 0.75f));
                 }
                 else if (nEast == EdgeKind.Land)
@@ -461,31 +492,150 @@ public partial class TerrainBuilder : Node3D
                 dist[y * w + x] = d;
             }
 
-        // One box blur pass for smooth coastal foam curves.
-        var bytes = new byte[w * h];
-        for (var y = 0; y < h; y++)
-            for (var x = 0; x < w; x++)
-            {
-                var sum = 0f;
-                var cnt = 0;
-                for (var dy = -1; dy <= 1; dy++)
+        // Two Gaussian smoothing passes for organic coastal foam curves without corner wedges.
+        var cur = dist;
+        var nxt = new float[w * h];
+        for (var pass = 0; pass < 2; pass++)
+        {
+            Array.Copy(cur, nxt, cur.Length);
+            for (var y = 1; y < h - 1; y++)
+                for (var x = 1; x < w - 1; x++)
                 {
-                    var ny = y + dy;
-                    if (ny < 0 || ny >= h) continue;
-                    for (var dx = -1; dx <= 1; dx++)
-                    {
-                        var nx = x + dx;
-                        if (nx < 0 || nx >= w) continue;
-                        sum += dist[ny * w + nx];
-                        cnt++;
-                    }
+                    var i = y * w + x;
+                    nxt[i] = (cur[i] * 4f + cur[i - 1] + cur[i + 1] + cur[i - w] + cur[i + w]
+                            + 0.5f * (cur[i - w - 1] + cur[i - w + 1] + cur[i + w - 1] + cur[i + w + 1])) / 10f;
                 }
-                var norm = Math.Clamp((sum / cnt) / maxDist, 0f, 1f);
-                bytes[y * w + x] = (byte)MathF.Round(norm * 255f);
-            }
+            (cur, nxt) = (nxt, cur);
+        }
+
+        var bytes = new byte[w * h];
+        for (var i = 0; i < w * h; i++)
+        {
+            var norm = Math.Clamp(cur[i] / maxDist, 0f, 1f);
+            bytes[i] = (byte)MathF.Round(norm * 255f);
+        }
 
         var img = Image.CreateFromData(w, h, false, Image.Format.R8, bytes);
         return ImageTexture.CreateFromImage(img);
+    }
+
+    /// <summary>Detects elongated straight diagonal bridges via 2D PCA on cell centers and emits
+    /// a sleek oriented concrete highway deck (continuous curbs, hazard rails, piers, end ramps,
+    /// and dashed yellow centerlines) instead of serrated 1-cell stair-steps.</summary>
+    private static bool TryEmitOrientedDiagonalBridge(
+        Bridge b, SurfaceTool deck, SurfaceTool curb, SurfaceTool trim)
+    {
+        var n = b.Cells.Count;
+        if (n < 20) return false;
+
+        float mx = 0f, mz = 0f;
+        foreach (var c in b.Cells) { mx += c.X + 0.5f; mz += c.Y + 0.5f; }
+        mx /= n; mz /= n;
+
+        float cxx = 0f, cxz = 0f, czz = 0f;
+        foreach (var c in b.Cells)
+        {
+            var dx = (c.X + 0.5f) - mx;
+            var dz = (c.Y + 0.5f) - mz;
+            cxx += dx * dx; cxz += dx * dz; czz += dz * dz;
+        }
+        var angle = 0.5f * MathF.Atan2(2f * cxz, cxx - czz);
+        var ax = MathF.Cos(angle);
+        var az = MathF.Sin(angle);
+        // Only handle genuinely diagonal spans (axis-aligned bridges already use flush cell quads).
+        if (MathF.Abs(ax) < 0.14f || MathF.Abs(az) < 0.14f) return false;
+
+        var px = -az;
+        var pz = ax;
+
+        float uMin = float.MaxValue, uMax = float.MinValue;
+        float vMin = float.MaxValue, vMax = float.MinValue;
+        foreach (var c in b.Cells)
+        {
+            var dx = (c.X + 0.5f) - mx;
+            var dz = (c.Y + 0.5f) - mz;
+            var u = dx * ax + dz * az;
+            var v = dx * px + dz * pz;
+            if (u < uMin) uMin = u;
+            if (u > uMax) uMax = u;
+            if (v < vMin) vMin = v;
+            if (v > vMax) vMax = v;
+        }
+        var len = (uMax - uMin) + 1.0f;
+        var wid = (vMax - vMin) + 0.6f;
+        if (len < 10f || wid > 8.5f || len < wid * 1.5f) return false;
+
+        // Verify the cells genuinely fill this oriented rectangle (rules out curved or Y-shaped hubs).
+        var fillRatio = n / (len * wid);
+        if (fillRatio < 0.62f) return false;
+
+        var origin = new Vector3(mx, 0f, mz);
+        var uAxis = new Vector3(ax, 0f, az);
+        var vAxis = new Vector3(px, 0f, pz);
+
+        // Extend slightly into land abutments so angled landings sit 100% flush with zero water gap.
+        var u0 = uMin - 0.85f;
+        var u1 = uMax + 0.85f;
+        var v0 = vMin - 0.35f;
+        var v1 = vMax + 0.35f;
+        var vMid = (v0 + v1) * 0.5f;
+
+        // Main continuous asphalt deck slab.
+        AddOrientedBox(deck, origin, uAxis, vAxis, u0, u1, v0, v1, BridgeSlabBottomY, BridgeDeckY);
+
+        // Sloped approach ramps at both ends down to y=0.01.
+        AddOrientedRamp(deck, origin, uAxis, vAxis, u0, u0 - 0.75f, v0, v1, BridgeDeckY, 0.01f);
+        AddOrientedRamp(deck, origin, uAxis, vAxis, u1, u1 + 0.75f, v0, v1, BridgeDeckY, 0.01f);
+
+        // Continuous side curbs + yellow safety rail strips along both water edges.
+        const float curbW = 0.24f;
+        AddOrientedBox(curb, origin, uAxis, vAxis, u0, u1, v0, v0 + curbW, BridgeDeckY, BridgeCurbTopY);
+        AddOrientedBox(curb, origin, uAxis, vAxis, u0, u1, v1 - curbW, v1, BridgeDeckY, BridgeCurbTopY);
+        AddOrientedBox(trim, origin, uAxis, vAxis, u0 + 0.25f, u1 - 0.25f, v0 + 0.05f, v0 + 0.17f, BridgeCurbTopY, BridgeCurbTopY + 0.045f);
+        AddOrientedBox(trim, origin, uAxis, vAxis, u0 + 0.25f, u1 - 0.25f, v1 - 0.17f, v1 - 0.05f, BridgeCurbTopY, BridgeCurbTopY + 0.045f);
+
+        // Support piers spaced evenly into the seabed.
+        for (var pu = u0 + 4.0f; pu <= u1 - 4.0f; pu += 7.5f)
+        {
+            AddOrientedBox(curb, origin, uAxis, vAxis, pu - 0.45f, pu + 0.45f, v0 + 0.15f, v0 + 0.85f, BridgePierBottomY, BridgeSlabBottomY);
+            AddOrientedBox(curb, origin, uAxis, vAxis, pu - 0.45f, pu + 0.45f, v1 - 0.85f, v1 - 0.15f, BridgePierBottomY, BridgeSlabBottomY);
+        }
+
+        // Crisp dashed yellow highway centerline.
+        for (var du = u0 + 1.4f; du <= u1 - 2.0f; du += 3.0f)
+            AddOrientedBox(trim, origin, uAxis, vAxis, du, du + 1.45f, vMid - 0.08f, vMid + 0.08f, BridgeDeckY + 0.004f, BridgeDeckY + 0.020f);
+
+        return true;
+    }
+
+    private static void AddOrientedBox(
+        SurfaceTool st, Vector3 origin, Vector3 uAxis, Vector3 vAxis,
+        float u0, float u1, float v0, float v1, float y0, float y1)
+    {
+        Vector3 P(float u, float v, float y) => origin + uAxis * u + vAxis * v + new Vector3(0f, y, 0f);
+        var b00 = P(u0, v0, y0); var b10 = P(u1, v0, y0); var b11 = P(u1, v1, y0); var b01 = P(u0, v1, y0);
+        var t00 = P(u0, v0, y1); var t10 = P(u1, v0, y1); var t11 = P(u1, v1, y1); var t01 = P(u0, v1, y1);
+        // Top (+Y)
+        Quad(st, t00, t10, t11, t01);
+        // Sides (Godot CW front-face outward winding matching AddBox)
+        Quad(st, t10, t00, b00, b10);
+        Quad(st, t01, t11, b11, b01);
+        Quad(st, t00, t01, b01, b00);
+        Quad(st, t11, t10, b10, b11);
+    }
+
+    private static void AddOrientedRamp(
+        SurfaceTool st, Vector3 origin, Vector3 uAxis, Vector3 vAxis,
+        float uHigh, float uLow, float v0, float v1, float yHigh, float yLow)
+    {
+        Vector3 P(float u, float v, float y) => origin + uAxis * u + vAxis * v + new Vector3(0f, y, 0f);
+        var h0 = P(uHigh, v0, yHigh);
+        var h1 = P(uHigh, v1, yHigh);
+        var l0 = P(uLow, v0, yLow);
+        var l1 = P(uLow, v1, yLow);
+        // Ensure upward-facing winding regardless of uLow < uHigh or uLow > uHigh
+        if (uLow < uHigh) Quad(st, l0, h0, h1, l1);
+        else Quad(st, h0, l0, l1, h1);
     }
 
     private static void EnsureBridgeMaterials()
