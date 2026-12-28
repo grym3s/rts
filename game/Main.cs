@@ -124,11 +124,11 @@ public partial class Main : Node3D
         // --- 3D presentation ---
         _terrain = new TerrainBuilder { Name = "Terrain" };
         AddChild(_terrain);
-        _terrain.Build(_map);
+        _terrain.Build(_map, _bridges);
 
         _terrain3d = new Terrain3DBuilder { Name = "Terrain3D" };
         AddChild(_terrain3d);
-        _terrain3d.Build(_map, landmarks);
+        _terrain3d.Build(_map, _bridges, landmarks);
 
         if (!_lineup)
         {
@@ -157,13 +157,14 @@ public partial class Main : Node3D
             Units = _units,
             SelectedIds = () => _selection.Selected,
             MapCells = new Vector2I(_map.Width, _map.Height),
+            Map = _map,
             Events = () => _sim.Events,
             Lineup = _lineup,
             FootprintOf = id => match.BuildingsCatalog.Get(id) is { } b ? new Vector2I(b.FootprintW, b.FootprintH) : Vector2I.One,
             TargetPos = id =>
             {
                 var t = _units.Find(new EntityId(id));
-                return t == null ? null : UnitRenderer.ToWorld(t.Position.X, t.Position.Y);
+                return t == null ? null : UnitRenderer.ToWorld(t, _map);
             },
         };
         AddChild(_renderer);
@@ -190,6 +191,7 @@ public partial class Main : Node3D
         };
         _input.VeinAt = FindVeinUnder;
         _input.BridgeAt = p => _bridges.At(GameMap.CellOf(p.X), GameMap.CellOf(p.Y))?.Id;
+        _input.Map = _map;
         var selectionLayer = new CanvasLayer { Name = "SelectionHud" };
         AddChild(selectionLayer);
         _selectionOverlay = new SelectionOverlay

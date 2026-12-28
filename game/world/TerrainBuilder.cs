@@ -12,12 +12,12 @@ namespace Rts.Game.World;
 public partial class TerrainBuilder : Node3D
 {
     private const float CellSize = 1.0f;
-    private const float WaterLevel = -0.10f;
+    public const float WaterLevel = -3.40f;
     private const float OceanApron = 180.0f;
-    private const float BridgeDeckY = 0.22f;
-    private const float BridgeSlabBottomY = -0.08f;
-    private const float BridgeCurbTopY = 0.44f;
-    private const float BridgePierBottomY = -2.40f;
+    private const float BridgeDeckY = 0.24f;
+    private const float BridgeSlabBottomY = -0.18f;
+    private const float BridgeCurbTopY = 0.50f;
+    private const float BridgePierBottomY = -8.20f;
 
     private const string WaterShaderSource = """
         shader_type spatial;
@@ -74,34 +74,36 @@ public partial class TerrainBuilder : Node3D
             vec3 n2 = texture(wave_normal_map, uv2).rgb * 2.0 - 1.0;
             vec3 blended_n = normalize(vec3(n1.xy + n2.xy * 0.8, n1.z * n2.z));
             NORMAL_MAP = blended_n * 0.5 + 0.5;
-            NORMAL_MAP_DEPTH = mix(0.28, 0.52, shore_d);
+            NORMAL_MAP_DEPTH = mix(0.16, 0.34, shore_d);
 
             // Depth-based coastal water absorption: shallow sea-glass -> tactical slate -> deep navy.
-            vec3 water_col = mix(shallow_color, mid_color, smoothstep(0.04, 0.34, shore_d));
-            water_col = mix(water_col, deep_color, smoothstep(0.30, 0.85, shore_d));
+            // Offset shore_d slightly outward to align with the 3.4m elevated coastal bluff waterline.
+            float coast_d = max(0.0, shore_d - 0.085);
+            vec3 water_col = mix(shallow_color, mid_color, smoothstep(0.02, 0.34, coast_d));
+            water_col = mix(water_col, deep_color, smoothstep(0.28, 0.82, coast_d));
 
             // Subtle shallow underwater caustic shimmer.
             float caustic = smoothstep(0.56, 0.86, vnoise(rot2(xz, 0.866, 0.5) * 0.85 + vec2(t * 0.30, -t * 0.22)));
-            water_col += vec3(0.05, 0.095, 0.105) * caustic * (1.0 - smoothstep(0.02, 0.25, shore_d));
+            water_col += vec3(0.055, 0.105, 0.115) * caustic * (1.0 - smoothstep(0.01, 0.24, coast_d));
 
-            // Animated shoreline foam band lapping gently against coasts and cliff bases.
+            // Animated shoreline surf foam band lapping cleanly against the elevated rocky sea-bluffs.
             float foam_noise = vnoise(rot2(xz, 0.707, 0.707) * 0.65 + vec2(t * 0.14, -t * 0.11));
-            float wave_lap = sin(shore_d * 24.0 - t * 1.8 + foam_noise * 3.6) * 0.5 + 0.5;
-            float inner_foam = (1.0 - smoothstep(0.0, 0.085, shore_d)) * smoothstep(0.32, 0.78, foam_noise + 0.24);
-            float ripple_foam = (1.0 - smoothstep(0.03, 0.18, shore_d)) * smoothstep(0.68, 0.95, wave_lap * foam_noise);
-            float foam = clamp(inner_foam * 0.68 + ripple_foam * 0.34, 0.0, 0.72);
+            float wave_lap = sin(coast_d * 26.0 - t * 1.9 + foam_noise * 3.6) * 0.5 + 0.5;
+            float inner_foam = (1.0 - smoothstep(0.0, 0.095, coast_d)) * smoothstep(0.28, 0.76, foam_noise + 0.28);
+            float ripple_foam = (1.0 - smoothstep(0.03, 0.20, coast_d)) * smoothstep(0.66, 0.94, wave_lap * foam_noise);
+            float foam = clamp(inner_foam * 0.74 + ripple_foam * 0.36, 0.0, 0.78);
 
-            // Fresnel sky reflection so oblique camera views read like real ocean water.
+            // Fresnel sky reflection balanced for crisp ocean readability without white glare washout.
             float ndotv = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
-            float fresnel = pow(1.0 - ndotv, 3.8);
-            vec3 sky_tint = vec3(0.32, 0.45, 0.58);
-            vec3 final_col = mix(water_col, sky_tint, fresnel * 0.32);
+            float fresnel = pow(1.0 - ndotv, 4.2);
+            vec3 sky_tint = vec3(0.24, 0.38, 0.52);
+            vec3 final_col = mix(water_col, sky_tint, fresnel * 0.22);
             final_col = mix(final_col, foam_color, foam);
 
             ALBEDO = final_col;
-            METALLIC = 0.03 * (1.0 - foam);
-            ROUGHNESS = mix(0.28 + (1.0 - shore_d) * 0.06, 0.84, foam);
-            SPECULAR = mix(0.38, 0.16, foam);
+            METALLIC = 0.02 * (1.0 - foam);
+            ROUGHNESS = mix(0.46 + (1.0 - shore_d) * 0.08, 0.88, foam);
+            SPECULAR = mix(0.14, 0.08, foam);
         }
         """;
 
@@ -117,13 +119,13 @@ public partial class TerrainBuilder : Node3D
     private static StandardMaterial3D? _lampMat;
 
     /// <summary>Build the animated coastal ocean plane and bridge mesh host from the map.
-    /// Call once at boot. The land/cliff/water-bed ground is Terrain3DBuilder's job.</summary>
-    public void Build(GameMap map)
+    /// Call once at boot. Pass bridges so causeways do not paint shoreline foam down their sides.</summary>
+    public void Build(GameMap map, BridgeStore? bridges = null)
     {
         Clear();
         _map = map;
 
-        var shoreTex = BuildShoreDistanceTexture(map);
+        var shoreTex = BuildShoreDistanceTexture(map, bridges);
         var waveNormalTex = BuildWaterNormalTexture();
         var waterMat = new ShaderMaterial { Shader = new Shader { Code = WaterShaderSource } };
         waterMat.SetShaderParameter("shore_dist_map", shoreTex);
@@ -250,10 +252,11 @@ public partial class TerrainBuilder : Node3D
                 continue;
             }
 
-            // Detect straight diagonal spans (e.g. Tri-Point Classic's diagonal spoke bridges) via
-            // principal-axis analysis and build a sleek oriented highway deck with continuous straight
-            // guardrails, steel stanchions, deck lamps, piers, end ramps, and dashed centerlines.
-            if (TryEmitOrientedDiagonalBridge(b, _map, deck, curb, trim, steel, lamp))
+            // Unified architectural steel-truss & arched-girder bridge builder for ALL straight and
+            // diagonal highway/causeway spans (both axis-aligned and diagonal, long and short!).
+            // Irregular multi-way hubs (such as the central Oil Rig sea-platform) fall through to
+            // the fortified offshore concrete pier builder below.
+            if (TryEmitArchitecturalBridge(b, _map, allStanding, deck, curb, trim, steel, lamp))
             {
                 hasDeck = true;
                 hasCurb = true;
@@ -263,6 +266,7 @@ public partial class TerrainBuilder : Node3D
                 continue;
             }
 
+            // Fortified offshore concrete sea-platform / irregular bridge hub builder (e.g., central Oil Rig plaza).
             foreach (var c in b.Cells)
             {
                 var x0 = c.X * CellSize;
@@ -270,167 +274,99 @@ public partial class TerrainBuilder : Node3D
                 var x1 = x0 + CellSize;
                 var z1 = z0 + CellSize;
 
-                // Main weathered aggregate asphalt deck slab.
+                // Main heavy reinforced concrete / aggregate deck slab + deep structural sea-apron.
                 AddBox(deck, new Vector3(x0, BridgeSlabBottomY, z0), new Vector3(x1, BridgeDeckY, z1));
                 hasDeck = true;
 
-                // Classify each of the 4 cardinal neighbors using the real GameMap:
-                // - Water: cast-concrete Jersey barrier + steel guardrail posts + lamps + structural piers.
-                // - Land: smooth sloped approach ramp + steel expansion-joint plate flush down to y=0.0.
-                // - Standing bridge: open interior roadway.
                 var nNorth = NeighborKind(c.X, c.Y - 1, allStanding);
                 var nSouth = NeighborKind(c.X, c.Y + 1, allStanding);
                 var nWest = NeighborKind(c.X - 1, c.Y, allStanding);
                 var nEast = NeighborKind(c.X + 1, c.Y, allStanding);
-                var pierSlot = ((c.X + c.Y) & 3) == 1;
+                var pierSlot = ((c.X + c.Y) % 3) == 0;
                 var postSlot = ((c.X + c.Y) & 1) == 0;
-                var lampSlot = (horizontal ? (c.X % 11 == 5) : (c.Y % 11 == 5)) && isStraight;
 
                 if (nNorth == EdgeKind.Water)
                 {
-                    var straightEdge = nWest == EdgeKind.Bridge || nEast == EdgeKind.Bridge;
-                    AddBox(curb, new Vector3(x0, BridgeDeckY, z0), new Vector3(x1, straightEdge ? BridgeCurbTopY : BridgeDeckY + 0.16f, z0 + 0.20f));
-                    hasCurb = true;
-                    if (straightEdge && isStraight)
-                    {
-                        AddBox(trim, new Vector3(x0 + 0.08f, BridgeCurbTopY, z0 + 0.04f), new Vector3(x1 - 0.08f, BridgeCurbTopY + 0.045f, z0 + 0.14f));
-                        AddBox(steel, new Vector3(x0, BridgeCurbTopY + 0.24f, z0 + 0.05f), new Vector3(x1, BridgeCurbTopY + 0.30f, z0 + 0.11f));
-                        if (postSlot) AddBox(steel, new Vector3(x0 + 0.45f, BridgeCurbTopY, z0 + 0.04f), new Vector3(x0 + 0.55f, BridgeCurbTopY + 0.30f, z0 + 0.12f));
-                        hasTrim = true; hasSteel = true;
-                    }
-                    if (lampSlot)
-                    {
-                        AddBox(steel, new Vector3(x0 + 0.44f, BridgeCurbTopY, z0 + 0.03f), new Vector3(x0 + 0.56f, BridgeCurbTopY + 1.35f, z0 + 0.14f));
-                        AddBox(steel, new Vector3(x0 + 0.44f, BridgeCurbTopY + 1.28f, z0 + 0.03f), new Vector3(x0 + 0.56f, BridgeCurbTopY + 1.38f, z0 + 0.46f));
-                        AddBox(lamp, new Vector3(x0 + 0.42f, BridgeCurbTopY + 1.22f, z0 + 0.32f), new Vector3(x0 + 0.58f, BridgeCurbTopY + 1.30f, z0 + 0.48f));
-                        hasSteel = true; hasLamp = true;
-                    }
+                    AddBox(curb, new Vector3(x0, BridgeSlabBottomY - 0.38f, z0), new Vector3(x1, BridgeCurbTopY, z0 + 0.24f));
+                    AddBox(trim, new Vector3(x0 + 0.06f, BridgeCurbTopY, z0 + 0.05f), new Vector3(x1 - 0.06f, BridgeCurbTopY + 0.05f, z0 + 0.16f));
+                    AddBox(steel, new Vector3(x0, BridgeCurbTopY + 0.34f, z0 + 0.06f), new Vector3(x1, BridgeCurbTopY + 0.42f, z0 + 0.14f));
+                    AddBox(steel, new Vector3(x0, BridgeCurbTopY + 0.16f, z0 + 0.07f), new Vector3(x1, BridgeCurbTopY + 0.22f, z0 + 0.13f));
+                    if (postSlot) AddBox(steel, new Vector3(x0 + 0.44f, BridgeCurbTopY, z0 + 0.05f), new Vector3(x0 + 0.56f, BridgeCurbTopY + 0.44f, z0 + 0.15f));
+                    hasCurb = true; hasTrim = true; hasSteel = true;
                     if (pierSlot)
                     {
-                        AddBox(steel, new Vector3(x0 + 0.12f, BridgeSlabBottomY - 0.18f, z0 + 0.04f), new Vector3(x0 + 0.88f, BridgeSlabBottomY, z0 + 0.55f));
-                        AddBox(curb, new Vector3(x0 + 0.22f, BridgePierBottomY, z0 + 0.06f), new Vector3(x0 + 0.78f, BridgeSlabBottomY - 0.18f, z0 + 0.50f));
-                        hasSteel = true;
+                        AddBox(steel, new Vector3(x0 + 0.14f, BridgePierBottomY, z0 + 0.08f), new Vector3(x0 + 0.86f, BridgeSlabBottomY - 0.38f, z0 + 0.68f));
+                        AddBox(trim, new Vector3(x0 + 0.08f, WaterLevel - 0.18f, z0 + 0.02f), new Vector3(x0 + 0.92f, WaterLevel + 0.34f, z0 + 0.74f));
                     }
                 }
                 else if (nNorth == EdgeKind.Land)
                 {
-                    AddRampNorth(deck, x0, x1, z0, 0.52f, BridgeDeckY, 0.01f);
+                    AddRampNorth(deck, x0, x1, z0, 0.58f, BridgeDeckY, 0.01f);
                     AddBox(steel, new Vector3(x0, BridgeDeckY - 0.01f, z0 - 0.08f), new Vector3(x1, BridgeDeckY + 0.025f, z0 + 0.08f));
                     hasSteel = true;
                 }
 
                 if (nSouth == EdgeKind.Water)
                 {
-                    var straightEdge = nWest == EdgeKind.Bridge || nEast == EdgeKind.Bridge;
-                    AddBox(curb, new Vector3(x0, BridgeDeckY, z1 - 0.20f), new Vector3(x1, straightEdge ? BridgeCurbTopY : BridgeDeckY + 0.16f, z1));
-                    hasCurb = true;
-                    if (straightEdge && isStraight)
-                    {
-                        AddBox(trim, new Vector3(x0 + 0.08f, BridgeCurbTopY, z1 - 0.14f), new Vector3(x1 - 0.08f, BridgeCurbTopY + 0.045f, z1 - 0.04f));
-                        AddBox(steel, new Vector3(x0, BridgeCurbTopY + 0.24f, z1 - 0.11f), new Vector3(x1, BridgeCurbTopY + 0.30f, z1 - 0.05f));
-                        if (postSlot) AddBox(steel, new Vector3(x0 + 0.45f, BridgeCurbTopY, z1 - 0.12f), new Vector3(x0 + 0.55f, BridgeCurbTopY + 0.30f, z1 - 0.04f));
-                        hasTrim = true; hasSteel = true;
-                    }
-                    if (lampSlot)
-                    {
-                        AddBox(steel, new Vector3(x0 + 0.44f, BridgeCurbTopY, z1 - 0.14f), new Vector3(x0 + 0.56f, BridgeCurbTopY + 1.35f, z1 - 0.03f));
-                        AddBox(steel, new Vector3(x0 + 0.44f, BridgeCurbTopY + 1.28f, z1 - 0.46f), new Vector3(x0 + 0.56f, BridgeCurbTopY + 1.38f, z1 - 0.03f));
-                        AddBox(lamp, new Vector3(x0 + 0.42f, BridgeCurbTopY + 1.22f, z1 - 0.48f), new Vector3(x0 + 0.58f, BridgeCurbTopY + 1.30f, z1 - 0.32f));
-                        hasSteel = true; hasLamp = true;
-                    }
+                    AddBox(curb, new Vector3(x0, BridgeSlabBottomY - 0.38f, z1 - 0.24f), new Vector3(x1, BridgeCurbTopY, z1));
+                    AddBox(trim, new Vector3(x0 + 0.06f, BridgeCurbTopY, z1 - 0.16f), new Vector3(x1 - 0.06f, BridgeCurbTopY + 0.05f, z1 - 0.05f));
+                    AddBox(steel, new Vector3(x0, BridgeCurbTopY + 0.34f, z1 - 0.14f), new Vector3(x1, BridgeCurbTopY + 0.42f, z1 - 0.06f));
+                    AddBox(steel, new Vector3(x0, BridgeCurbTopY + 0.16f, z1 - 0.13f), new Vector3(x1, BridgeCurbTopY + 0.22f, z1 - 0.07f));
+                    if (postSlot) AddBox(steel, new Vector3(x0 + 0.44f, BridgeCurbTopY, z1 - 0.15f), new Vector3(x0 + 0.56f, BridgeCurbTopY + 0.44f, z1 - 0.05f));
+                    hasCurb = true; hasTrim = true; hasSteel = true;
                     if (pierSlot)
                     {
-                        AddBox(steel, new Vector3(x0 + 0.12f, BridgeSlabBottomY - 0.18f, z1 - 0.55f), new Vector3(x0 + 0.88f, BridgeSlabBottomY, z1 - 0.04f));
-                        AddBox(curb, new Vector3(x0 + 0.22f, BridgePierBottomY, z1 - 0.50f), new Vector3(x0 + 0.78f, BridgeSlabBottomY - 0.18f, z1 - 0.06f));
-                        hasSteel = true;
+                        AddBox(steel, new Vector3(x0 + 0.14f, BridgePierBottomY, z1 - 0.68f), new Vector3(x0 + 0.86f, BridgeSlabBottomY - 0.38f, z1 - 0.08f));
+                        AddBox(trim, new Vector3(x0 + 0.08f, WaterLevel - 0.18f, z1 - 0.74f), new Vector3(x0 + 0.92f, WaterLevel + 0.34f, z1 - 0.02f));
                     }
                 }
                 else if (nSouth == EdgeKind.Land)
                 {
-                    AddRampSouth(deck, x0, x1, z1, 0.52f, BridgeDeckY, 0.01f);
+                    AddRampSouth(deck, x0, x1, z1, 0.58f, BridgeDeckY, 0.01f);
                     AddBox(steel, new Vector3(x0, BridgeDeckY - 0.01f, z1 - 0.08f), new Vector3(x1, BridgeDeckY + 0.025f, z1 + 0.08f));
                     hasSteel = true;
                 }
 
                 if (nWest == EdgeKind.Water)
                 {
-                    var straightEdge = nNorth == EdgeKind.Bridge || nSouth == EdgeKind.Bridge;
-                    AddBox(curb, new Vector3(x0, BridgeDeckY, z0), new Vector3(x0 + 0.20f, straightEdge ? BridgeCurbTopY : BridgeDeckY + 0.16f, z1));
-                    hasCurb = true;
-                    if (straightEdge && isStraight)
-                    {
-                        AddBox(trim, new Vector3(x0 + 0.04f, BridgeCurbTopY, z0 + 0.08f), new Vector3(x0 + 0.14f, BridgeCurbTopY + 0.045f, z1 - 0.08f));
-                        AddBox(steel, new Vector3(x0 + 0.05f, BridgeCurbTopY + 0.24f, z0), new Vector3(x0 + 0.11f, BridgeCurbTopY + 0.30f, z1));
-                        if (postSlot) AddBox(steel, new Vector3(x0 + 0.04f, BridgeCurbTopY, z0 + 0.45f), new Vector3(x0 + 0.12f, BridgeCurbTopY + 0.30f, z0 + 0.55f));
-                        hasTrim = true; hasSteel = true;
-                    }
-                    if (lampSlot)
-                    {
-                        AddBox(steel, new Vector3(x0 + 0.03f, BridgeCurbTopY, z0 + 0.44f), new Vector3(x0 + 0.14f, BridgeCurbTopY + 1.35f, z0 + 0.56f));
-                        AddBox(steel, new Vector3(x0 + 0.03f, BridgeCurbTopY + 1.28f, z0 + 0.44f), new Vector3(x0 + 0.46f, BridgeCurbTopY + 1.38f, z0 + 0.56f));
-                        AddBox(lamp, new Vector3(x0 + 0.32f, BridgeCurbTopY + 1.22f, z0 + 0.42f), new Vector3(x0 + 0.48f, BridgeCurbTopY + 1.30f, z0 + 0.58f));
-                        hasSteel = true; hasLamp = true;
-                    }
+                    AddBox(curb, new Vector3(x0, BridgeSlabBottomY - 0.38f, z0), new Vector3(x0 + 0.24f, BridgeCurbTopY, z1));
+                    AddBox(trim, new Vector3(x0 + 0.05f, BridgeCurbTopY, z0 + 0.06f), new Vector3(x0 + 0.16f, BridgeCurbTopY + 0.05f, z1 - 0.06f));
+                    AddBox(steel, new Vector3(x0 + 0.06f, BridgeCurbTopY + 0.34f, z0), new Vector3(x0 + 0.14f, BridgeCurbTopY + 0.42f, z1));
+                    AddBox(steel, new Vector3(x0 + 0.07f, BridgeCurbTopY + 0.16f, z0), new Vector3(x0 + 0.13f, BridgeCurbTopY + 0.22f, z1));
+                    if (postSlot) AddBox(steel, new Vector3(x0 + 0.05f, BridgeCurbTopY, z0 + 0.44f), new Vector3(x0 + 0.15f, BridgeCurbTopY + 0.44f, z0 + 0.56f));
+                    hasCurb = true; hasTrim = true; hasSteel = true;
                     if (pierSlot)
                     {
-                        AddBox(steel, new Vector3(x0 + 0.04f, BridgeSlabBottomY - 0.18f, z0 + 0.12f), new Vector3(x0 + 0.55f, BridgeSlabBottomY, z0 + 0.88f));
-                        AddBox(curb, new Vector3(x0 + 0.06f, BridgePierBottomY, z0 + 0.22f), new Vector3(x0 + 0.50f, BridgeSlabBottomY - 0.18f, z0 + 0.78f));
-                        hasSteel = true;
+                        AddBox(steel, new Vector3(x0 + 0.08f, BridgePierBottomY, z0 + 0.14f), new Vector3(x0 + 0.68f, BridgeSlabBottomY - 0.38f, z0 + 0.86f));
+                        AddBox(trim, new Vector3(x0 + 0.02f, WaterLevel - 0.18f, z0 + 0.08f), new Vector3(x0 + 0.74f, WaterLevel + 0.34f, z0 + 0.92f));
                     }
                 }
                 else if (nWest == EdgeKind.Land)
                 {
-                    AddRampWest(deck, z0, z1, x0, 0.52f, BridgeDeckY, 0.01f);
+                    AddRampWest(deck, z0, z1, x0, 0.58f, BridgeDeckY, 0.01f);
                     AddBox(steel, new Vector3(x0 - 0.08f, BridgeDeckY - 0.01f, z0), new Vector3(x0 + 0.08f, BridgeDeckY + 0.025f, z1));
                     hasSteel = true;
                 }
 
                 if (nEast == EdgeKind.Water)
                 {
-                    var straightEdge = nNorth == EdgeKind.Bridge || nSouth == EdgeKind.Bridge;
-                    AddBox(curb, new Vector3(x1 - 0.20f, BridgeDeckY, z0), new Vector3(x1, straightEdge ? BridgeCurbTopY : BridgeDeckY + 0.16f, z1));
-                    hasCurb = true;
-                    if (straightEdge && isStraight)
-                    {
-                        AddBox(trim, new Vector3(x1 - 0.14f, BridgeCurbTopY, z0 + 0.08f), new Vector3(x1 - 0.04f, BridgeCurbTopY + 0.045f, z1 - 0.08f));
-                        AddBox(steel, new Vector3(x1 - 0.11f, BridgeCurbTopY + 0.24f, z0), new Vector3(x1 - 0.05f, BridgeCurbTopY + 0.30f, z1));
-                        if (postSlot) AddBox(steel, new Vector3(x1 - 0.12f, BridgeCurbTopY, z0 + 0.45f), new Vector3(x1 - 0.04f, BridgeCurbTopY + 0.30f, z0 + 0.55f));
-                        hasTrim = true; hasSteel = true;
-                    }
-                    if (lampSlot)
-                    {
-                        AddBox(steel, new Vector3(x1 - 0.14f, BridgeCurbTopY, z0 + 0.44f), new Vector3(x1 - 0.03f, BridgeCurbTopY + 1.35f, z0 + 0.56f));
-                        AddBox(steel, new Vector3(x1 - 0.46f, BridgeCurbTopY + 1.28f, z0 + 0.44f), new Vector3(x1 - 0.03f, BridgeCurbTopY + 1.38f, z0 + 0.56f));
-                        AddBox(lamp, new Vector3(x1 - 0.48f, BridgeCurbTopY + 1.22f, z0 + 0.42f), new Vector3(x1 - 0.32f, BridgeCurbTopY + 1.30f, z0 + 0.58f));
-                        hasSteel = true; hasLamp = true;
-                    }
+                    AddBox(curb, new Vector3(x1 - 0.24f, BridgeSlabBottomY - 0.38f, z0), new Vector3(x1, BridgeCurbTopY, z1));
+                    AddBox(trim, new Vector3(x1 - 0.16f, BridgeCurbTopY, z0 + 0.06f), new Vector3(x1 - 0.05f, BridgeCurbTopY + 0.05f, z1 - 0.06f));
+                    AddBox(steel, new Vector3(x1 - 0.14f, BridgeCurbTopY + 0.34f, z0), new Vector3(x1 - 0.06f, BridgeCurbTopY + 0.42f, z1));
+                    AddBox(steel, new Vector3(x1 - 0.13f, BridgeCurbTopY + 0.16f, z0), new Vector3(x1 - 0.07f, BridgeCurbTopY + 0.22f, z1));
+                    if (postSlot) AddBox(steel, new Vector3(x1 - 0.15f, BridgeCurbTopY, z0 + 0.44f), new Vector3(x1 - 0.05f, BridgeCurbTopY + 0.44f, z0 + 0.56f));
+                    hasCurb = true; hasTrim = true; hasSteel = true;
                     if (pierSlot)
                     {
-                        AddBox(steel, new Vector3(x1 - 0.55f, BridgeSlabBottomY - 0.18f, z0 + 0.12f), new Vector3(x1 - 0.04f, BridgeSlabBottomY, z0 + 0.88f));
-                        AddBox(curb, new Vector3(x1 - 0.50f, BridgePierBottomY, z0 + 0.22f), new Vector3(x1 - 0.06f, BridgeSlabBottomY - 0.18f, z0 + 0.78f));
-                        hasSteel = true;
+                        AddBox(steel, new Vector3(x1 - 0.68f, BridgePierBottomY, z0 + 0.14f), new Vector3(x1 - 0.08f, BridgeSlabBottomY - 0.38f, z0 + 0.86f));
+                        AddBox(trim, new Vector3(x1 - 0.74f, WaterLevel - 0.18f, z0 + 0.08f), new Vector3(x1 - 0.02f, WaterLevel + 0.34f, z0 + 0.92f));
                     }
                 }
                 else if (nEast == EdgeKind.Land)
                 {
-                    AddRampEast(deck, z0, z1, x1, 0.52f, BridgeDeckY, 0.01f);
+                    AddRampEast(deck, z0, z1, x1, 0.58f, BridgeDeckY, 0.01f);
                     AddBox(steel, new Vector3(x1 - 0.08f, BridgeDeckY - 0.01f, z0), new Vector3(x1 + 0.08f, BridgeDeckY + 0.025f, z1));
                     hasSteel = true;
-                }
-
-                // Single clean dashed centerline on straight long roadways.
-                if (isStraight)
-                {
-                    if (horizontal && c.Y == midCoord && (c.X & 1) == 0 && nNorth == EdgeKind.Bridge && nSouth == EdgeKind.Bridge)
-                    {
-                        AddTopQuad(trim, x0 + 0.16f, z0 + 0.45f, x1 - 0.16f, z0 + 0.55f, BridgeDeckY + 0.012f);
-                        hasTrim = true;
-                    }
-                    else if (!horizontal && c.X == midCoord && (c.Y & 1) == 0 && nWest == EdgeKind.Bridge && nEast == EdgeKind.Bridge)
-                    {
-                        AddTopQuad(trim, x0 + 0.45f, z0 + 0.16f, x0 + 0.55f, z1 - 0.16f, BridgeDeckY + 0.012f);
-                        hasTrim = true;
-                    }
                 }
             }
         }
@@ -536,22 +472,32 @@ public partial class TerrainBuilder : Node3D
         }
     }
 
-    private static ImageTexture BuildShoreDistanceTexture(GameMap map)
+    private static ImageTexture BuildShoreDistanceTexture(GameMap map, BridgeStore? bridges)
     {
         // Build at 2x sub-cell resolution with 5 Gaussian smoothing passes so shallow coastal
-        // water gradients and surf foam wrap organically with zero 1-meter grid blocks up close.
+        // water gradients and surf foam wrap organically around solid land bluffs only (never
+        // along causeway bridge spans!).
         const int scale = 2;
         var w = map.Width * scale;
         var h = map.Height * scale;
         const float maxDist = 11.0f * scale;
+        var isBridgeCell = new bool[map.Width * map.Height];
+        if (bridges != null)
+            foreach (var b in bridges.Bridges)
+                foreach (var c in b.Cells)
+                    if (c.X >= 0 && c.X < map.Width && c.Y >= 0 && c.Y < map.Height)
+                        isBridgeCell[c.Y * map.Width + c.X] = true;
+
         var dist = new float[w * h];
         for (var py = 0; py < h; py++)
         {
             var cy = py / scale;
             for (var px = 0; px < w; px++)
             {
-                var t = map.TerrainAt(px / scale, cy);
-                dist[py * w + px] = (t == Terrain.Land || t == Terrain.Cliff) ? 0f : maxDist;
+                var cx = px / scale;
+                var t = map.TerrainAt(cx, cy);
+                var solid = (t == Terrain.Land && !isBridgeCell[cy * map.Width + cx]) || t == Terrain.Cliff;
+                dist[py * w + px] = solid ? 0f : maxDist;
             }
         }
         const float diag = 1.41421356f;
@@ -602,17 +548,27 @@ public partial class TerrainBuilder : Node3D
         return ImageTexture.CreateFromImage(img);
     }
 
-    /// <summary>Detects elongated straight diagonal bridges via 2D PCA on cell centers and emits
-    /// a sleek oriented concrete highway deck (continuous curbs, hazard rails, piers, end ramps,
-    /// and dashed yellow centerlines) instead of serrated 1-cell stair-steps.</summary>
-    private static bool TryEmitOrientedDiagonalBridge(
-        Bridge b, GameMap? map, SurfaceTool deck, SurfaceTool curb, SurfaceTool trim, SurfaceTool steel, SurfaceTool lamp)
+    /// <summary>Unified architectural steel-truss & arched-girder military bridge builder for ALL
+    /// straight and diagonal spans (both axis-aligned and diagonal, long spoke highways and short
+    /// rim causeways). Emits concrete bluff abutments, bridgehead pylons, tall Warren lattice steel
+    /// side trusses, high-clearance overhead portal cross-frames on long spans, arched steel underside
+    /// haunch girders, and widely spaced concrete caisson piers plunging into the -7.8m seabed so
+    /// naval ships sail cleanly underneath every bridge.</summary>
+    private static bool TryEmitArchitecturalBridge(
+        Bridge b, GameMap? map, HashSet<(int X, int Y)> allStanding,
+        SurfaceTool deck, SurfaceTool curb, SurfaceTool trim, SurfaceTool steel, SurfaceTool lamp)
     {
         var n = b.Cells.Count;
-        if (n < 20) return false;
+        if (n < 16) return false;
 
+        var ownCells = new HashSet<(int X, int Y)>(n);
         float mx = 0f, mz = 0f;
-        foreach (var c in b.Cells) { mx += c.X + 0.5f; mz += c.Y + 0.5f; }
+        foreach (var c in b.Cells)
+        {
+            ownCells.Add((c.X, c.Y));
+            mx += c.X + 0.5f;
+            mz += c.Y + 0.5f;
+        }
         mx /= n; mz /= n;
 
         float cxx = 0f, cxz = 0f, czz = 0f;
@@ -625,9 +581,9 @@ public partial class TerrainBuilder : Node3D
         var angle = 0.5f * MathF.Atan2(2f * cxz, cxx - czz);
         var ax = MathF.Cos(angle);
         var az = MathF.Sin(angle);
-        // Only handle genuinely diagonal spans (axis-aligned bridges already use flush cell quads).
-        if (MathF.Abs(ax) < 0.14f || MathF.Abs(az) < 0.14f) return false;
-
+        // Snap near-cardinal bridges cleanly to exact X/Z axes so ramps sit razor-flush.
+        if (MathF.Abs(ax) < 0.08f) { ax = 0f; az = 1f; }
+        else if (MathF.Abs(az) < 0.08f) { ax = 1f; az = 0f; }
         var px = -az;
         var pz = ax;
 
@@ -651,11 +607,11 @@ public partial class TerrainBuilder : Node3D
 
         ProjectBounds(ax, az, px, pz, out var uMin, out var uMax, out var vMin, out var vMax);
 
-        // Verify which axis actually spans Land->Land (important for short wide rim bridges where
-        // roadway width can exceed span length): count Land samples just past uMin/uMax vs vMin/vMax.
+        // Determine which axis connects Land/Bridge -> Land/Bridge (traffic direction `uAxis`) vs
+        // open Water on both sides (`vAxis`). Essential for short wide rim/hub bridges!
         if (map != null)
         {
-            int CountLandAt(float ux, float uz, float vx, float vz, float uPos, float vLo, float vHi)
+            int CountAbutmentHits(float ux, float uz, float vx, float vz, float uPos, float vLo, float vHi)
             {
                 int hits = 0;
                 for (var t = -0.35f; t <= 0.351f; t += 0.35f)
@@ -663,15 +619,18 @@ public partial class TerrainBuilder : Node3D
                     var v = (vLo + vHi) * 0.5f + (vHi - vLo) * t;
                     var sx = (int)MathF.Floor(mx + ux * uPos + vx * v);
                     var sz = (int)MathF.Floor(mz + uz * uPos + vz * v);
-                    if (map.InBounds(sx, sz) && map.TerrainAt(sx, sz) == Terrain.Land) hits++;
+                    if (!map.InBounds(sx, sz) || ownCells.Contains((sx, sz))) continue;
+                    var terr = map.TerrainAt(sx, sz);
+                    if (terr == Terrain.Land || (terr == Terrain.Bridge && allStanding.Contains((sx, sz)))) hits++;
                 }
                 return hits;
             }
-            var uLand = CountLandAt(ax, az, px, pz, uMin - 1.6f, vMin, vMax) + CountLandAt(ax, az, px, pz, uMax + 1.6f, vMin, vMax);
-            var vLand = CountLandAt(px, pz, -ax, -az, vMin - 1.6f, uMin, uMax) + CountLandAt(px, pz, -ax, -az, vMax + 1.6f, uMin, uMax);
+            var uLand = CountAbutmentHits(ax, az, px, pz, uMin - 1.5f, vMin, vMax)
+                      + CountAbutmentHits(ax, az, px, pz, uMax + 1.5f, vMin, vMax);
+            var vLand = CountAbutmentHits(px, pz, -ax, -az, vMin - 1.5f, uMin, uMax)
+                      + CountAbutmentHits(px, pz, -ax, -az, vMax + 1.5f, uMin, uMax);
             if (vLand > uLand)
             {
-                // Rotate basis 90 deg so uAxis runs Land->Land and guardrails face Water.
                 var oldAx = ax; var oldAz = az;
                 ax = px; az = pz;
                 px = -oldAx; pz = -oldAz;
@@ -680,79 +639,225 @@ public partial class TerrainBuilder : Node3D
         }
 
         var len = (uMax - uMin) + 1.0f;
-        var wid = (vMax - vMin) + 0.6f;
-        // Handle both long diagonal spoke bridges AND shorter angled rim/causeway bridges cleanly!
-        if (len < 6.0f || wid > 9.5f) return false;
-
-        // Verify the cells genuinely fill this oriented rectangle (rules out curved or Y-shaped hubs).
+        var wid = (vMax - vMin) + 0.8f;
+        // Reject irregular wide plaza hubs (like the 16x14 central Oil Rig island platform).
+        if (len < 5.0f || wid > 9.6f) return false;
         var fillRatio = n / (len * wid);
-        if (fillRatio < 0.56f) return false;
+        if (fillRatio < 0.54f) return false;
 
         var origin = new Vector3(mx, 0f, mz);
         var uAxis = new Vector3(ax, 0f, az);
         var vAxis = new Vector3(px, 0f, pz);
+        Vector3 P(float u, float v, float y) => origin + uAxis * u + vAxis * v + new Vector3(0f, y, 0f);
 
-        // Extend slightly into land abutments so angled landings sit 100% flush with zero water gap.
+        // Extend slightly into land abutments so angled & straight landings sit 100% flush with bluffs.
         var u0 = uMin - 0.85f;
         var u1 = uMax + 0.85f;
-        var v0 = vMin - 0.35f;
-        var v1 = vMax + 0.35f;
+        var v0 = vMin - 0.42f;
+        var v1 = vMax + 0.42f;
         var vMid = (v0 + v1) * 0.5f;
+        var totalLen = u1 - u0;
+        var isLongSpan = totalLen >= 18.0f;
 
-        // Main continuous weathered aggregate asphalt deck slab + under-deck steel side girders.
+        // 1. Main weathered aggregate asphalt roadway slab + deep twin under-deck steel box girders.
         AddOrientedBox(deck, origin, uAxis, vAxis, u0, u1, v0, v1, BridgeSlabBottomY, BridgeDeckY);
-        AddOrientedBox(steel, origin, uAxis, vAxis, u0 + 0.5f, u1 - 0.5f, v0 + 0.08f, v0 + 0.28f, BridgeSlabBottomY - 0.22f, BridgeSlabBottomY);
-        AddOrientedBox(steel, origin, uAxis, vAxis, u0 + 0.5f, u1 - 0.5f, v1 - 0.28f, v1 - 0.08f, BridgeSlabBottomY - 0.22f, BridgeSlabBottomY);
+        AddOrientedBox(steel, origin, uAxis, vAxis, u0 + 0.25f, u1 - 0.25f, v0 + 0.06f, v0 + 0.36f, BridgeSlabBottomY - 0.42f, BridgeSlabBottomY);
+        AddOrientedBox(steel, origin, uAxis, vAxis, u0 + 0.25f, u1 - 0.25f, v1 - 0.36f, v1 - 0.06f, BridgeSlabBottomY - 0.42f, BridgeSlabBottomY);
+        // Under-deck transverse steel cross-floorbeams every 4.2m (visible from side & low camera!).
+        for (var fu = u0 + 2.2f; fu <= u1 - 2.2f; fu += 4.2f)
+            AddOrientedBox(steel, origin, uAxis, vAxis, fu - 0.14f, fu + 0.14f, v0 + 0.22f, v1 - 0.22f, BridgeSlabBottomY - 0.34f, BridgeSlabBottomY);
 
-        // Sloped approach ramps + heavy steel expansion-joint plates at both land ends.
-        AddOrientedRamp(deck, origin, uAxis, vAxis, u0, u0 - 0.85f, v0, v1, BridgeDeckY, 0.01f);
-        AddOrientedRamp(deck, origin, uAxis, vAxis, u1, u1 + 0.85f, v0, v1, BridgeDeckY, 0.01f);
-        AddOrientedBox(steel, origin, uAxis, vAxis, u0 - 0.10f, u0 + 0.14f, v0, v1, BridgeDeckY - 0.01f, BridgeDeckY + 0.025f);
-        AddOrientedBox(steel, origin, uAxis, vAxis, u1 - 0.14f, u1 + 0.10f, v0, v1, BridgeDeckY - 0.01f, BridgeDeckY + 0.025f);
+        // 2. Concrete Bluff Abutments (anchored deep into the 3.4m coastal bluffs) + Entry Ramps + Expansion Plates.
+        AddOrientedRamp(deck, origin, uAxis, vAxis, u0, u0 - 0.90f, v0, v1, BridgeDeckY, 0.01f);
+        AddOrientedRamp(deck, origin, uAxis, vAxis, u1, u1 + 0.90f, v0, v1, BridgeDeckY, 0.01f);
+        AddOrientedBox(steel, origin, uAxis, vAxis, u0 - 0.12f, u0 + 0.16f, v0, v1, BridgeDeckY - 0.01f, BridgeDeckY + 0.028f);
+        AddOrientedBox(steel, origin, uAxis, vAxis, u1 - 0.16f, u1 + 0.12f, v0, v1, BridgeDeckY - 0.01f, BridgeDeckY + 0.028f);
+        // Solid concrete abutment breast walls tucked neatly under the road ends into the island bluffs.
+        AddOrientedBox(curb, origin, uAxis, vAxis, u0 - 0.55f, u0 + 0.55f, v0 + 0.04f, v1 - 0.04f, WaterLevel - 2.2f, BridgeSlabBottomY);
+        AddOrientedBox(curb, origin, uAxis, vAxis, u1 - 0.55f, u1 + 0.55f, v0 + 0.04f, v1 - 0.04f, WaterLevel - 2.2f, BridgeSlabBottomY);
 
-        // Continuous cast-concrete Jersey barriers + hazard trim + steel top guardrails & stanchions.
-        const float curbW = 0.26f;
-        AddOrientedBox(curb, origin, uAxis, vAxis, u0, u1, v0, v0 + curbW, BridgeDeckY, BridgeCurbTopY);
-        AddOrientedBox(curb, origin, uAxis, vAxis, u0, u1, v1 - curbW, v1, BridgeDeckY, BridgeCurbTopY);
-        AddOrientedBox(trim, origin, uAxis, vAxis, u0 + 0.25f, u1 - 0.25f, v0 + 0.05f, v0 + 0.19f, BridgeCurbTopY, BridgeCurbTopY + 0.045f);
-        AddOrientedBox(trim, origin, uAxis, vAxis, u0 + 0.25f, u1 - 0.25f, v1 - 0.19f, v1 - 0.05f, BridgeCurbTopY, BridgeCurbTopY + 0.045f);
-        AddOrientedBox(steel, origin, uAxis, vAxis, u0 + 0.15f, u1 - 0.15f, v0 + 0.07f, v0 + 0.14f, BridgeCurbTopY + 0.24f, BridgeCurbTopY + 0.30f);
-        AddOrientedBox(steel, origin, uAxis, vAxis, u0 + 0.15f, u1 - 0.15f, v1 - 0.14f, v1 - 0.07f, BridgeCurbTopY + 0.24f, BridgeCurbTopY + 0.30f);
+        // 3. Heavy Cast-Concrete Bridgehead Pylons (4 corners) with Glowing Amber Navigation Beacons.
+        var pylonH = isLongSpan ? 1.85f : 1.15f;
+        foreach (var pu in new[] { u0 + 0.34f, u1 - 0.34f })
+            foreach (var pv in new[] { v0 + 0.18f, v1 - 0.18f })
+            {
+                AddOrientedBox(curb, origin, uAxis, vAxis, pu - 0.38f, pu + 0.38f, pv - 0.24f, pv + 0.24f, BridgeSlabBottomY - 0.42f, BridgeDeckY + pylonH);
+                AddOrientedBox(steel, origin, uAxis, vAxis, pu - 0.42f, pu + 0.42f, pv - 0.28f, pv + 0.28f, BridgeDeckY + pylonH, BridgeDeckY + pylonH + 0.12f);
+                AddOrientedBox(trim, origin, uAxis, vAxis, pu - 0.40f, pu + 0.40f, pv - 0.26f, pv + 0.26f, BridgeDeckY + 0.44f, BridgeDeckY + 0.58f);
+                AddOrientedBox(lamp, origin, uAxis, vAxis, pu - 0.12f, pu + 0.12f, pv - 0.12f, pv + 0.12f, BridgeDeckY + pylonH + 0.12f, BridgeDeckY + pylonH + 0.28f);
+            }
 
-        for (var su = u0 + 1.0f; su <= u1 - 1.0f; su += 2.2f)
+        // 4. Cast-Concrete Jersey Crash Curbs + Hazard Trim Strip along both water-facing edges.
+        const float curbW = 0.30f;
+        AddOrientedBox(curb, origin, uAxis, vAxis, u0 + 0.4f, u1 - 0.4f, v0, v0 + curbW, BridgeDeckY, BridgeCurbTopY);
+        AddOrientedBox(curb, origin, uAxis, vAxis, u0 + 0.4f, u1 - 0.4f, v1 - curbW, v1, BridgeDeckY, BridgeCurbTopY);
+        AddOrientedBox(trim, origin, uAxis, vAxis, u0 + 0.8f, u1 - 0.8f, v0 + 0.06f, v0 + 0.22f, BridgeCurbTopY, BridgeCurbTopY + 0.05f);
+        AddOrientedBox(trim, origin, uAxis, vAxis, u0 + 0.8f, u1 - 0.8f, v1 - 0.22f, v1 - 0.06f, BridgeCurbTopY, BridgeCurbTopY + 0.05f);
+
+        // 5. ICONIC STEEL SUPERSTRUCTURE:
+        // - Long highway spans (>= 18m): Heavy Warren-truss steel walls + high-clearance overhead portals.
+        // - Short channel/rim spans (< 18m): Graceful Bowstring Tied-Arch Steel Ribs rising high at mid-span
+        //   with vertical hanger columns so every short bridge reads unmistakably as an arched steel bridge!
+        var trussTopY = BridgeDeckY + (isLongSpan ? 2.65f : 2.35f);
+        var trussBotY = BridgeCurbTopY + 0.05f;
+        var rakerInset = isLongSpan ? 2.4f : 1.35f;
+        var tStart = u0 + 0.58f;
+        var tEnd = u1 - 0.58f;
+        var topStart = MathF.Min(tStart + rakerInset, (tStart + tEnd) * 0.5f - 0.4f);
+        var topEnd = MathF.Max(tEnd - rakerInset, (tStart + tEnd) * 0.5f + 0.4f);
+
+        if (isLongSpan)
         {
-            AddOrientedBox(steel, origin, uAxis, vAxis, su - 0.05f, su + 0.05f, v0 + 0.06f, v0 + 0.15f, BridgeCurbTopY, BridgeCurbTopY + 0.30f);
-            AddOrientedBox(steel, origin, uAxis, vAxis, su - 0.05f, su + 0.05f, v1 - 0.15f, v1 - 0.06f, BridgeCurbTopY, BridgeCurbTopY + 0.30f);
+            var bayCount = Math.Max(3, (int)MathF.Round((topEnd - topStart) / 3.8f));
+            var bayStep = (topEnd - topStart) / bayCount;
+            foreach (var vEdge in new[] { v0 + 0.14f, v1 - 0.14f })
+            {
+                AddOrientedBox(steel, origin, uAxis, vAxis, topStart - 0.14f, topEnd + 0.14f, vEdge - 0.14f, vEdge + 0.14f, trussTopY - 0.22f, trussTopY + 0.04f);
+                AddOrientedBox(steel, origin, uAxis, vAxis, tStart, tEnd, vEdge - 0.08f, vEdge + 0.08f, trussBotY + 0.42f, trussBotY + 0.50f);
+                AddOrientedStrut(steel, P(tStart, vEdge, trussBotY), P(topStart, vEdge, trussTopY - 0.08f), 0.13f);
+                AddOrientedStrut(steel, P(tEnd, vEdge, trussBotY), P(topEnd, vEdge, trussTopY - 0.08f), 0.13f);
+
+                for (var i = 0; i <= bayCount; i++)
+                {
+                    var bu = topStart + i * bayStep;
+                    AddOrientedBox(steel, origin, uAxis, vAxis, bu - 0.11f, bu + 0.11f, vEdge - 0.12f, vEdge + 0.12f, trussBotY, trussTopY - 0.16f);
+                    if (i < bayCount)
+                    {
+                        var buNext = bu + bayStep;
+                        var buMid = (bu + buNext) * 0.5f;
+                        AddOrientedStrut(steel, P(bu, vEdge, trussBotY + 0.06f), P(buMid, vEdge, trussTopY - 0.12f), 0.085f);
+                        AddOrientedStrut(steel, P(buMid, vEdge, trussTopY - 0.12f), P(buNext, vEdge, trussBotY + 0.06f), 0.085f);
+                    }
+                }
+            }
+        }
+        else
+        {
+            // Bowstring tied-arch steel bridge ribs + vertical hanger columns on both water-facing edges.
+            const int archSegs = 8;
+            var archRise = 2.15f;
+            foreach (var vEdge in new[] { v0 + 0.14f, v1 - 0.14f })
+            {
+                AddOrientedBox(steel, origin, uAxis, vAxis, tStart, tEnd, vEdge - 0.08f, vEdge + 0.08f, trussBotY + 0.42f, trussBotY + 0.50f);
+                for (var s = 0; s < archSegs; s++)
+                {
+                    var f0 = s / (float)archSegs;
+                    var f1 = (s + 1) / (float)archSegs;
+                    var ua = tStart + (tEnd - tStart) * f0;
+                    var ub = tStart + (tEnd - tStart) * f1;
+                    var ya = trussBotY + 4f * archRise * f0 * (1f - f0);
+                    var yb = trussBotY + 4f * archRise * f1 * (1f - f1);
+                    AddOrientedStrut(steel, P(ua, vEdge, ya), P(ub, vEdge, yb), 0.14f);
+                    // Vertical steel hanger rods suspending deck from arch rib
+                    if (s > 0)
+                        AddOrientedBox(steel, origin, uAxis, vAxis, ua - 0.065f, ua + 0.065f, vEdge - 0.075f, vEdge + 0.075f, trussBotY, ya);
+                }
+            }
         }
 
-        // Industrial deck lamp posts spaced every 13m along both edges.
-        for (var lu = u0 + 6.0f; lu <= u1 - 6.0f; lu += 13.0f)
+        // 6. HIGH-CLEARANCE OVERHEAD STEEL PORTAL CROSS-FRAMES & FLOODLIGHTS (on long spans >= 18m).
+        // Positioned at y = +3.55m above deck so tanks and superheavies drive cleanly underneath!
+        if (isLongSpan)
         {
-            AddOrientedBox(steel, origin, uAxis, vAxis, lu - 0.06f, lu + 0.06f, v0 + 0.05f, v0 + 0.16f, BridgeCurbTopY, BridgeCurbTopY + 1.38f);
-            AddOrientedBox(steel, origin, uAxis, vAxis, lu - 0.06f, lu + 0.06f, v0 + 0.05f, v0 + 0.48f, BridgeCurbTopY + 1.30f, BridgeCurbTopY + 1.40f);
-            AddOrientedBox(lamp, origin, uAxis, vAxis, lu - 0.08f, lu + 0.08f, v0 + 0.34f, v0 + 0.50f, BridgeCurbTopY + 1.24f, BridgeCurbTopY + 1.32f);
-
-            AddOrientedBox(steel, origin, uAxis, vAxis, lu - 0.06f, lu + 0.06f, v1 - 0.16f, v1 - 0.05f, BridgeCurbTopY, BridgeCurbTopY + 1.38f);
-            AddOrientedBox(steel, origin, uAxis, vAxis, lu - 0.06f, lu + 0.06f, v1 - 0.48f, v1 - 0.05f, BridgeCurbTopY + 1.30f, BridgeCurbTopY + 1.40f);
-            AddOrientedBox(lamp, origin, uAxis, vAxis, lu - 0.08f, lu + 0.08f, v1 - 0.50f, v1 - 0.34f, BridgeCurbTopY + 1.24f, BridgeCurbTopY + 1.32f);
+            var portalY = BridgeDeckY + 3.45f;
+            var portalCount = Math.Max(2, (int)MathF.Round((topEnd - topStart) / 15.0f) + 1);
+            var portalStep = (topEnd - topStart) / (portalCount - 1);
+            for (var pi = 0; pi < portalCount; pi++)
+            {
+                var pu = topStart + pi * portalStep;
+                // Tall side portal columns rising from the top truss chord to the overhead gantry
+                AddOrientedBox(steel, origin, uAxis, vAxis, pu - 0.15f, pu + 0.15f, v0 + 0.01f, v0 + 0.28f, trussTopY - 0.10f, portalY + 0.24f);
+                AddOrientedBox(steel, origin, uAxis, vAxis, pu - 0.15f, pu + 0.15f, v1 - 0.28f, v1 - 0.01f, trussTopY - 0.10f, portalY + 0.24f);
+                // Twin overhead portal cross-girders + corner knee braces
+                AddOrientedBox(steel, origin, uAxis, vAxis, pu - 0.16f, pu + 0.16f, v0 + 0.04f, v1 - 0.04f, portalY, portalY + 0.26f);
+                AddOrientedStrut(steel, P(pu, v0 + 0.14f, trussTopY + 0.05f), P(pu, v0 + 1.15f, portalY + 0.06f), 0.09f);
+                AddOrientedStrut(steel, P(pu, v1 - 0.14f, trussTopY + 0.05f), P(pu, v1 - 1.15f, portalY + 0.06f), 0.09f);
+                // Yellow clearance stripe along the bottom of the overhead gantry + twin sodium deck floodlights
+                AddOrientedBox(trim, origin, uAxis, vAxis, pu - 0.18f, pu + 0.18f, vMid - 1.35f, vMid + 1.35f, portalY - 0.04f, portalY + 0.05f);
+                AddOrientedBox(lamp, origin, uAxis, vAxis, pu - 0.10f, pu + 0.10f, vMid - 1.15f, vMid - 0.75f, portalY - 0.12f, portalY - 0.02f);
+                AddOrientedBox(lamp, origin, uAxis, vAxis, pu - 0.10f, pu + 0.10f, vMid + 0.75f, vMid + 1.15f, portalY - 0.12f, portalY - 0.02f);
+            }
+            // Longitudinal overhead wind-bracing tie beams connecting the portal gantries
+            if (portalCount >= 2)
+            {
+                AddOrientedBox(steel, origin, uAxis, vAxis, topStart, topEnd, v0 + 0.08f, v0 + 0.22f, portalY + 0.08f, portalY + 0.22f);
+                AddOrientedBox(steel, origin, uAxis, vAxis, topStart, topEnd, v1 - 0.22f, v1 - 0.08f, portalY + 0.08f, portalY + 0.22f);
+            }
         }
 
-        // Support piers with steel cross-caps spaced evenly into the seabed.
-        for (var pu = u0 + 4.0f; pu <= u1 - 4.0f; pu += 7.5f)
+        // 7. WIDELY SPACED HEAVY CONCRETE CAISSON PIERS + ARCHED STEEL UNDER-HAUNCHES (high ship clearance!).
+        // Short spans (< 18m) use a pure single-span arched steel girder with ZERO center pier so ships
+        // pass freely underneath; long spans place massive piers ~17m apart with wide open ship bays!
+        var archDropY = BridgeSlabBottomY - 1.35f;
+        // Arched steel knee-haunches at both land abutments
+        foreach (var vEdge in new[] { v0 + 0.22f, v1 - 0.22f })
         {
-            AddOrientedBox(steel, origin, uAxis, vAxis, pu - 0.55f, pu + 0.55f, v0 + 0.10f, v1 - 0.10f, BridgeSlabBottomY - 0.24f, BridgeSlabBottomY);
-            AddOrientedBox(curb, origin, uAxis, vAxis, pu - 0.48f, pu + 0.48f, v0 + 0.16f, v0 + 0.88f, BridgePierBottomY, BridgeSlabBottomY - 0.24f);
-            AddOrientedBox(curb, origin, uAxis, vAxis, pu - 0.48f, pu + 0.48f, v1 - 0.88f, v1 - 0.16f, BridgePierBottomY, BridgeSlabBottomY - 0.24f);
+            var haunchReach = MathF.Min(3.4f, totalLen * 0.34f);
+            AddOrientedStrut(steel, P(u0 + 0.60f, vEdge, archDropY), P(u0 + 0.60f + haunchReach, vEdge, BridgeSlabBottomY - 0.26f), 0.18f);
+            AddOrientedStrut(steel, P(u1 - 0.60f, vEdge, archDropY), P(u1 - 0.60f - haunchReach, vEdge, BridgeSlabBottomY - 0.26f), 0.18f);
         }
 
-        // Crisp dashed yellow highway centerline (only on longer road spans) + concrete slab joints.
-        if (len >= 12f)
-            for (var du = u0 + 1.4f; du <= u1 - 2.0f; du += 3.0f)
-                AddOrientedBox(trim, origin, uAxis, vAxis, du, du + 1.45f, vMid - 0.08f, vMid + 0.08f, BridgeDeckY + 0.004f, BridgeDeckY + 0.020f);
+        if (isLongSpan)
+        {
+            var spanInner = totalLen - 6.0f;
+            var baySpans = Math.Max(2, (int)MathF.Round(spanInner / 17.5f));
+            var pierSpacing = spanInner / baySpans;
+            for (var k = 1; k < baySpans; k++)
+            {
+                var pu = u0 + 3.0f + k * pierSpacing;
+                // Heavy steel pier cap girder supporting the bridge deck
+                AddOrientedBox(steel, origin, uAxis, vAxis, pu - 0.85f, pu + 0.85f, v0 + 0.02f, v1 - 0.02f, BridgeSlabBottomY - 0.72f, BridgeSlabBottomY - 0.22f);
+                // Twin heavy reinforced concrete caisson pier columns plunging into the -7.8m seabed
+                // with cross-strut tie beam and yellow/black marine navigation fenders at WaterLevel (-3.40m)!
+                AddOrientedBox(curb, origin, uAxis, vAxis, pu - 0.72f, pu + 0.72f, v0 + 0.18f, v0 + 1.38f, BridgePierBottomY, BridgeSlabBottomY - 0.70f);
+                AddOrientedBox(curb, origin, uAxis, vAxis, pu - 0.72f, pu + 0.72f, v1 - 1.38f, v1 - 0.18f, BridgePierBottomY, BridgeSlabBottomY - 0.70f);
+                // Concrete cutwater nose extensions facing up/downstream
+                AddOrientedBox(curb, origin, uAxis, vAxis, pu - 0.42f, pu + 0.42f, v0 - 0.35f, v0 + 0.22f, BridgePierBottomY, WaterLevel + 0.75f);
+                AddOrientedBox(curb, origin, uAxis, vAxis, pu - 0.42f, pu + 0.42f, v1 - 0.22f, v1 + 0.35f, BridgePierBottomY, WaterLevel + 0.75f);
+                // Submerged + waterline tie-beam & yellow/black marine clearance collision fenders at WaterLevel
+                AddOrientedBox(curb, origin, uAxis, vAxis, pu - 0.56f, pu + 0.56f, v0 + 0.40f, v1 - 0.40f, WaterLevel - 0.55f, WaterLevel + 0.45f);
+                AddOrientedBox(trim, origin, uAxis, vAxis, pu - 0.80f, pu + 0.80f, v0 - 0.40f, v0 + 1.46f, WaterLevel - 0.18f, WaterLevel + 0.34f);
+                AddOrientedBox(trim, origin, uAxis, vAxis, pu - 0.80f, pu + 0.80f, v1 - 1.46f, v1 + 0.40f, WaterLevel - 0.18f, WaterLevel + 0.34f);
+                // Arched steel knee-haunches curving outward from both sides of the pier into the under-deck girders
+                foreach (var vEdge in new[] { v0 + 0.24f, v1 - 0.24f })
+                {
+                    AddOrientedStrut(steel, P(pu - 0.55f, vEdge, BridgeSlabBottomY - 1.55f), P(pu - 3.6f, vEdge, BridgeSlabBottomY - 0.28f), 0.18f);
+                    AddOrientedStrut(steel, P(pu + 0.55f, vEdge, BridgeSlabBottomY - 1.55f), P(pu + 3.6f, vEdge, BridgeSlabBottomY - 0.28f), 0.18f);
+                }
+            }
+        }
+
+        // 8. Crisp dashed yellow highway centerline + expansion seams across roadway deck.
+        if (totalLen >= 10f)
+            for (var du = u0 + 1.5f; du <= u1 - 2.1f; du += 3.0f)
+                AddOrientedBox(trim, origin, uAxis, vAxis, du, du + 1.45f, vMid - 0.09f, vMid + 0.09f, BridgeDeckY + 0.004f, BridgeDeckY + 0.022f);
         for (var ju = u0 + 7.5f; ju <= u1 - 7.5f; ju += 7.5f)
-            AddOrientedBox(steel, origin, uAxis, vAxis, ju - 0.06f, ju + 0.06f, v0 + curbW, v1 - curbW, BridgeDeckY - 0.005f, BridgeDeckY + 0.012f);
+            AddOrientedBox(steel, origin, uAxis, vAxis, ju - 0.06f, ju + 0.06f, v0 + curbW, v1 - curbW, BridgeDeckY - 0.005f, BridgeDeckY + 0.014f);
 
         return true;
+    }
+
+    /// <summary>Emits a solid rectangular structural steel beam/strut connecting any two 3D world points.</summary>
+    private static void AddOrientedStrut(SurfaceTool st, Vector3 p0, Vector3 p1, float halfThick)
+    {
+        var delta = p1 - p0;
+        var len = delta.Length();
+        if (len < 0.001f) return;
+        var dir = delta / len;
+        var refUp = MathF.Abs(dir.Y) < 0.92f ? Vector3.Up : Vector3.Right;
+        var side = dir.Cross(refUp).Normalized() * halfThick;
+        var up = side.Cross(dir).Normalized() * halfThick;
+
+        var a0 = p0 - side - up; var a1 = p0 + side - up; var a2 = p0 + side + up; var a3 = p0 - side + up;
+        var b0 = p1 - side - up; var b1 = p1 + side - up; var b2 = p1 + side + up; var b3 = p1 - side + up;
+        // 4 longitudinal faces (outward CW winding matching Godot front-face culling)
+        Quad(st, a3, b3, b2, a2);
+        Quad(st, a2, b2, b1, a1);
+        Quad(st, a1, b1, b0, a0);
+        Quad(st, a0, b0, b3, a3);
+        // End caps
+        Quad(st, a0, a3, a2, a1);
+        Quad(st, b0, b1, b2, b3);
     }
 
     private static void AddOrientedBox(

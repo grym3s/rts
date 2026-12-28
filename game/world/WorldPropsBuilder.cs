@@ -309,42 +309,57 @@ public partial class WorldPropsBuilder : Node3D
 
     private static ArrayMesh BuildPineCanopyMesh()
     {
-        // Smooth, natural multi-tiered coastal pine with rounded organic foliage bells (no spiky origami!).
+        // Natural asymmetric clustered-bough coastal pine (overlapping irregular foliage tufts
+        // spiraling up the trunk, replacing smooth party-hat cones with an authentic RTS silhouette).
         var st = new SurfaceTool();
         st.Begin(Mesh.PrimitiveType.Triangles);
 
-        var tiers = new (float yBot, float yMid, float yTop, float rBot, float rMid, float twist, Color botCol, Color midCol, Color topCol)[]
+        var tufts = new (Vector3 Center, float Rx, float Ry, float Rz, Color Bot, Color Top)[]
         {
-            (0.80f, 1.42f, 2.08f, 1.10f, 0.72f, 0.00f, new Color(0.09f, 0.16f, 0.09f), new Color(0.14f, 0.24f, 0.12f), new Color(0.18f, 0.29f, 0.15f)),
-            (1.42f, 2.04f, 2.68f, 0.88f, 0.56f, 0.32f, new Color(0.11f, 0.19f, 0.10f), new Color(0.16f, 0.27f, 0.14f), new Color(0.21f, 0.33f, 0.16f)),
-            (2.02f, 2.62f, 3.22f, 0.64f, 0.40f, 0.64f, new Color(0.13f, 0.22f, 0.11f), new Color(0.19f, 0.31f, 0.15f), new Color(0.24f, 0.36f, 0.18f)),
-            (2.58f, 3.12f, 3.72f, 0.42f, 0.24f, 0.96f, new Color(0.16f, 0.26f, 0.13f), new Color(0.22f, 0.35f, 0.17f), new Color(0.27f, 0.40f, 0.20f)),
+            // Lower wide asymmetric bough ring
+            (new Vector3( 0.42f, 1.25f,  0.22f), 0.78f, 0.46f, 0.72f, new Color(0.08f, 0.15f, 0.08f), new Color(0.16f, 0.26f, 0.13f)),
+            (new Vector3(-0.46f, 1.32f,  0.18f), 0.74f, 0.44f, 0.76f, new Color(0.09f, 0.16f, 0.09f), new Color(0.17f, 0.27f, 0.13f)),
+            (new Vector3( 0.06f, 1.28f, -0.48f), 0.80f, 0.46f, 0.70f, new Color(0.08f, 0.15f, 0.08f), new Color(0.15f, 0.25f, 0.12f)),
+            (new Vector3(-0.08f, 1.38f,  0.46f), 0.72f, 0.45f, 0.68f, new Color(0.10f, 0.17f, 0.09f), new Color(0.18f, 0.29f, 0.14f)),
+            // Mid fullness tier
+            (new Vector3( 0.34f, 1.92f, -0.20f), 0.66f, 0.44f, 0.62f, new Color(0.10f, 0.18f, 0.09f), new Color(0.19f, 0.30f, 0.15f)),
+            (new Vector3(-0.32f, 1.98f, -0.24f), 0.64f, 0.44f, 0.60f, new Color(0.11f, 0.19f, 0.10f), new Color(0.20f, 0.31f, 0.15f)),
+            (new Vector3( 0.04f, 2.02f,  0.34f), 0.64f, 0.46f, 0.62f, new Color(0.11f, 0.20f, 0.10f), new Color(0.21f, 0.33f, 0.16f)),
+            // Upper crown clusters
+            (new Vector3( 0.20f, 2.58f,  0.12f), 0.50f, 0.42f, 0.48f, new Color(0.13f, 0.22f, 0.11f), new Color(0.23f, 0.35f, 0.17f)),
+            (new Vector3(-0.22f, 2.64f, -0.10f), 0.48f, 0.42f, 0.48f, new Color(0.13f, 0.23f, 0.11f), new Color(0.24f, 0.36f, 0.18f)),
+            (new Vector3( 0.02f, 3.16f,  0.00f), 0.40f, 0.54f, 0.40f, new Color(0.15f, 0.25f, 0.12f), new Color(0.26f, 0.39f, 0.19f)),
         };
 
-        const int segs = 12;
-        foreach (var t in tiers)
+        const int segs = 9;
+        const int rings = 5;
+        foreach (var t in tufts)
         {
-            var center = new Vector3(0f, (t.yBot + t.yTop) * 0.5f, 0f);
-            var apex = new Vector3(0f, t.yTop, 0f);
-            var underCenter = new Vector3(0f, t.yBot + 0.10f, 0f);
-            for (var s = 0; s < segs; s++)
+            Vector3 Pt(int r, int s)
             {
-                var a0 = t.twist + s / (float)segs * MathF.Tau;
-                var a1 = t.twist + (s + 1) / (float)segs * MathF.Tau;
-                // Gentle natural fullness variation (subtle 4% wave instead of jagged spikes)
-                var w0 = 1.0f + 0.05f * MathF.Sin(a0 * 3f);
-                var w1 = 1.0f + 0.05f * MathF.Sin(a1 * 3f);
-                var b0 = new Vector3(MathF.Cos(a0) * t.rBot * w0, t.yBot, MathF.Sin(a0) * t.rBot * w0);
-                var b1 = new Vector3(MathF.Cos(a1) * t.rBot * w1, t.yBot, MathF.Sin(a1) * t.rBot * w1);
-                var m0 = new Vector3(MathF.Cos(a0) * t.rMid * w0, t.yMid, MathF.Sin(a0) * t.rMid * w0);
-                var m1 = new Vector3(MathF.Cos(a1) * t.rMid * w1, t.yMid, MathF.Sin(a1) * t.rMid * w1);
-
-                EmitOutwardTri(st, b0, m0, m1, center, t.botCol, t.midCol, t.midCol);
-                EmitOutwardTri(st, b0, m1, b1, center, t.botCol, t.midCol, t.botCol);
-                EmitOutwardTri(st, m0, apex, m1, center, t.midCol, t.topCol, t.midCol);
-                // Solid underside cap
-                EmitOutwardTri(st, b1, underCenter, b0, new Vector3(0f, t.yTop, 0f), t.botCol * 0.72f, t.botCol * 0.62f, t.botCol * 0.72f);
+                var phi = (r / (float)rings - 0.5f) * MathF.PI;
+                var theta = (s % segs) / (float)segs * MathF.Tau;
+                var bump = 0.88f + 0.14f * MathF.Sin(theta * 3f + t.Center.Y * 4f);
+                return new Vector3(
+                    t.Center.X + MathF.Cos(phi) * MathF.Cos(theta) * t.Rx * bump,
+                    t.Center.Y + MathF.Sin(phi) * t.Ry * bump,
+                    t.Center.Z + MathF.Cos(phi) * MathF.Sin(theta) * t.Rz * bump);
             }
+            Color Col(Vector3 p)
+            {
+                var k = Math.Clamp((p.Y - (t.Center.Y - t.Ry)) / (t.Ry * 2f), 0f, 1f);
+                return t.Bot.Lerp(t.Top, k);
+            }
+            for (var r = 0; r < rings; r++)
+                for (var s = 0; s < segs; s++)
+                {
+                    var a = Pt(r, s);
+                    var b = Pt(r, s + 1);
+                    var c = Pt(r + 1, s + 1);
+                    var d = Pt(r + 1, s);
+                    EmitOutwardTri(st, a, d, c, t.Center, Col(a), Col(d), Col(c));
+                    EmitOutwardTri(st, a, c, b, t.Center, Col(a), Col(c), Col(b));
+                }
         }
 
         st.GenerateNormals();
@@ -484,10 +499,11 @@ public partial class WorldPropsBuilder : Node3D
         _needleMat = new StandardMaterial3D
         {
             VertexColorUseAsAlbedo = true,
+            AlbedoColor = new Color(0.50f, 0.64f, 0.48f),
             AlbedoTexture = alb,
             NormalEnabled = true,
             NormalTexture = nrm,
-            NormalScale = 0.75f,
+            NormalScale = 0.85f,
             Roughness = 0.88f,
             Metallic = 0.0f,
             Uv1Triplanar = true,

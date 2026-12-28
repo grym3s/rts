@@ -51,6 +51,8 @@ public partial class UnitRenderer : Node3D
     public int LocalFaction = 0;
     /// <summary>Map size in cells; sizes the fog grid and overlay.</summary>
     public Vector2I MapCells = new(48, 32);
+    /// <summary>Optional map reference so amphibious/hovercraft smoothly match water vs land elevation.</summary>
+    public GameMap? Map;
     /// <summary>Footprint in cells of a building id, for sizing its model. Null = 1x1.</summary>
     public Func<string, Vector2I>? FootprintOf;
     /// <summary>`--lineup`: draw everything (no fog, no model limit), label each model and play its
@@ -72,6 +74,7 @@ public partial class UnitRenderer : Node3D
     private readonly Dictionary<int, int> _lastPulses = new();
     private readonly Dictionary<int, int> _buildTotal = new();
     private readonly Dictionary<int, float> _buildRise = new();
+    private readonly Dictionary<int, float> _surfaceY = new();
     private readonly Dictionary<int, Vector3> _lastPos = new();
     private readonly Dictionary<int, float> _lastYaw = new();
     private readonly Dictionary<int, Look> _lastLook = new();
@@ -163,6 +166,31 @@ public partial class UnitRenderer : Node3D
     public static Vector3 ToWorld(Fix64 mapX, Fix64 mapY) =>
         new((float)mapX.ToDouble(), 0, (float)mapY.ToDouble());
 
+    /// <summary>Presentation surface Y for a unit: ships float at ocean WaterLevel (passing cleanly
+    /// beneath high-clearance bridges), submerged subs ride just under WaterLevel, hovercraft match
+    /// land or water surface, and land/buildings sit flush at y=0.</summary>
+    public static float SurfaceY(Unit unit, GameMap? map = null)
+    {
+        if (unit.Domain == MoveDomain.Naval)
+            return unit.Armor == ArmorClass.Submerged
+                ? Rts.Game.World.TerrainBuilder.WaterLevel - 0.35f
+                : Rts.Game.World.TerrainBuilder.WaterLevel;
+        if (unit.Domain == MoveDomain.Hover && map != null)
+        {
+            var cx = GameMap.CellOf(unit.Position.X);
+            var cy = GameMap.CellOf(unit.Position.Y);
+            if (map.InBounds(cx, cy) && map.TerrainAt(cx, cy) == Terrain.Water)
+                return Rts.Game.World.TerrainBuilder.WaterLevel + 0.16f;
+        }
+        return 0f;
+    }
+
+    public static Vector3 ToWorld(Unit unit, GameMap? map = null)
+    {
+        var y = SurfaceY(unit, map) + (unit.Domain == MoveDomain.Air ? AirAltitude : 0f);
+        return new Vector3((float)unit.Position.X.ToDouble(), y, (float)unit.Position.Y.ToDouble());
+    }
+
     public override void _Ready()
     {
         _fog = new RenderVisibility(MapCells.X, MapCells.Y);
@@ -203,7 +231,7 @@ public partial class UnitRenderer : Node3D
         for (var i = 0; i < list.Count; i++)
         {
             var unit = list[i];
-            var pos = ToWorld(unit.Position.X, unit.Position.Y);
+            var pos = new Vector3((float)unit.Position.X.ToDouble(), SurfaceY(unit, Map), (float)unit.Position.Y.ToDouble());
             buffer[unit.Id.Value] = pos;
             _lastPos[unit.Id.Value] = pos;
             _lastLook[unit.Id.Value] = new Look((float)unit.Radius.ToDouble(), unit.Faction,
@@ -314,6 +342,7 @@ public partial class UnitRenderer : Node3D
         PruneStale(_lastPos, _liveIds);
         PruneStale(_lastYaw, _liveIds);
         PruneStale(_buildRise, _liveIds);
+        PruneStale(_surfaceY, _liveIds);
     }
 
     private void PruneStale<T>(Dictionary<int, T> dict, HashSet<int> keep)
@@ -379,6 +408,14 @@ public partial class UnitRenderer : Node3D
             if (!IsShown(unit)) continue;
             if (previous.TryGetValue(id, out var oldPosition))
                 position = oldPosition.Lerp(position, blend);
+            if (unit.Domain == MoveDomain.Hover)
+            {
+                var targetSy = SurfaceY(unit, Map);
+                if (!_surfaceY.TryGetValue(id, out var curSy)) curSy = targetSy;
+                curSy = Mathf.Lerp(curSy, targetSy, 1f - Mathf.Exp(-7f * dt));
+                _surfaceY[id] = curSy;
+                position.Y = curSy;
+            }
             _lastPos[id] = position;
 
             var scene = SceneForUnit(unit);

@@ -29,6 +29,7 @@ public partial class OrdersInput : Node
     /// <summary>Optional world lookups (null = that order kind is inert on this map).</summary>
     public Func<FixVec2, int?>? VeinAt;    // resource vein id under a world point
     public Func<FixVec2, int?>? BridgeAt;  // bridge/causeway id under a world point
+    public GameMap? Map;                   // optional terrain map for hover/naval elevation picking
 
     private Vector2 _dragStart;
     private bool _dragging;
@@ -84,7 +85,7 @@ public partial class OrdersInput : Node
         if (!_pressed) return; // that press was for a HUD panel
         _pressed = false;
         // an armed order: a click issues it and disarms
-        if (Armed != ArmedOrder.None && !shift && Camera.GroundPointAt(screen) is { } ground)
+        if (Armed != ArmedOrder.None && !shift && OrderGroundPoint(screen) is { } ground)
         {
             if (Armed == ArmedOrder.Strike) Strike?.Invoke(ground);
             else IssueMoveOrder(ground, Armed == ArmedOrder.AttackMove ? OrderKind.AttackMove : OrderKind.Move, QueueOrders);
@@ -124,10 +125,14 @@ public partial class OrdersInput : Node
     {
         if (Armed == ArmedOrder.Strike) { Armed = ArmedOrder.None; return; }
         shiftQueue |= QueueOrders;
-        if (SelectedIds().Count == 0 || Camera.GroundPointAt(screen) is not { } ground) return;
+        if (SelectedIds().Count == 0) return;
         var selected = SelectedIds().Select(id => Units.Find(new EntityId(id))).Where(u => u != null)
             .Select(u => u!).ToArray();
         if (selected.Length == 0) return;
+        var allNaval = selected.All(u => u.Domain == MoveDomain.Naval);
+        var groundOpt = allNaval ? Camera.PlanePointAt(screen, Rts.Game.World.TerrainBuilder.WaterLevel) ?? Camera.GroundPointAt(screen)
+                                 : Camera.GroundPointAt(screen);
+        if (groundOpt is not { } ground) return;
         var tick = CurrentTick();
         var dest = new FixVec2(Fix64.FromDouble(ground.X), Fix64.FromDouble(ground.Z));
 
@@ -315,6 +320,14 @@ public partial class OrdersInput : Node
                 Ping(UnitRenderer.ToWorld(u.Position.X, u.Position.Y), kind);
     }
 
+    private Vector3? OrderGroundPoint(Vector2 screen)
+    {
+        var sel = SelectedUnits();
+        if (sel.Count > 0 && sel.All(u => u.Domain == MoveDomain.Naval))
+            return Camera.PlanePointAt(screen, Rts.Game.World.TerrainBuilder.WaterLevel) ?? Camera.GroundPointAt(screen);
+        return Camera.GroundPointAt(screen);
+    }
+
     /// <summary>The unit under the cursor. A small unit is as easy to hit as this many pixels around it, units come
     /// before the building behind them, and of several the one the cursor is closest to the middle of.</summary>
     private int? HitTest(Vector2 screen)
@@ -323,7 +336,7 @@ public partial class OrdersInput : Node
         foreach (var unit in Units.Units)
         {
             var center = UnitScreenPosition(unit);
-            var world = UnitRenderer.ToWorld(unit.Position.X, unit.Position.Y) + Vector3.Up * 0.75f;
+            var world = UnitRenderer.ToWorld(unit, Map) + Vector3.Up * 0.75f;
             var edge = Camera.UnprojectPosition(world + Camera.GlobalBasis.X * Mathf.Max(0.32f, (float)unit.Radius.ToDouble()));
             var off = screen.DistanceTo(center) / Mathf.Max(MinPickPixels, center.DistanceTo(edge) + 4.0f);
             if (off > 1) continue;
@@ -337,7 +350,7 @@ public partial class OrdersInput : Node
 
     private Vector2 UnitScreenPosition(Rts.Sim.World.Unit unit)
     {
-        var world = UnitRenderer.ToWorld(unit.Position.X, unit.Position.Y) + Vector3.Up * 0.75f;
+        var world = UnitRenderer.ToWorld(unit, Map) + Vector3.Up * 0.75f;
         return Camera.UnprojectPosition(world);
     }
 

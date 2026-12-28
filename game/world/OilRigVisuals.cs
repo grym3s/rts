@@ -282,25 +282,36 @@ public partial class OilRigVisuals : Node3D
         const float deckY = 0.72f;
         const float legSpan = 1.54f;
 
-        // --- 1. Armored Offshore/Inland Steel Caisson Base & Cross-Braced Jacket Legs ---
+        // --- 1. Armored Offshore/Inland Steel Caisson Base & Deep Cross-Braced Jacket Legs ---
+        var waterY = TerrainBuilder.WaterLevel;
         foreach (var sx in new[] { -1f, 1f })
             foreach (var sz in new[] { -1f, 1f })
             {
-                // Heavy riveted corner caisson column extending down to -2.6m
-                AddBox(structure, new Vector3(sx * legSpan, -0.95f, sz * legSpan), new Vector3(0.38f, 3.38f, 0.38f), _steelDarkMat!);
-                // Diagonal armored corner gusset collar + hazard waterline bumper
+                // Heavy riveted corner caisson column extending deep into the -7.8m ocean seabed (-8.4m to +0.72m)
+                AddBox(structure, new Vector3(sx * legSpan, -3.84f, sz * legSpan), new Vector3(0.40f, 9.12f, 0.40f), _steelDarkMat!);
+                // Upper deck-level armored corner gusset collar + hazard bumper
                 AddBox(structure, new Vector3(sx * legSpan, 0.16f, sz * legSpan), new Vector3(0.54f, 0.38f, 0.54f), _hazardMat!);
                 AddBox(structure, new Vector3(sx * legSpan, 0.48f, sz * legSpan), new Vector3(0.48f, 0.18f, 0.48f), _steelPlateMat!);
+                // Ocean waterline marine fender collar at WaterLevel (-3.40m)
+                AddBox(structure, new Vector3(sx * legSpan, waterY + 0.12f, sz * legSpan), new Vector3(0.58f, 0.48f, 0.58f), _hazardMat!);
+                AddBox(structure, new Vector3(sx * legSpan, waterY - 0.25f, sz * legSpan), new Vector3(0.52f, 0.24f, 0.52f), _steelPlateMat!);
             }
-        // Under-deck structural I-beam cross-bracing
-        AddBox(structure, new Vector3(0f, 0.30f, -legSpan), new Vector3(legSpan * 2f, 0.18f, 0.18f), _steelDarkMat!);
-        AddBox(structure, new Vector3(0f, 0.30f, legSpan), new Vector3(legSpan * 2f, 0.18f, 0.18f), _steelDarkMat!);
-        AddBox(structure, new Vector3(-legSpan, 0.30f, 0f), new Vector3(0.18f, 0.18f, legSpan * 2f), _steelDarkMat!);
-        AddBox(structure, new Vector3(legSpan, 0.30f, 0f), new Vector3(0.18f, 0.18f, legSpan * 2f), _steelDarkMat!);
-        AddStrut(structure, new Vector3(-legSpan, -0.55f, legSpan), new Vector3(legSpan, 0.55f, legSpan), 0.11f, _steelDarkMat!);
-        AddStrut(structure, new Vector3(legSpan, -0.55f, legSpan), new Vector3(-legSpan, 0.55f, legSpan), 0.11f, _steelDarkMat!);
-        AddStrut(structure, new Vector3(-legSpan, -0.55f, -legSpan), new Vector3(legSpan, 0.55f, -legSpan), 0.11f, _steelDarkMat!);
-        AddStrut(structure, new Vector3(legSpan, -0.55f, -legSpan), new Vector3(-legSpan, 0.55f, -legSpan), 0.11f, _steelDarkMat!);
+        // Multi-tier under-deck & offshore jacket I-beam cross-bracing
+        foreach (var braceY in new[] { 0.30f, -1.55f, waterY + 0.10f })
+        {
+            AddBox(structure, new Vector3(0f, braceY, -legSpan), new Vector3(legSpan * 2f, 0.18f, 0.18f), _steelDarkMat!);
+            AddBox(structure, new Vector3(0f, braceY, legSpan), new Vector3(legSpan * 2f, 0.18f, 0.18f), _steelDarkMat!);
+            AddBox(structure, new Vector3(-legSpan, braceY, 0f), new Vector3(0.18f, 0.18f, legSpan * 2f), _steelDarkMat!);
+            AddBox(structure, new Vector3(legSpan, braceY, 0f), new Vector3(0.18f, 0.18f, legSpan * 2f), _steelDarkMat!);
+        }
+        // Upper & lower offshore jacket X-braces
+        foreach (var (yLo, yHi) in new[] { (-1.45f, 0.30f), (waterY + 0.15f, -1.55f) })
+        {
+            AddStrut(structure, new Vector3(-legSpan, yLo, legSpan), new Vector3(legSpan, yHi, legSpan), 0.11f, _steelDarkMat!);
+            AddStrut(structure, new Vector3(legSpan, yLo, legSpan), new Vector3(-legSpan, yHi, legSpan), 0.11f, _steelDarkMat!);
+            AddStrut(structure, new Vector3(-legSpan, yLo, -legSpan), new Vector3(legSpan, yHi, -legSpan), 0.11f, _steelDarkMat!);
+            AddStrut(structure, new Vector3(legSpan, yLo, -legSpan), new Vector3(-legSpan, yHi, -legSpan), 0.11f, _steelDarkMat!);
+        }
 
         // Exterior steel boarding ladder on front-right leg
         for (var ry = -0.25f; ry <= deckY + 0.1f; ry += 0.22f)

@@ -67,13 +67,16 @@ public partial class RtsCamera : Camera3D
         }
     }
 
-    /// <summary>Returns the world position where a screen ray meets the simulation ground plane.</summary>
-    public Vector3? GroundPointAt(Vector2 screen)
+    /// <summary>Returns the world position where a screen ray meets the simulation ground plane (y=0).</summary>
+    public Vector3? GroundPointAt(Vector2 screen) => PlanePointAt(screen, 0f);
+
+    /// <summary>Returns the world position where a screen ray meets the horizontal plane y = planeY.</summary>
+    public Vector3? PlanePointAt(Vector2 screen, float planeY)
     {
         var origin = ProjectRayOrigin(screen);
         var direction = ProjectRayNormal(screen);
         if (Mathf.Abs(direction.Y) < 0.0001f) return null;
-        var distance = -origin.Y / direction.Y;
+        var distance = (planeY - origin.Y) / direction.Y;
         return distance < 0 ? null : origin + direction * distance;
     }
 
