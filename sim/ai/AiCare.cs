@@ -84,6 +84,7 @@ public sealed partial class AiBrain
         foreach (var e in m.Units.Units)
         {
             if (!Enemy(e) || !Mobile(e) || e.Inside != EntityId.None || !Support.CanSee(Faction, e, tick)) continue;
+            if (!CombatSystem.Spotted(Faction, e, m.Units, m.Map)) continue;
             var guns = soldiers.Where(u => InRange(u, e)).ToList();
             if (guns.Count == 0 || !Kills(guns, e, HuntTicks)) continue;
             var cover = m.Units.Units.Count(f => f.Faction == e.Faction && f.Hp.Raw > 0 && f.Damage.Raw > 0 && (f.Position - guns[0].Position).Length <= f.Range);

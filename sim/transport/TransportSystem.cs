@@ -101,7 +101,11 @@ public static class TransportSystem
                 else Unload(h, units, orders, map, tick, events);
             }
 
-        // holders that died this tick: passengers die with them (a tunnel's move to another tunnel)
+        // holders that died this tick: bunker garrisons spill out alive when the bunker falls;
+        // tunnel crews shift to another tunnel; transport passengers go down with the vehicle/ship.
+        foreach (var h in units.Units)
+            if (h.Ability.Garrison && h.Hp.Raw <= 0)
+                Unload(h, units, orders, map, tick, events);
         foreach (var p in units.Units)
         {
             if (p.Inside == EntityId.None || p.Hp.Raw <= 0) continue;

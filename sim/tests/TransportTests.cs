@@ -163,4 +163,29 @@ public class TransportTests
         Assert.True(furnace.Sight >= Fix64.FromInt(8));
         Assert.True(tunnel.Sight >= Fix64.FromInt(8));
     }
+
+    [Fact]
+    public void Bunker_fires_with_garrison_protects_passengers_and_ejects_them_when_destroyed()
+    {
+        var a = new Arena();
+        a.Building("hegemony-furnace", 1, 6, 6);
+        var bunker = a.Building("hegemony-bunker", 1, 20, 20);
+        var man = a.Unit("conscript", 1, 18.5, 20.5);
+        a.Step(Load(a, bunker, man));
+        a.RunUntil(() => man.Inside == bunker.Id, 150);
+
+        // Both the bunker's own weapon AND the garrisoned conscript shoot at an enemy within bunker range (6)
+        var enemy = a.Unit("rifleman", 0, 24.5, 20.5);
+        enemy.Hp = Fix64.FromInt(10000);
+        a.Run(60);
+        Assert.Contains(a.Seen, e => e.Kind == SimEventKind.Shot && e.Subject == bunker.Id && e.Target == enemy.Id);
+        Assert.Contains(a.Seen, e => e.Kind == SimEventKind.Shot && e.Subject == man.Id && e.Target == enemy.Id);
+        Assert.Equal(man.MaxHp, man.Hp); // unhurt while bunker stands
+
+        // Destroying the bunker ejects garrisoned infantry alive onto the ground (now exposed to enemy fire)
+        bunker.Hp = Fix64.Zero;
+        a.Step();
+        Assert.Equal(EntityId.None, man.Inside);
+        Assert.True(man.Hp.Raw > 0);
+    }
 }

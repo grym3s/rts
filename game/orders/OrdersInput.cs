@@ -29,6 +29,7 @@ public partial class OrdersInput : Node
     /// <summary>Optional world lookups (null = that order kind is inert on this map).</summary>
     public Func<FixVec2, int?>? VeinAt;    // resource vein id under a world point
     public Func<FixVec2, int?>? BridgeAt;  // bridge/causeway id under a world point
+    public Func<int, bool>? BridgeNeedsRepair; // true when bridge id is damaged or broken
     public GameMap? Map;                   // optional terrain map for hover/naval elevation picking
 
     private Vector2 _dragStart;
@@ -148,7 +149,7 @@ public partial class OrdersInput : Node
         var tick = CurrentTick();
         var dest = new FixVec2(Fix64.FromDouble(ground.X), Fix64.FromDouble(ground.Z));
 
-        var target = ResolveTarget(dest, screen, selected);
+        var target = ResolveTarget(dest, screen, selected, ctrl);
         var kind = OrderIntent.Resolve(
             ctrl, Armed == ArmedOrder.AttackMove,
             allSelectedHarvest: selected.All(u => u.Harvest),
@@ -237,12 +238,17 @@ public partial class OrdersInput : Node
         Ping(ground, kind == OrderKind.AttackMove ? OrderPingKind.AttackMove : OrderPingKind.Move);
     }
 
-    /// <summary>Classify what the right-click landed on: bridge first (ground feature), then a
-    /// hit unit (enemy / holder / capture / repair), then a vein, else bare ground.</summary>
-    private (OrderTargetKind Kind, int? UnitId, int? VeinId, int? BridgeId) ResolveTarget(FixVec2 ground, Vector2 screen, Unit[] selected)
+    /// <summary>Classify what the right-click landed on: bridge (Ctrl+RMB force-attack or engineer
+    /// repairing a damaged/broken bridge), then a hit unit (enemy / holder / capture / repair),
+    /// then a vein, else bare ground (plain RMB on an intact bridge moves across it).</summary>
+    private (OrderTargetKind Kind, int? UnitId, int? VeinId, int? BridgeId) ResolveTarget(FixVec2 ground, Vector2 screen, Unit[] selected, bool ctrl)
     {
         if (BridgeAt is { } bridgeAt && bridgeAt(ground) is { } bridge)
-            return (OrderTargetKind.Bridge, null, null, bridge);
+        {
+            var engineerRepair = selected.Any(u => u.Engineer) && BridgeNeedsRepair?.Invoke(bridge) == true;
+            if (ctrl || engineerRepair)
+                return (OrderTargetKind.Bridge, null, null, bridge);
+        }
         if (HitTest(screen) is { } hitId)
         {
             var hit = Units.Find(new EntityId(hitId));

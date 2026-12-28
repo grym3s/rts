@@ -13,7 +13,7 @@ public static class CombatSystem
     /// `events` (optional) receives a Shot per hit and a Death per kill (T09). `lowPower(faction)`
     /// (economy.md low-power rule): while true, that side's defense buildings hold fire.</summary>
     public static void Step(UnitStore units, Dictionary<EntityId, MoveOrder> orders, int tick, SimWorld? events = null,
-        Func<int, bool>? lowPower = null)
+        Func<int, bool>? lowPower = null, GameMap? map = null)
     {
         OwnedVerbs.RefreshAuras(units, tick); // T29 Marking: post-move positions, before anyone fires
         Support.Refresh(units, tick, lowPower); // shields (Anchor, Warden) and cloaks, before anyone fires
@@ -26,7 +26,7 @@ public static class CombatSystem
                 u.TargetId = EntityId.None; // offline: no power, sabotaged or switched off
                 continue;
             }
-            if (u.Inside != EntityId.None) { Garrisoned(u, units, tick, events); continue; } // a passenger (sim/transport)
+            if (u.Inside != EntityId.None) { Garrisoned(u, units, tick, events, map); continue; } // a passenger (sim/transport)
 
             if (u.Repairing) { u.TargetId = EntityId.None; continue; } // a Repair Tower mends or shoots, not both
 
@@ -35,12 +35,12 @@ public static class CombatSystem
             {
                 if (orders.ContainsKey(u.Id))
                 {
-                    if (u.Stance != UnitStance.HoldFire) u.TargetId = Acquire(u, units, tick);
+                    if (u.Stance != UnitStance.HoldFire) u.TargetId = Acquire(u, units, tick, map: map);
                 }
                 else u.AttackMoving = false; // route finished: from here on the unit guards where it stopped
             }
 
-            if (u.Damage.Raw != 0) Guard(u, units, orders, tick);
+            if (u.Damage.Raw != 0) Guard(u, units, orders, tick, map);
 
             if (u.CooldownRemaining > 0) u.CooldownRemaining--;
 
@@ -59,7 +59,12 @@ public static class CombatSystem
             var dist = (target.Position - u.Position).Length;
             if (dist < u.Ability.MinRange) { u.TargetId = EntityId.None; continue; } // under its guns: look again next tick
             var fireRange = u.Range + u.Radius + target.HitRadius;
-            if (dist <= fireRange)
+            var losOk = HasLineOfSight(map, u, target);
+            var hasVision = u.Range <= u.Sight
+                || dist <= u.Sight + u.Radius + target.HitRadius
+                || (target.IsMarked(tick) && target.MarkedBy == u.Faction)
+                || Spotted(u.Faction, target, units, map);
+            if (dist <= fireRange && losOk && hasVision)
             {
                 // T29 Phase: a phased unit can't fire, and nothing can hit a phased target (the
                 // attack waits; it is not dropped)
@@ -121,14 +126,16 @@ public static class CombatSystem
     /// <summary>A passenger only fights from inside a garrison (Bunker, Spotlight Bunker): it keeps
     /// shooting its target, or the nearest visible enemy, within its range plus the bonus from the
     /// bunker. Anything else it rides in keeps it quiet.</summary>
-    private static void Garrisoned(Unit u, UnitStore units, int tick, SimWorld? events)
+    private static void Garrisoned(Unit u, UnitStore units, int tick, SimWorld? events, GameMap? map)
     {
         if (u.Damage.Raw == 0) return;
         if (u.CooldownRemaining > 0) u.CooldownRemaining--;
         if (units.Find(u.Inside) is not { Ability.Garrison: true } h || h.Hp.Raw <= 0 || h.IsDown(tick)) { u.TargetId = EntityId.None; return; }
         var reach = u.Range + GarrisonRangeBonus + Fix64.One;
         bool Ok(Unit? e) => e is { Hp.Raw: > 0 } && e.Faction != u.Faction && e.Faction != Factions.Neutral && e.Inside == EntityId.None
-            && CanHit(u, e) && !e.IsPhased(tick) && Support.CanSee(u.Faction, e, tick) && (e.Position - h.Position).Length <= reach + e.HitRadius;
+            && CanHit(u, e) && !e.IsPhased(tick) && Support.CanSee(u.Faction, e, tick)
+            && (e.Position - h.Position).Length <= reach + e.HitRadius
+            && HasLineOfSight(map, h, e, u.DamageType);
         var t = u.TargetId != EntityId.None ? units.Find(u.TargetId) : null;
         if (!Ok(t))
         {
@@ -196,7 +203,7 @@ public static class CombatSystem
     /// engages the nearest enemy in sight (becoming Guarding, anchored where it stood). It chases
     /// until the leash or until nothing is left to fight in sight, then walks back (Returning,
     /// no acquiring on the way) and holds again. Any player order clears all of this.</summary>
-    private static void Guard(Unit u, UnitStore units, Dictionary<EntityId, MoveOrder> orders, int tick)
+    private static void Guard(Unit u, UnitStore units, Dictionary<EntityId, MoveOrder> orders, int tick, GameMap? map)
     {
         var hasOrder = orders.ContainsKey(u.Id);
         if (u.Returning)
@@ -211,8 +218,8 @@ public static class CombatSystem
             // a defense never moves: it shoots the nearest enemy in range (sight = range; a coastal gun
             // needs a friend's eyes past its own) and looks again once that one dies, leaves or is lost from sight
             if (u.Range > u.Sight && units.Find(u.TargetId) is { } held && (held.Position - u.Position).LengthSquared > u.Sight * u.Sight
-                && !(FiresOnSpotted(u, held) && Spotted(u.Faction, held, units))) u.TargetId = EntityId.None;
-            if (!HasLiveTarget(u, units)) u.TargetId = Acquire(u, units, tick);
+                && !(FiresOnSpotted(u, held) && Spotted(u.Faction, held, units, map))) u.TargetId = EntityId.None;
+            if (!HasLiveTarget(u, units)) u.TargetId = Acquire(u, units, tick, map: map);
             return;
         }
 
@@ -221,7 +228,7 @@ public static class CombatSystem
         if (u.Stance == UnitStance.HoldPosition)
         {
             if (hasOrder || hasLive) return;
-            var inRange = Acquire(u, units, tick, onlyInRange: true);
+            var inRange = Acquire(u, units, tick, onlyInRange: true, map: map);
             if (inRange != EntityId.None) u.TargetId = inRange;
             return;
         }
@@ -237,7 +244,7 @@ public static class CombatSystem
                 }
             }
             if (hasLive) return;
-            var next = Acquire(u, units, tick);
+            var next = Acquire(u, units, tick, map: map);
             if (next != EntityId.None) { u.TargetId = next; return; }
             if (u.Stance == UnitStance.Aggressive)
             {
@@ -249,7 +256,7 @@ public static class CombatSystem
         }
 
         if (hasOrder || hasLive) return; // under a player order or an explicit attack
-        var found = Acquire(u, units, tick);
+        var found = Acquire(u, units, tick, map: map);
         if (found == EntityId.None) return;
         u.GuardAnchor = u.Position;
         u.Guarding = true;
@@ -280,36 +287,86 @@ public static class CombatSystem
     private static bool FiresOnSpotted(Unit u, Unit target) =>
         u.Range > u.Sight && (u.Building == null || target.Domain == MoveDomain.Naval);
 
-    private static bool Spotted(int faction, Unit e, UnitStore units)
+    /// <summary>Direct-fire ground/naval shots cannot shoot straight through solid cliff walls;
+    /// aircraft and arcing artillery/missiles fire over cliffs. Deterministic integer Bresenham.</summary>
+    public static bool HasLineOfSight(GameMap? map, Unit shooter, Unit target, DamageType? overrideDamage = null)
+    {
+        if (map == null) return true;
+        if (shooter.Domain == MoveDomain.Air || target.Domain == MoveDomain.Air) return true;
+        var dtype = overrideDamage ?? shooter.DamageType;
+        if (dtype is DamageType.Explosive or DamageType.Missile) return true;
+        return ClearTerrainLine(map, shooter.Position, target.Position);
+    }
+
+    /// <summary>True when no interior Terrain.Cliff cell lies strictly between `from` and `to`.</summary>
+    public static bool ClearTerrainLine(GameMap? map, FixVec2 from, FixVec2 to)
+    {
+        if (map == null) return true;
+        var x0 = GameMap.CellOf(from.X);
+        var y0 = GameMap.CellOf(from.Y);
+        var x1 = GameMap.CellOf(to.X);
+        var y1 = GameMap.CellOf(to.Y);
+        var dx = Math.Abs(x1 - x0);
+        var dy = Math.Abs(y1 - y0);
+        var sx = x0 < x1 ? 1 : -1;
+        var sy = y0 < y1 ? 1 : -1;
+        var err = dx - dy;
+        var x = x0;
+        var y = y0;
+        while (x != x1 || y != y1)
+        {
+            if ((x != x0 || y != y0) && map.InBounds(x, y) && map.TerrainAt(x, y) == Terrain.Cliff)
+                return false;
+            var e2 = err * 2;
+            if (e2 > -dy) { err -= dy; x += sx; }
+            if (e2 < dx) { err += dx; y += sy; }
+        }
+        return true;
+    }
+
+    public static bool Spotted(int faction, Unit e, UnitStore units, GameMap? map = null)
     {
         foreach (var s in units.Units)
-            if (s.Faction == faction && s.Hp.Raw > 0 && s.Inside == EntityId.None && (s.Position - e.Position).LengthSquared <= s.Sight * s.Sight) return true;
+            if (s.Faction == faction && s.Hp.Raw > 0 && s.Inside == EntityId.None
+                && (s.Position - e.Position).LengthSquared <= s.Sight * s.Sight
+                && (s.Domain == MoveDomain.Air || e.Domain == MoveDomain.Air || ClearTerrainLine(map, s.Position, e.Position)))
+                return true;
         return false;
     }
 
     /// <summary>Nearest enemy inside sight range, or inside weapon range and spotted by a friend, that
     /// the weapon can engage; store order breaks distance ties.</summary>
-    private static EntityId Acquire(Unit u, UnitStore units, int tick, bool onlyInRange = false)
+    private static EntityId Acquire(Unit u, UnitStore units, int tick, bool onlyInRange = false, GameMap? map = null)
     {
         var best = EntityId.None;
         var bestD = Fix64.Zero;
+        var minR2 = u.Ability.MinRange * u.Ability.MinRange;
+        var sight2 = u.Sight * u.Sight;
+        var range2 = u.Range * u.Range;
         foreach (var e in units.Units)
         {
             if (e.Faction == u.Faction || e.Hp.Raw <= 0 || !CanHit(u, e) || e.IsPhased(tick)) continue; // T29: phased = untargetable
             if (e.Inside != EntityId.None || !Support.CanSee(u.Faction, e, tick)) continue; // carried, or cloaked and undetected
             var d = (e.Position - u.Position).LengthSquared;
-            if (d < u.Ability.MinRange * u.Ability.MinRange) continue;
+            if (best != EntityId.None && d >= bestD) continue; // cheap reject before LOS/Spotted
+            if (d < minR2) continue;
             if (onlyInRange)
             {
                 var fireRange = u.Range + u.Radius + e.HitRadius;
                 if (d > fireRange * fireRange) continue;
             }
-            if (d > u.Sight * u.Sight && !((best == EntityId.None || d < bestD) && FiresOnSpotted(u, e) && d <= u.Range * u.Range && Spotted(u.Faction, e, units))) continue;
-            if (best == EntityId.None || d < bestD)
+            if (d > sight2)
             {
+                if (!FiresOnSpotted(u, e) || d > range2) continue;
+                if (!HasLineOfSight(map, u, e)) continue;
+                if (!Spotted(u.Faction, e, units, map)) continue;
                 best = e.Id;
                 bestD = d;
+                continue;
             }
+            if (!HasLineOfSight(map, u, e)) continue;
+            best = e.Id;
+            bestD = d;
         }
         return best;
     }

@@ -485,8 +485,10 @@ public static class NavigationSystem
     private static void SeparatePair(GameMap map, Dictionary<EntityId, MoveOrder> orders, Fix64 dtStep,
         Unit a, bool aAir, bool aFixed, Fix64 aRadius, Unit b)
     {
-        // T25: aircraft fly over surface units; only like layers push each other
+        // T25: aircraft fly over surface units; ships sailing under bridges never collide with land units above
         if (aAir != (b.Domain == MoveDomain.Air)) return;
+        if ((a.Domain == MoveDomain.Naval && b.Domain == MoveDomain.Land)
+            || (a.Domain == MoveDomain.Land && b.Domain == MoveDomain.Naval)) return;
         // T28: structures never move. A footprint keeps units out of a building anyway. A
         // bridge hut marks none: it is a marker units walk over (paths run through its
         // cell, so pushing them off it would stall them there), and it never moves.

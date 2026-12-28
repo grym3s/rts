@@ -283,4 +283,29 @@ public class CombatTests
 
         Assert.True(spreadSpan > tightSpan + 2.5, $"expected spread ({spreadSpan:F2}) noticeably wider than tight ({tightSpan:F2})");
     }
+
+    [Fact]
+    public void Flak_cannon_fires_at_and_damages_enemy_aircraft()
+    {
+        var a = new Arena();
+        a.Building("hegemony-furnace", 1, 6, 6);
+        var flak = a.Building("hegemony-flak-cannon", 1, 20, 20);
+        var air = a.Unit("skylift", 0, 24.5, 20.5);
+        a.Run(40);
+        Assert.Contains(a.Seen, e => e.Kind == SimEventKind.Shot && e.Subject == flak.Id && e.Target == air.Id);
+        Assert.True(air.Hp < air.MaxHp);
+    }
+
+    [Fact]
+    public void Sniper_cannot_shoot_through_a_cliff_wall()
+    {
+        var row = "\"" + new string('.', 14) + "##" + new string('.', 14) + "\"";
+        var a = new Arena(map: """{"width":30,"height":20,"terrain":[""" + string.Join(",", Enumerable.Repeat(row, 20)) + "]}");
+        var sniper = a.Unit("marksman", 0, 10.5, 10.5);
+        var prey = a.Unit("conscript", 1, 20.5, 10.5); // 10 cells away (inside range 16), behind cliff wall
+        a.Step(new AttackCommand(a.W.Tick, 0, new[] { sniper.Id }, prey.Id, false));
+        a.Run(80);
+        Assert.Equal(prey.MaxHp, prey.Hp);
+        Assert.DoesNotContain(a.Seen, e => e.Kind == SimEventKind.Shot && e.Subject == sniper.Id);
+    }
 }

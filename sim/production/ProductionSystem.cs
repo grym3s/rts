@@ -304,7 +304,7 @@ public static class ProductionSystem
             {
                 foreach (var e in units.Units)
                 {
-                    if (e.Faction == u.Faction || e.Faction == Rts.Sim.World.Factions.Neutral || e.Hp.Raw <= 0
+                    if (e.Faction == u.Faction || e.Faction == Rts.Sim.World.Factions.Neutral || e.Hp.Raw <= 0 || e.Inside != EntityId.None
                         || (e.Position - u.Position).Length > Rts.Sim.Combat.OwnedVerbs.SapperRadius + (e.Building?.Extent ?? Fix64.Zero)) continue;
                     var dmg = Rts.Sim.Combat.OwnedVerbs.SapperDamage * Rts.Sim.Combat.DamageMatrix.Get(DamageType.Explosive, e.Armor);
                     if (dmg.Raw < Fix64.OneRaw) dmg = Fix64.One;

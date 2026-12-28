@@ -42,6 +42,7 @@ internal static class RenderProbe
 public partial class UnitRenderer : Node3D
 {
     public UnitStore Units = null!;
+    public IReadOnlyDictionary<EntityId, Rts.Sim.Orders.MoveOrder>? Orders;
     public Func<IReadOnlyCollection<int>>? SelectedIds;
     public Func<int, Vector3?>? TargetPos;
     /// <summary>Optional event source (wire to SimWorld.Events after each step). Null = infer
@@ -86,9 +87,9 @@ public partial class UnitRenderer : Node3D
     private readonly HashSet<int> _shotCued = new();
     private readonly HashSet<int> _shotTargets = new();
     private readonly HashSet<int> _deathCued = new();
-    private LineBatch _targetLines = null!, _channelBeams = null!;
+    private LineBatch _targetLines = null!, _channelBeams = null!, _waypointLines = null!;
     private Batch _hulls = null!, _rings = null!, _hpBack = null!, _hpFill = null!, _cargo = null!,
-        _pips = null!, _phaseRings = null!, _cloakRings = null!, _buildings = null!, _footprints = null!;
+        _pips = null!, _phaseRings = null!, _cloakRings = null!, _buildings = null!, _footprints = null!, _waypointMarkers = null!;
     private RenderVisibility _fog = null!;
     private FogOfWarOverlay _fogOverlay = null!;
     private CombatFeedback _fx = null!;
@@ -213,6 +214,8 @@ public partial class UnitRenderer : Node3D
         _footprints = new Batch(this, new PlaneMesh { Size = Vector2.One }, tinted, 16, shadows: false);
         _targetLines = new LineBatch(this, RenderMaterials.Tinted(true));
         _channelBeams = new LineBatch(this, RenderMaterials.Tinted(true));
+        _waypointLines = new LineBatch(this, RenderMaterials.Tinted(true));
+        _waypointMarkers = new Batch(this, new TorusMesh { InnerRadius = 0.24f, OuterRadius = 0.34f, Rings = 24, RingSegments = 6 }, tinted, 32, shadows: false);
     }
 
     public override void _UnhandledKeyInput(InputEvent @event)
@@ -256,6 +259,9 @@ public partial class UnitRenderer : Node3D
 
     private bool CanSee(Vector3 pos) => _fog.CellVisible((int)Math.Floor(pos.X), (int)Math.Floor(pos.Z));
 
+    private Vector3 VisualPos(int id, Vector3 ground) =>
+        _lastLook.TryGetValue(id, out var look) && look.Air ? ground + Vector3.Up * AirAltitude : ground;
+
     private void IngestEvents()
     {
         _shotCued.Clear(); _shotTargets.Clear(); _deathCued.Clear(); _noticed.Clear();
@@ -272,8 +278,8 @@ public partial class UnitRenderer : Node3D
                         _shotTargets.Add(e.Target.Value);
                         if (!CanSee(from) && !CanSee(to)) break; // a fight in the fog stays there
                         _noticed.Add(e);
-                        var a = from + Vector3.Up * 1.0f;
-                        var b = to + Vector3.Up * 0.9f;
+                        var a = VisualPos(e.Subject.Value, from) + Vector3.Up * 1.0f;
+                        var b = VisualPos(e.Target.Value, to) + Vector3.Up * 0.9f;
                         _fx.Tracer(a, b, RenderPalette.TracerFor(ShooterFaction(e)));
                         _fx.MuzzleFlash(a, (b - a).Normalized());
                         _fx.HitSpark(b);
@@ -305,7 +311,7 @@ public partial class UnitRenderer : Node3D
             var pos = _lastPos[id];
 
             if (_lastHp.TryGetValue(id, out var oldHp) && unit.Hp < oldHp && !_shotTargets.Contains(id) && CanSee(pos))
-                _fx.HitSpark(pos + Vector3.Up * 0.9f);
+                _fx.HitSpark(VisualPos(id, pos) + Vector3.Up * 0.9f);
             _lastHp[id] = unit.Hp;
 
             var oldCd = _lastCooldown.GetValueOrDefault(id, 0);
@@ -315,10 +321,10 @@ public partial class UnitRenderer : Node3D
             if (unit.CooldownRemaining > oldCd && !_shotCued.Contains(id))
             {
                 _shotCued.Add(id); // cue the fire clip too; _lastCooldown is overwritten below
-                var from = pos + Vector3.Up * 1.0f;
+                var from = VisualPos(id, pos) + Vector3.Up * 1.0f;
                 if (CanSee(pos)) _fx.MuzzleFlash(from, Vector3.Zero);
                 if (CanSee(pos) && unit.TargetId != EntityId.None && _lastPos.TryGetValue(unit.TargetId.Value, out var target))
-                    _fx.Tracer(from, target + Vector3.Up * 0.9f, RenderPalette.TracerFor(unit.Faction));
+                    _fx.Tracer(from, VisualPos(unit.TargetId.Value, target) + Vector3.Up * 0.9f, RenderPalette.TracerFor(unit.Faction));
             }
             _lastCooldown[id] = unit.CooldownRemaining;
 
@@ -361,10 +367,11 @@ public partial class UnitRenderer : Node3D
     {
         if (!_lastLook.TryGetValue(id, out var look) || !_lastPos.TryGetValue(id, out var pos)) return false;
         if (look.Faction != LocalFaction && !CanSee(pos)) return false;
-        if (look.Building || look.Radius >= InfantryRadius)
-            _fx.Explosion(pos + Vector3.Up * 0.3f, Mathf.Max(0.8f, look.Radius * 2.2f));
+        var vpos = look.Air ? pos + Vector3.Up * AirAltitude : pos;
+        if (look.Building || look.Radius >= InfantryRadius || look.Air)
+            _fx.Explosion(vpos + Vector3.Up * 0.3f, Mathf.Max(0.8f, look.Radius * 2.2f));
         else
-            _fx.DeathTopple(pos, 0f, RenderPalette.Faction(look.Faction));
+            _fx.DeathTopple(vpos, 0f, RenderPalette.Faction(look.Faction));
         return true;
     }
 
@@ -440,7 +447,7 @@ public partial class UnitRenderer : Node3D
         // Pass 2: draw every visible unit from the cached pass-1 list into its layer.
         _hulls.Begin(); _rings.Begin(); _hpBack.Begin(); _hpFill.Begin(); _cargo.Begin();
         _pips.Begin(); _phaseRings.Begin(); _cloakRings.Begin(); _buildings.Begin(); _footprints.Begin();
-        _targetLines.Begin(); _channelBeams.Begin();
+        _targetLines.Begin(); _channelBeams.Begin(); _waypointLines.Begin(); _waypointMarkers.Begin();
 
         for (var i = 0; i < _visibleUnits.Count; i++)
         {
@@ -547,21 +554,94 @@ public partial class UnitRenderer : Node3D
             if (unit.TargetId.Value >= 0)
             {
                 Vector3? target = _lastPos.TryGetValue(unit.TargetId.Value, out var interpTarget)
-                    ? interpTarget
+                    ? VisualPos(unit.TargetId.Value, interpTarget)
                     : TargetPos?.Invoke(unit.TargetId.Value);
                 if (target.HasValue)
-                    _targetLines.Add(position + Vector3.Up * 0.12f, target.Value + Vector3.Up * 0.12f, RenderPalette.TargetLine);
+                    _targetLines.Add(position + Vector3.Up * 0.18f, target.Value + Vector3.Up * 0.18f, RenderPalette.TargetLine);
             }
+            if (isSelected && unit.Faction == LocalFaction)
+                DrawSelectedOrder(unit, position);
         }
 
         _hulls.End(); _rings.End(); _hpBack.End(); _hpFill.End(); _cargo.End();
         _pips.End(); _phaseRings.End(); _cloakRings.End(); _buildings.End(); _footprints.End();
-        _targetLines.End(); _channelBeams.End();
+        _targetLines.End(); _channelBeams.End(); _waypointLines.End(); _waypointMarkers.End();
         var fxSw = Stopwatch.StartNew();
         _fx.Advance(delta);
         fxSw.Stop();
         RenderProbe.Ema(ref RenderProbe.RendererMs, probe.Elapsed.TotalMilliseconds);
         RenderProbe.Ema(ref RenderProbe.FxMs, fxSw.Elapsed.TotalMilliseconds);
+    }
+
+    private static readonly Color WaypointMoveColor = new(0.30f, 0.90f, 0.72f, 0.95f);
+    private static readonly Color WaypointAttackColor = new(1.00f, 0.42f, 0.32f, 0.95f);
+    private static readonly Color WaypointTaskColor = new(0.96f, 0.78f, 0.30f, 0.95f);
+    private static readonly Color RallyLineColor = new(0.35f, 0.72f, 1.00f, 0.95f);
+
+    private float WaypointY(FixVec2 pt, MoveDomain domain)
+    {
+        if (domain == MoveDomain.Air) return AirAltitude + 0.22f;
+        if (domain == MoveDomain.Naval) return Rts.Game.World.TerrainBuilder.WaterLevel + 0.24f;
+        if (domain == MoveDomain.Hover && Map != null)
+        {
+            var cx = GameMap.CellOf(pt.X);
+            var cy = GameMap.CellOf(pt.Y);
+            if (Map.InBounds(cx, cy) && Map.TerrainAt(cx, cy) == Terrain.Water)
+                return Rts.Game.World.TerrainBuilder.WaterLevel + 0.32f;
+        }
+        return 0.22f;
+    }
+
+    private void DrawSelectedOrder(Unit unit, Vector3 position)
+    {
+        if (unit.Building is { Rally: { } rally })
+        {
+            var ry = Map != null && Map.InBounds(GameMap.CellOf(rally.X), GameMap.CellOf(rally.Y))
+                && Map.TerrainAt(GameMap.CellOf(rally.X), GameMap.CellOf(rally.Y)) == Terrain.Water
+                ? Rts.Game.World.TerrainBuilder.WaterLevel + 0.26f
+                : 0.24f;
+            var start = position + Vector3.Up * 0.45f;
+            var end = new Vector3((float)rally.X.ToDouble(), ry, (float)rally.Y.ToDouble());
+            _waypointLines.Add(start, end, RallyLineColor);
+            // Vertical rally beacon pin + base ring at the rally point
+            _waypointLines.Add(end, end + Vector3.Up * 1.4f, RallyLineColor);
+            _waypointMarkers.Add(new Transform3D(Basis.Identity, end), RallyLineColor);
+            return;
+        }
+        if (unit.Building != null) return;
+
+        if (Orders != null && Orders.TryGetValue(unit.Id, out var o))
+        {
+            var col = unit.AttackMoving
+                ? WaypointAttackColor
+                : (unit.BoardTarget != EntityId.None || unit.CaptureTarget != EntityId.None || unit.Harvest)
+                    ? WaypointTaskColor
+                    : WaypointMoveColor;
+            var prev = position + Vector3.Up * 0.22f;
+            if (o.Path.Count > 0 && o.Waypoint < o.Path.Count)
+            {
+                for (var i = o.Waypoint; i < o.Path.Count; i++)
+                {
+                    var node = o.Path[i];
+                    var next = new Vector3((float)node.X.ToDouble(), WaypointY(node, unit.Domain), (float)node.Y.ToDouble());
+                    _waypointLines.Add(prev, next, col);
+                    prev = next;
+                }
+            }
+            else
+            {
+                var next = new Vector3((float)o.Target.X.ToDouble(), WaypointY(o.Target, unit.Domain), (float)o.Target.Y.ToDouble());
+                _waypointLines.Add(prev, next, col);
+                prev = next;
+            }
+            _waypointMarkers.Add(new Transform3D(Basis.Identity, prev), col);
+        }
+        else if (unit.TargetId != EntityId.None && _lastPos.TryGetValue(unit.TargetId.Value, out var targetPos))
+        {
+            var end = VisualPos(unit.TargetId.Value, targetPos) + Vector3.Up * 0.22f;
+            _waypointLines.Add(position + Vector3.Up * 0.22f, end, WaypointAttackColor);
+            _waypointMarkers.Add(new Transform3D(Basis.Identity, end), WaypointAttackColor);
+        }
     }
 
     private bool IsShown(Unit unit) =>

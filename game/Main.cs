@@ -158,6 +158,7 @@ public partial class Main : Node3D
         _renderer = new UnitRenderer
         {
             Units = _units,
+            Orders = _orders,
             SelectedIds = () => _selection.Selected,
             MapCells = new Vector2I(_map.Width, _map.Height),
             Map = _map,
@@ -194,6 +195,7 @@ public partial class Main : Node3D
         };
         _input.VeinAt = FindVeinUnder;
         _input.BridgeAt = p => _bridges.At(GameMap.CellOf(p.X), GameMap.CellOf(p.Y))?.Id;
+        _input.BridgeNeedsRepair = id => _bridges.Bridges.FirstOrDefault(b => b.Id == id) is { } br && (br.Broken || br.Hp < br.MaxHp);
         _input.Map = _map;
         var selectionLayer = new CanvasLayer { Name = "SelectionHud" };
         AddChild(selectionLayer);
