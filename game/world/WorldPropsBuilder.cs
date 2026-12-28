@@ -29,6 +29,7 @@ public partial class WorldPropsBuilder : Node3D
         var pineCanopies = new List<(Transform3D Xform, Color Tint)>();
         var bushes = new List<(Transform3D Xform, Color Tint)>();
         var grassTufts = new List<(Transform3D Xform, Color Tint)>();
+        var jerseyBarriers = new List<(Transform3D Xform, Color Tint)>();
 
         bool TooCloseToExclusion(float wx, float wy, float radius)
         {
@@ -69,6 +70,21 @@ public partial class WorldPropsBuilder : Node3D
                 var dc = dCliff[idx];
                 var db = dBridge[idx];
                 var dr = dOre[idx];
+
+                // Place weathered military concrete Jersey barriers flanking bridge approaches
+                // (strictly on the outer water-edge shoulder so roadways stay 100% open).
+                if (db >= 1.8f && db <= 2.9f && dw >= 1.0f && dw <= 2.3f && dc >= 2.0f && dr >= 3.0f &&
+                    Hash01(cx, cy, 3109) < 0.34f && !TooCloseToExclusion(cx + 0.5f, cy + 0.5f, 5.5f))
+                {
+                    var bYaw = Hash01(cx, cy, 3137) * MathF.PI;
+                    var bx = cx + 0.5f;
+                    var bz = cy + 0.5f;
+                    var bBasis = Basis.FromEuler(new Vector3(0f, bYaw, 0f)).Scaled(new Vector3(1.15f, 0.72f, 0.55f));
+                    var bShade = 0.88f + Hash01(cx, cy, 3181) * 0.22f;
+                    jerseyBarriers.Add((new Transform3D(bBasis, new Vector3(bx, 0f, bz)), new Color(bShade, bShade, bShade * 0.96f)));
+                    continue;
+                }
+
                 if (db < 4.5f || dr < 3.2f) continue;
 
                 var h0 = Hash01(cx, cy, 401);
@@ -164,6 +180,7 @@ public partial class WorldPropsBuilder : Node3D
         SpawnMultiMesh("CoastalPineCanopies", BuildPineCanopyMesh(), pineCanopies, castShadows: true);
         SpawnMultiMesh("CoastalScrub", BuildScrubMesh(), bushes, castShadows: true);
         SpawnMultiMesh("MeadowGrass", BuildGrassTuftMesh(), grassTufts, castShadows: false);
+        SpawnMultiMesh("BridgeShoulderBarriers", BuildJerseyBarrierMesh(), jerseyBarriers, castShadows: true);
     }
 
     private void SpawnMultiMesh(string name, Mesh mesh, List<(Transform3D Xform, Color Tint)> items, bool castShadows)
@@ -240,13 +257,145 @@ public partial class WorldPropsBuilder : Node3D
             }
 
         var mesh = st.Commit();
-        mesh.SurfaceSetMaterial(0, new StandardMaterial3D
+        mesh.SurfaceSetMaterial(0, GetBoulderMaterial());
+        return mesh;
+    }
+
+    private static StandardMaterial3D? _boulderMat;
+    private static StandardMaterial3D? _needleMat;
+    private static StandardMaterial3D? _barrierMat;
+
+    private static StandardMaterial3D GetBoulderMaterial()
+    {
+        if (_boulderMat != null) return _boulderMat;
+        var (alb, nrm) = BuildRockNoiseTextures(128, 701, 4.2f, mossy: true);
+        _boulderMat = new StandardMaterial3D
         {
             VertexColorUseAsAlbedo = true,
-            Roughness = 0.90f,
+            AlbedoTexture = alb,
+            NormalEnabled = true,
+            NormalTexture = nrm,
+            NormalScale = 1.25f,
+            Roughness = 0.88f,
+            Metallic = 0.04f,
+            Uv1Triplanar = true,
+            Uv1Scale = new Vector3(0.65f, 0.65f, 0.65f),
+        };
+        return _boulderMat;
+    }
+
+    private static StandardMaterial3D GetNeedleMaterial()
+    {
+        if (_needleMat != null) return _needleMat;
+        var (alb, nrm) = BuildRockNoiseTextures(128, 823, 3.0f, mossy: false);
+        _needleMat = new StandardMaterial3D
+        {
+            VertexColorUseAsAlbedo = true,
+            AlbedoTexture = alb,
+            NormalEnabled = true,
+            NormalTexture = nrm,
+            NormalScale = 0.95f,
+            Roughness = 0.88f,
             Metallic = 0.0f,
-        });
+            Uv1Triplanar = true,
+            Uv1Scale = new Vector3(1.1f, 1.1f, 1.1f),
+        };
+        return _needleMat;
+    }
+
+    private static ArrayMesh BuildJerseyBarrierMesh()
+    {
+        // Sloped military-industrial cast concrete Jersey roadblock barrier with yellow warning stripe.
+        var st = new SurfaceTool();
+        st.Begin(Mesh.PrimitiveType.Triangles);
+        var concrete = new Color(0.56f, 0.56f, 0.52f);
+        var darkBase = new Color(0.36f, 0.36f, 0.34f);
+        var stripe = new Color(0.84f, 0.64f, 0.16f);
+
+        void EmitBox(Vector3 min, Vector3 max, Color cBot, Color cTop)
+        {
+            var x0 = min.X; var y0 = min.Y; var z0 = min.Z;
+            var x1 = max.X; var y1 = max.Y; var z1 = max.Z;
+            EmitFlatTri(st, new(x0, y1, z0), new(x1, y1, z0), new(x1, y1, z1), cTop, cTop, cTop);
+            EmitFlatTri(st, new(x0, y1, z0), new(x1, y1, z1), new(x0, y1, z1), cTop, cTop, cTop);
+            EmitFlatTri(st, new(x1, y1, z0), new(x0, y1, z0), new(x0, y0, z0), cTop, cTop, cBot);
+            EmitFlatTri(st, new(x1, y1, z0), new(x0, y0, z0), new(x1, y0, z0), cTop, cBot, cBot);
+            EmitFlatTri(st, new(x0, y1, z1), new(x1, y1, z1), new(x1, y0, z1), cTop, cTop, cBot);
+            EmitFlatTri(st, new(x0, y1, z1), new(x1, y0, z1), new(x0, y0, z1), cTop, cBot, cBot);
+            EmitFlatTri(st, new(x0, y1, z0), new(x0, y1, z1), new(x0, y0, z1), cTop, cTop, cBot);
+            EmitFlatTri(st, new(x0, y1, z0), new(x0, y0, z1), new(x0, y0, z0), cTop, cBot, cBot);
+            EmitFlatTri(st, new(x1, y1, z1), new(x1, y1, z0), new(x1, y0, z0), cTop, cTop, cBot);
+            EmitFlatTri(st, new(x1, y1, z1), new(x1, y0, z0), new(x1, y0, z1), cTop, cBot, cBot);
+        }
+
+        // Flared heavy base + narrower upper wall + painted warning cap
+        EmitBox(new(-0.50f, 0.00f, -0.45f), new(0.50f, 0.26f, 0.45f), darkBase, concrete);
+        EmitBox(new(-0.48f, 0.26f, -0.24f), new(0.48f, 0.88f, 0.24f), concrete, concrete);
+        EmitBox(new(-0.46f, 0.88f, -0.20f), new(0.46f, 1.00f, 0.20f), stripe, stripe);
+
+        var mesh = st.Commit();
+        if (_barrierMat == null)
+        {
+            var (alb, nrm) = BuildRockNoiseTextures(128, 941, 2.4f, mossy: false);
+            _barrierMat = new StandardMaterial3D
+            {
+                VertexColorUseAsAlbedo = true,
+                AlbedoTexture = alb,
+                NormalEnabled = true,
+                NormalTexture = nrm,
+                NormalScale = 0.9f,
+                Roughness = 0.86f,
+                Uv1Triplanar = true,
+                Uv1Scale = new Vector3(0.8f, 0.8f, 0.8f),
+            };
+        }
+        mesh.SurfaceSetMaterial(0, _barrierMat);
         return mesh;
+    }
+
+    private static (ImageTexture Albedo, ImageTexture Normal) BuildRockNoiseTextures(int size, int seed, float strength, bool mossy)
+    {
+        var alb = new byte[size * size * 4];
+        var h = new float[size * size];
+        for (var y = 0; y < size; y++)
+            for (var x = 0; x < size; x++)
+            {
+                var n1 = WorldFbm(x * 0.09f, y * 0.09f, 3, seed);
+                var n2 = WorldFbm(x * 0.26f, y * 0.26f, 2, seed + 37);
+                var hv = Math.Clamp(0.58f * n1 + 0.42f * n2, 0f, 1f);
+                var i = y * size + x;
+                h[i] = hv;
+                var shade = 0.72f + hv * 0.48f;
+                var m = mossy && n1 > 0.62f ? 0.14f : 0f;
+                alb[i * 4 + 0] = (byte)Math.Clamp((int)((shade - m * 0.5f) * 255f), 0, 255);
+                alb[i * 4 + 1] = (byte)Math.Clamp((int)((shade + m * 0.4f) * 255f), 0, 255);
+                alb[i * 4 + 2] = (byte)Math.Clamp((int)((shade - m * 0.8f) * 255f), 0, 255);
+                alb[i * 4 + 3] = 255;
+            }
+        var nrm = new byte[size * size * 3];
+        for (var y = 0; y < size; y++)
+        {
+            var ym = (y - 1 + size) & (size - 1);
+            var yp = (y + 1) & (size - 1);
+            for (var x = 0; x < size; x++)
+            {
+                var xm = (x - 1 + size) & (size - 1);
+                var xp = (x + 1) & (size - 1);
+                var dx = (h[y * size + xp] - h[y * size + xm]) * strength;
+                var dy = (h[yp * size + x] - h[ym * size + x]) * strength;
+                var nx = -dx; var ny = -dy; var nz = 1f;
+                var inv = 1f / MathF.Sqrt(nx * nx + ny * ny + nz * nz);
+                var i = y * size + x;
+                nrm[i * 3 + 0] = (byte)Math.Clamp((int)((nx * inv * 0.5f + 0.5f) * 255f), 0, 255);
+                nrm[i * 3 + 1] = (byte)Math.Clamp((int)((ny * inv * 0.5f + 0.5f) * 255f), 0, 255);
+                nrm[i * 3 + 2] = (byte)Math.Clamp((int)((nz * inv * 0.5f + 0.5f) * 255f), 0, 255);
+            }
+        }
+        var albImg = Image.CreateFromData(size, size, false, Image.Format.Rgba8, alb);
+        albImg.GenerateMipmaps();
+        var nrmImg = Image.CreateFromData(size, size, false, Image.Format.Rgb8, nrm);
+        nrmImg.GenerateMipmaps();
+        return (ImageTexture.CreateFromImage(albImg), ImageTexture.CreateFromImage(nrmImg));
     }
 
     private static ArrayMesh BuildPineTrunkMesh()
@@ -318,12 +467,7 @@ public partial class WorldPropsBuilder : Node3D
         }
 
         var mesh = st.Commit();
-        mesh.SurfaceSetMaterial(0, new StandardMaterial3D
-        {
-            VertexColorUseAsAlbedo = true,
-            Roughness = 0.88f,
-            Metallic = 0.0f,
-        });
+        mesh.SurfaceSetMaterial(0, GetNeedleMaterial());
         return mesh;
     }
 

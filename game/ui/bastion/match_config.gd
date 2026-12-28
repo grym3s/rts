@@ -3,27 +3,10 @@ extends RefCounted
 ## Game code reads this when a match starts.
 
 static var player_name := "Commander"
-static var map_id := "tri-point-archipelago"
-static var map_name := "Tri-Point Archipelago"
+static var map_id := "tri-point-skirmish"
+static var map_name := "Tri-Point (Classic)"
 
 const MAPS := [
-	{
-		"id": "tri-point-archipelago",
-		"name": "Tri-Point Archipelago",
-		"subtitle": "Large · 3 players · Combined arms & naval",
-		"art": "tripoint_archipelago_map.png",
-		"tooltip": "Tri-Point Archipelago: three spacious volcanic islands and three seam islands joined by straight tactical bridges around a central oil-rig atoll",
-		"rig": Vector2(363, 304),
-		"starts": [Vector2(630, 475), Vector2(130, 475), Vector2(381, 93)],
-		"pins": [
-			[Vector2(152, 290), "radar", "Seam radar, west island"],
-			[Vector2(608, 290), "radar", "Seam radar, east island"],
-			[Vector2(380, 509), "radar", "Seam radar, south island"],
-			[Vector2(503, 66), "anchor", "North harbour cove"],
-			[Vector2(181, 545), "anchor", "South-west harbour cove"],
-			[Vector2(579, 545), "anchor", "South-east harbour cove"],
-		],
-	},
 	{
 		"id": "tri-point-skirmish",
 		"name": "Tri-Point (Classic)",
@@ -39,6 +22,23 @@ const MAPS := [
 			[Vector2(380, 40), "anchor", "North harbour"],
 			[Vector2(92, 520), "anchor", "South-west harbour"],
 			[Vector2(680, 530), "anchor", "South-east harbour"],
+		],
+	},
+	{
+		"id": "tri-point-archipelago",
+		"name": "Tri-Point Archipelago",
+		"subtitle": "Large · 3 players · Combined arms & naval",
+		"art": "tripoint_archipelago_map.png",
+		"tooltip": "Tri-Point Archipelago: three spacious volcanic islands and three seam islands joined by straight tactical bridges around a central oil-rig atoll",
+		"rig": Vector2(363, 304),
+		"starts": [Vector2(630, 475), Vector2(130, 475), Vector2(381, 93)],
+		"pins": [
+			[Vector2(152, 290), "radar", "Seam radar, west island"],
+			[Vector2(608, 290), "radar", "Seam radar, east island"],
+			[Vector2(380, 509), "radar", "Seam radar, south island"],
+			[Vector2(503, 66), "anchor", "North harbour cove"],
+			[Vector2(181, 545), "anchor", "South-west harbour cove"],
+			[Vector2(579, 545), "anchor", "South-east harbour cove"],
 		],
 	},
 ]

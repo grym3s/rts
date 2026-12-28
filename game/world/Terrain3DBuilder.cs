@@ -160,19 +160,19 @@ public partial class Terrain3DBuilder : Node3D
                     continue;
                 }
 
-                // Open coastline & seabed: interior land stays strictly flush at y=0.0 so buildings
-                // and units ground cleanly, while the outer coastal rim slopes smoothly along a
-                // curved noise-perturbed contour into the sandy shallow seabed.
-                var coastWarp = (WorldFbm(wx * 0.24f, wy * 0.24f, 2, 41) - 0.5f) * 0.18f;
+                // Open coastline & seabed: keep thin diagonal causeways (like Tri-Point Classic's
+                // land ribbons) solid and notch-free while smoothly sloping outer water edges into
+                // sandy beaches and shallow seabeds.
+                var coastWarp = (WorldFbm(wx * 0.24f, wy * 0.24f, 2, 41) - 0.5f) * 0.14f;
                 var shoreVal = sLand + coastWarp;
-                if (kind == 1 && shoreVal >= 0.56f)
+                if (kind == 1 && shoreVal >= 0.36f)
                 {
                     heights[idx] = LandHeight;
                 }
-                else if (shoreVal > 0.20f && dBridge >= 2.2f)
+                else if (shoreVal > 0.16f && dBridge >= 2.2f)
                 {
                     // Gentle natural beach slope across the waterline (-0.10m).
-                    var t = Smoothstep(0.20f, 0.62f, shoreVal);
+                    var t = Smoothstep(0.16f, 0.52f, shoreVal);
                     heights[idx] = Lerp(ShallowBedHeight, LandHeight, t);
                 }
                 else
@@ -356,14 +356,19 @@ public partial class Terrain3DBuilder : Node3D
                         tintB *= Lerp(1f, 0.80f, stain);
                     }
 
-                    // Slight warm contrast on tactical roads so travel corridors pop cleanly.
-                    if (combinedRoad > 0.25f)
+                    // Wheel-rutted military dirt road shading: dusty bright crown in the middle,
+                    // darker compacted vehicle ruts along twin tracks, and damp gravel shoulders.
+                    if (combinedRoad > 0.20f)
                     {
-                        var rT = Smoothstep(0.25f, 0.85f, combinedRoad);
-                        tintR *= Lerp(1f, 1.02f, rT);
-                        tintG *= Lerp(1f, 0.99f, rT);
-                        tintB *= Lerp(1f, 0.94f, rT);
-                        roughMod = Lerp(roughMod, 0.62f, rT);
+                        var rT = Smoothstep(0.20f, 0.85f, combinedRoad);
+                        var rutBand = MathF.Exp(-MathF.Pow((dRoad - 0.88f) / 0.36f, 2f));
+                        var shoulderDark = Smoothstep(1.35f, 2.65f, dRoad) * (1f - Smoothstep(2.65f, 3.6f, dRoad));
+                        var crownDust = 1f - Smoothstep(0.0f, 0.65f, dRoad);
+                        var roadMod = 1.00f + crownDust * 0.08f - rutBand * 0.16f - shoulderDark * 0.10f;
+                        tintR *= Lerp(1f, roadMod * 1.03f, rT);
+                        tintG *= Lerp(1f, roadMod * 0.99f, rT);
+                        tintB *= Lerp(1f, roadMod * 0.93f, rT);
+                        roughMod = Lerp(roughMod, 0.68f - rutBand * 0.16f, rT);
                     }
                 }
 
@@ -632,154 +637,160 @@ public partial class Terrain3DBuilder : Node3D
 
     private static Terrain3DTextureAsset BuildGrassTexture()
     {
-        // Realistic coastal highland turf: natural muted olive-sage grass, warm wind-swept dry
-        // meadow patches, moss shadows, and rich loamy soil seams. Grounded within the readability
-        // luminance ceiling (~0.14-0.22 linear) so faction units and accents read clearly.
+        // High-detail coastal highland turf: crisp multi-scale grass clumps, weathered dry-straw
+        // tufts, subtle dark-soil pockets, and sharp micro-blade normal relief (~0.14-0.23 linear).
         return BuildProceduralAsset(
             name: "CoastalMeadow",
-            uvScale: 0.22,
+            uvScale: 0.26,
             detileRot: 0.42,
             detileShift: 0.30,
-            normalDepth: 1.35,
-            aoStrength: 0.74,
+            normalDepth: 1.65,
+            aoStrength: 0.78,
             roughnessMod: 0.10,
             generator: (x, y) =>
             {
                 var macro = TileFbm(x, y, 4, 3, 11);
                 var clumps = TileFbm(x, y, 16, 4, 29);
                 var blades = TileFbm(x, y, 64, 3, 47);
-                var tuft = Smoothstep(0.36f, 0.78f, clumps * 0.62f + blades * 0.38f);
-                var dryStraw = Smoothstep(0.56f, 0.86f, macro * 0.65f + clumps * 0.35f);
-                var soilPocket = 1f - Smoothstep(0.22f, 0.44f, clumps);
+                var microBlade = TileFbm(x, y, 128, 2, 83);
+                var tuft = Smoothstep(0.32f, 0.78f, clumps * 0.56f + blades * 0.44f);
+                var dryStraw = Smoothstep(0.54f, 0.84f, macro * 0.60f + clumps * 0.40f);
+                var soilPocket = 1f - Smoothstep(0.20f, 0.42f, clumps);
 
-                var h = Math.Clamp(0.25f * macro + 0.38f * clumps + 0.37f * blades, 0f, 1f);
+                var h = Math.Clamp(0.18f * macro + 0.34f * clumps + 0.30f * blades + 0.18f * microBlade, 0f, 1f);
 
-                // Natural muted coastal turf (earthy Normandy/Pacific highland palette, not neon green).
-                var lushR = 0.24f; var lushG = 0.33f; var lushB = 0.20f;
-                var sunlitR = 0.34f; var sunlitG = 0.41f; var sunlitB = 0.25f;
-                var strawR = 0.44f; var strawG = 0.42f; var strawB = 0.29f;
-                var soilR = 0.34f; var soilG = 0.31f; var soilB = 0.24f;
+                // Grounded coastal highland turf with rich clump depth & weathered golden-straw highlights.
+                var deepR = 0.20f; var deepG = 0.29f; var deepB = 0.17f;
+                var sunlitR = 0.35f; var sunlitG = 0.43f; var sunlitB = 0.25f;
+                var strawR = 0.48f; var strawG = 0.45f; var strawB = 0.30f;
+                var soilR = 0.32f; var soilG = 0.29f; var soilB = 0.22f;
 
-                var r = Lerp(lushR, sunlitR, tuft);
-                var g = Lerp(lushG, sunlitG, tuft);
-                var b = Lerp(lushB, sunlitB, tuft);
-                r = Lerp(r, strawR, dryStraw * 0.44f);
-                g = Lerp(g, strawG, dryStraw * 0.44f);
-                b = Lerp(b, strawB, dryStraw * 0.44f);
-                r = Lerp(r, soilR, soilPocket * 0.58f);
-                g = Lerp(g, soilG, soilPocket * 0.58f);
-                b = Lerp(b, soilB, soilPocket * 0.58f);
+                var r = Lerp(deepR, sunlitR, tuft);
+                var g = Lerp(deepG, sunlitG, tuft);
+                var b = Lerp(deepB, sunlitB, tuft);
+                r = Lerp(r, strawR, dryStraw * 0.46f);
+                g = Lerp(g, strawG, dryStraw * 0.46f);
+                b = Lerp(b, strawB, dryStraw * 0.46f);
+                r = Lerp(r, soilR, soilPocket * 0.62f);
+                g = Lerp(g, soilG, soilPocket * 0.62f);
+                b = Lerp(b, soilB, soilPocket * 0.62f);
 
-                var micro = (blades - 0.5f) * 0.10f;
-                var rough = Math.Clamp(0.86f + soilPocket * 0.08f - (blades - 0.5f) * 0.07f, 0.76f, 0.97f);
-                return (r + micro, g + micro * 1.02f, b + micro * 0.85f, h, rough);
+                var micro = (blades - 0.5f) * 0.11f + (microBlade - 0.5f) * 0.08f;
+                var rough = Math.Clamp(0.86f + soilPocket * 0.08f - (blades - 0.5f) * 0.08f, 0.74f, 0.97f);
+                return (r + micro, g + micro * 1.03f, b + micro * 0.82f, h, rough);
             },
-            normalStrength: 3.2f);
+            normalStrength: 4.3f);
     }
 
     private static Terrain3DTextureAsset BuildRockTexture()
     {
-        // Natural domain-warped stratified coastal cliff rock: layered sedimentary/volcanic ledges,
-        // diagonal erosion fissures, weathered grey-taupe granite and warm ochre dust crevices
-        // (zero cobblestone Voronoi tiling).
+        // Chiseled coastal cliff rock: sharp domain-warped sedimentary/volcanic strata, deep
+        // fracture fissures, weathered warm ochre-slate facets, and subtle olive lichen shelves.
         return BuildProceduralAsset(
             name: "StratifiedRock",
-            uvScale: 0.14,
+            uvScale: 0.16,
             detileRot: 0.10,
             detileShift: 0.20,
-            normalDepth: 1.55,
-            aoStrength: 0.80,
-            roughnessMod: 0.20,
+            normalDepth: 1.90,
+            aoStrength: 0.85,
+            roughnessMod: 0.18,
             generator: (x, y) =>
             {
                 var warpA = TileFbm(x, y, 4, 3, 131);
                 var warpB = TileFbm(x, y, 8, 3, 149);
-                // Anisotropic horizontal strata + sheared rocky ridges
-                var sx = (x + (int)((warpA - 0.5f) * 90f)) & (TexSize - 1);
-                var sy = (y + (int)((warpB - 0.5f) * 54f)) & (TexSize - 1);
-                var strataWave = MathF.Sin((sy / (float)TexSize) * 10f * MathF.Tau + warpA * 4.5f) * 0.5f + 0.5f;
+                var sx = (x + (int)((warpA - 0.5f) * 92f)) & (TexSize - 1);
+                var sy = (y + (int)((warpB - 0.5f) * 52f)) & (TexSize - 1);
+                var strataWave = MathF.Sin((sy / (float)TexSize) * 11f * MathF.Tau + warpA * 4.8f) * 0.5f + 0.5f;
+                var strataStep = Smoothstep(0.22f, 0.78f, strataWave);
                 var strataFine = TileFbm(sx, sy, 8, 4, 157);
                 var ridge = 1f - MathF.Abs(TileFbm(sx, sy, 16, 4, 179) - 0.5f) * 2f;
-                var fissure = Smoothstep(0.76f, 0.96f, ridge);
+                var fissure = Smoothstep(0.72f, 0.95f, ridge);
                 var grain = TileFbm(x, y, 64, 3, 193);
+                var lichen = Smoothstep(0.68f, 0.88f, strataStep * 0.55f + warpB * 0.45f) * (1f - fissure);
 
-                var h = Math.Clamp((0.36f * strataWave + 0.34f * strataFine + 0.18f * (1f - ridge * 0.6f) + 0.12f * grain) * (1f - fissure * 0.50f), 0f, 1f);
+                var h = Math.Clamp((0.38f * strataStep + 0.30f * strataFine + 0.18f * (1f - ridge * 0.7f) + 0.14f * grain) * (1f - fissure * 0.58f), 0f, 1f);
 
-                // Realistic weathered coastal basalt/shale with subtle warm sandstone highlights.
-                var shade = Lerp(0.26f, 0.50f, h);
-                var warm = Smoothstep(0.45f, 0.85f, strataWave * 0.6f + warpA * 0.4f);
-                var r = shade * Lerp(0.96f, 1.07f, warm) - fissure * 0.07f;
-                var g = shade * Lerp(0.97f, 1.02f, warm) - fissure * 0.07f;
-                var b = shade * Lerp(1.01f, 0.93f, warm) - fissure * 0.06f;
-                var rough = Math.Clamp(0.86f + fissure * 0.10f - (grain - 0.5f) * 0.07f, 0.78f, 0.98f);
+                var shade = Lerp(0.22f, 0.52f, h);
+                var warm = Smoothstep(0.42f, 0.85f, strataStep * 0.6f + warpA * 0.4f);
+                var r = shade * Lerp(0.95f, 1.08f, warm) - fissure * 0.08f;
+                var g = shade * Lerp(0.96f, 1.03f, warm) - fissure * 0.08f;
+                var b = shade * Lerp(1.01f, 0.92f, warm) - fissure * 0.07f;
+                // Subtle weathered coastal moss/lichen clinging to horizontal ledges
+                r = Lerp(r, 0.30f, lichen * 0.32f);
+                g = Lerp(g, 0.36f, lichen * 0.32f);
+                b = Lerp(b, 0.24f, lichen * 0.32f);
+                var rough = Math.Clamp(0.86f + fissure * 0.10f - (grain - 0.5f) * 0.08f, 0.76f, 0.98f);
                 return (r, g, b, h, rough);
             },
-            normalStrength: 4.0f);
+            normalStrength: 5.2f);
     }
 
     private static Terrain3DTextureAsset BuildSandTexture()
     {
-        // Natural warm coastal sand & shingle with gentle wind ripples and subtle dark sea pebbles.
+        // Crisp wind-rippled coastal beach sand with scattered rounded coastal cobbles & shingle.
         return BuildProceduralAsset(
             name: "CoastalSand",
-            uvScale: 0.24,
+            uvScale: 0.28,
             detileRot: 0.38,
             detileShift: 0.30,
-            normalDepth: 1.15,
-            aoStrength: 0.48,
-            roughnessMod: 0.06,
+            normalDepth: 1.45,
+            aoStrength: 0.56,
+            roughnessMod: 0.05,
             generator: (x, y) =>
             {
                 var drift = TileFbm(x, y, 8, 3, 223);
-                var ripple = 0.5f + 0.5f * MathF.Sin(((x + y * 0.42f) / (float)TexSize) * 18f * MathF.Tau + drift * 2.8f);
+                var ripple = 0.5f + 0.5f * MathF.Sin(((x + y * 0.42f) / (float)TexSize) * 20f * MathF.Tau + drift * 3.0f);
                 var vor = PeriodicVoronoi(x, y, 32, 251);
-                var pebble = (1f - Smoothstep(0.14f, 0.28f, vor.F1)) * Smoothstep(0.72f, 0.86f, vor.CellHash);
-                var grain = TileFbm(x, y, 64, 2, 277);
+                var pebble = (1f - Smoothstep(0.14f, 0.30f, vor.F1)) * Smoothstep(0.68f, 0.85f, vor.CellHash);
+                var grain = TileFbm(x, y, 64, 3, 277);
 
-                var h = Math.Clamp(0.28f * ripple + 0.32f * drift + 0.24f * grain + 0.16f * pebble, 0f, 1f);
+                var h = Math.Clamp(0.28f * ripple + 0.26f * drift + 0.24f * grain + 0.22f * pebble, 0f, 1f);
 
-                var baseS = Lerp(0.45f, 0.55f, h);
-                var r = baseS * 1.06f;
+                var baseS = Lerp(0.44f, 0.56f, h);
+                var r = baseS * 1.07f;
                 var g = baseS * 1.00f;
-                var b = baseS * 0.85f;
-                r = Lerp(r, 0.38f + vor.CellHash * 0.09f, pebble * 0.60f);
-                g = Lerp(g, 0.37f + vor.CellHash * 0.08f, pebble * 0.60f);
-                b = Lerp(b, 0.35f + vor.CellHash * 0.07f, pebble * 0.60f);
-                var rough = Math.Clamp(0.80f - pebble * 0.12f + (grain - 0.5f) * 0.09f, 0.64f, 0.93f);
+                var b = baseS * 0.84f;
+                r = Lerp(r, 0.34f + vor.CellHash * 0.14f, pebble * 0.70f);
+                g = Lerp(g, 0.33f + vor.CellHash * 0.13f, pebble * 0.70f);
+                b = Lerp(b, 0.31f + vor.CellHash * 0.11f, pebble * 0.70f);
+                var rough = Math.Clamp(0.80f - pebble * 0.16f + (grain - 0.5f) * 0.10f, 0.60f, 0.94f);
                 return (r, g, b, h, rough);
             },
-            normalStrength: 2.3f);
+            normalStrength: 3.2f);
     }
 
     private static Terrain3DTextureAsset BuildRoadTexture()
     {
-        // Compacted tactical dirt road & crushed gravel with natural earth tones and fine aggregate.
+        // High-craft compacted tactical gravel & military dirt track: crisp Voronoi crushed-stone
+        // aggregate, dusty earth pockets, damp pebble hollows, and bold micro-normal relief.
         return BuildProceduralAsset(
             name: "TacticalRoad",
-            uvScale: 0.26,
-            detileRot: 0.28,
-            detileShift: 0.25,
-            normalDepth: 1.40,
-            aoStrength: 0.68,
-            roughnessMod: 0.14,
+            uvScale: 0.30,
+            detileRot: 0.26,
+            detileShift: 0.24,
+            normalDepth: 1.85,
+            aoStrength: 0.78,
+            roughnessMod: 0.12,
             generator: (x, y) =>
             {
                 var patch = TileFbm(x, y, 8, 3, 307);
-                var grit = TileFbm(x, y, 32, 3, 331);
+                var vor = PeriodicVoronoi(x, y, 32, 331);
+                var stone = (1f - Smoothstep(0.16f, 0.42f, vor.F1)) * Smoothstep(0.32f, 0.72f, vor.CellHash);
+                var grit = TileFbm(x, y, 32, 3, 347);
                 var dust = TileFbm(x, y, 64, 3, 353);
 
-                var h = Math.Clamp(0.28f * patch + 0.42f * grit + 0.30f * dust, 0f, 1f);
+                var h = Math.Clamp(0.20f * patch + 0.34f * stone + 0.24f * grit + 0.22f * dust, 0f, 1f);
 
-                var earthR = 0.42f; var earthG = 0.38f; var earthB = 0.31f;
-                var gravelR = 0.46f; var gravelG = 0.44f; var gravelB = 0.39f;
-                var tone = Lerp(0.86f, 1.09f, 0.5f * patch + 0.5f * dust);
-                var r = Lerp(earthR, gravelR, Smoothstep(0.45f, 0.78f, grit) * 0.55f) * tone;
-                var g = Lerp(earthG, gravelG, Smoothstep(0.45f, 0.78f, grit) * 0.55f) * tone;
-                var b = Lerp(earthB, gravelB, Smoothstep(0.45f, 0.78f, grit) * 0.55f) * tone;
-                var rough = Math.Clamp(0.88f - (grit - 0.5f) * 0.10f, 0.74f, 0.97f);
+                var earthR = 0.39f; var earthG = 0.35f; var earthB = 0.28f;
+                var stoneR = 0.50f; var stoneG = 0.48f; var stoneB = 0.43f;
+                var tone = Lerp(0.80f, 1.14f, 0.45f * patch + 0.55f * dust);
+                var r = Lerp(earthR, stoneR, stone * 0.72f) * tone;
+                var g = Lerp(earthG, stoneG, stone * 0.72f) * tone;
+                var b = Lerp(earthB, stoneB, stone * 0.72f) * tone;
+                var rough = Math.Clamp(0.88f - stone * 0.16f + (dust - 0.5f) * 0.10f, 0.68f, 0.97f);
                 return (r, g, b, h, rough);
             },
-            normalStrength: 3.1f);
+            normalStrength: 4.6f);
     }
 
     private static Terrain3DTextureAsset BuildProceduralAsset(
