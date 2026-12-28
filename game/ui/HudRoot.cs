@@ -11,6 +11,8 @@ public partial class HudRoot : Control
     private Label _economy = null!;
     private VBoxContainer _buildList = null!;
     private HBoxContainer _production = null!;
+    private HBoxContainer _queueRow = null!;
+    private HBoxContainer _trainRow = null!;
     private HBoxContainer _abilities = null!;
     private MiniMapControl _minimap = null!;
     private Control _faction = null!;
@@ -19,7 +21,29 @@ public partial class HudRoot : Control
     private Label _placement = null!;
     private PlacementGhostControl _placementGhost = null!;
 
-    private Color _normalEconomy = new(0.88f, 0.86f, 0.76f);
+    private readonly Color _normalEconomy = new(0.88f, 0.86f, 0.76f);
+    private readonly Color _lowPowerEconomy = new(1, 0.24f, 0.18f);
+    private bool _lastLowPower;
+    private string _lastEconomyText = "";
+    private bool _lastPlacementActive;
+    private bool _lastPlacementValid;
+
+    // Pooled / diffed UI widgets so HUD publishes never QueueFree + recreate live buttons.
+    private readonly List<string> _buildIds = new();
+    private readonly List<Button> _buildButtons = new();
+    private readonly List<(VBoxContainer Slot, Label Name, ProgressBar Bar)> _queueSlots = new();
+    private readonly List<string> _trainIds = new();
+    private readonly List<Button> _trainButtons = new();
+    private static readonly (HudAbility Ability, string Label)[] AbilityDefs =
+    {
+        (HudAbility.Phase, "Q PHASE"),
+        (HudAbility.Conscript, "C CONSCRIPT"),
+        (HudAbility.Unload, "U UNLOAD"),
+        (HudAbility.Teleport, "T TELEPORT"),
+        (HudAbility.Superweapon, "G SUPERWEAPON"),
+        (HudAbility.Deploy, "E DEPLOY"),
+    };
+    private readonly Button[] _abilityButtons = new Button[AbilityDefs.Length];
 
     public override void _Ready()
     {
@@ -41,7 +65,19 @@ public partial class HudRoot : Control
 
         var bottom = Panel("ProductionAndAbilities", new Vector2(0.5f, 1), new Vector2(-310, -152), new Vector2(310, -12), Vector2.Zero);
         _production = new HBoxContainer { Name = "ProductionQueue", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _queueRow = new HBoxContainer { Name = "ActiveQueue" };
+        _trainRow = new HBoxContainer { Name = "TrainableUnits", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _production.AddChild(_queueRow);
+        _production.AddChild(_trainRow);
         _abilities = new HBoxContainer { Name = "Abilities", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        for (var i = 0; i < AbilityDefs.Length; i++)
+        {
+            var (ability, label) = AbilityDefs[i];
+            var button = new Button { Text = label, CustomMinimumSize = new Vector2(118, 34), TooltipText = label };
+            button.Pressed += () => _model?.UseAbility(ability);
+            _abilities.AddChild(button);
+            _abilityButtons[i] = button;
+        }
         var stack = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         stack.AddChild(_abilities);
         stack.AddChild(_production);
@@ -78,86 +114,171 @@ public partial class HudRoot : Control
 
     private void Apply(HudSnapshot data)
     {
+        var lowPower = data.PowerDraw > data.PowerSupply;
+        var econText = lowPower
+            ? $"CREDITS  {data.Credits:N0}  {Delta(data.CreditDelta)}     POWER  {data.PowerSupply} / {data.PowerDraw}     LOW POWER"
+            : $"CREDITS  {data.Credits:N0}  {Delta(data.CreditDelta)}     POWER  {data.PowerSupply} / {data.PowerDraw}";
+        if (econText != _lastEconomyText)
+        {
+            _lastEconomyText = econText;
+            _economy.Text = econText;
+        }
+        if (lowPower != _lastLowPower)
+        {
+            _lastLowPower = lowPower;
+            _economy.AddThemeColorOverride("font_color", lowPower ? _lowPowerEconomy : _normalEconomy);
+        }
 
-        _economy.Text = $"CREDITS  {data.Credits:N0}  {Delta(data.CreditDelta)}     POWER  {data.PowerSupply} / {data.PowerDraw}";
-        _economy.AddThemeColorOverride("font_color", data.PowerDraw > data.PowerSupply ? new Color(1, 0.24f, 0.18f) : _normalEconomy);
-        if (data.PowerDraw > data.PowerSupply) _economy.Text += "     LOW POWER";
-        RebuildBuildings(data);
-        RebuildProduction(data);
-        RebuildAbilities(data);
-        _minimap.SetSnapshot(data.MapCells, data.MapUnits, data.MapSize, data.CameraBounds, data.CellGrid);
+        UpdateBuildings(data);
+        UpdateProduction(data);
+        UpdateAbilities(data);
+        _minimap.SetSnapshot(data.MapCells, data.MapUnits, data.MapSize, data.CameraBounds, data.CellGrid,
+            data.MinimapRgba, data.MinimapVersion);
         _faction.Visible = data.FactionPickerVisible;
         _result.Visible = data.ResultVisible;
         if (data.ResultVisible) SetModalTitle(_result, $"{data.ResultTitle}\n{data.MatchDuration}\n{data.LossSummary}");
-        _tooltip.Text = string.IsNullOrWhiteSpace(data.TooltipTitle) ? "" : $"{data.TooltipTitle}\n{data.TooltipBody}";
-        _tooltip.Visible = _tooltip.Text.Length > 0;
-        _placement.Visible = data.PlacementActive;
-        _placement.Text = data.PlacementActive ? (data.PlacementValid ? "● VALID PLACEMENT" : "● INVALID PLACEMENT") : "";
-        _placement.AddThemeColorOverride("font_color", data.PlacementValid ? new Color(0.32f, 0.92f, 0.42f) : new Color(1, 0.25f, 0.18f));
+        var tipText = string.IsNullOrWhiteSpace(data.TooltipTitle) ? "" : $"{data.TooltipTitle}\n{data.TooltipBody}";
+        if (_tooltip.Text != tipText) _tooltip.Text = tipText;
+        _tooltip.Visible = tipText.Length > 0;
+        if (data.PlacementActive != _lastPlacementActive || data.PlacementValid != _lastPlacementValid)
+        {
+            _lastPlacementActive = data.PlacementActive;
+            _lastPlacementValid = data.PlacementValid;
+            _placement.Visible = data.PlacementActive;
+            _placement.Text = data.PlacementActive ? (data.PlacementValid ? "● VALID PLACEMENT" : "● INVALID PLACEMENT") : "";
+            _placement.AddThemeColorOverride("font_color", data.PlacementValid ? new Color(0.32f, 0.92f, 0.42f) : new Color(1, 0.25f, 0.18f));
+        }
         _placementGhost.SetPlacement(data.PlacementBounds, data.PlacementValid, data.PlacementActive);
     }
 
-    private void RebuildBuildings(HudSnapshot data)
+    private void UpdateBuildings(HudSnapshot data)
     {
-        foreach (var child in _buildList.GetChildren()) child.QueueFree();
-        AddHeader(_buildList, "CONSTRUCTION");
-        foreach (var item in data.Buildings)
-        {
-            var button = new Button { Text = $"{item.Name}  ·  {item.Cost:N0}{(item.LowPower ? "  ⚡" : "")}", TooltipText = item.Description, Disabled = !item.Available, CustomMinimumSize = new Vector2(250, 42) };
-            button.Pressed += () => _model?.ChooseBuilding(item.Id);
-            _buildList.AddChild(button);
-        }
-        var deploy = new Button { Text = "DEPLOY MCV  [E]", CustomMinimumSize = new Vector2(250, 38) };
-        deploy.Pressed += () => _model?.UseAbility(HudAbility.Deploy);
-        _buildList.AddChild(deploy);
-    }
+        var items = data.Buildings;
+        var sameLayout = items.Count == _buildIds.Count;
+        for (var i = 0; sameLayout && i < items.Count; i++)
+            if (items[i].Id != _buildIds[i]) sameLayout = false;
 
-    private void RebuildProduction(HudSnapshot data)
-    {
-        foreach (var child in _production.GetChildren()) child.QueueFree();
-        for (var index = 0; index < data.Queue.Count; index++)
+        if (!sameLayout)
         {
-            var item = data.Queue[index];
-            var slot = new VBoxContainer { CustomMinimumSize = new Vector2(92, 46) };
-            slot.AddChild(new Label { Text = item.Name, ClipText = true });
-            var progress = new ProgressBar { MinValue = 0, MaxValue = 1, Value = Mathf.Clamp(item.Progress, 0, 1), ShowPercentage = false, CustomMinimumSize = new Vector2(88, 8) };
-            slot.AddChild(progress);
-            slot.GuiInput += e => { if (e is InputEventMouseButton mb && mb.ButtonIndex == MouseButton.Right && mb.Pressed) _model?.CancelQueue(index); };
-            _production.AddChild(slot);
-        }
-        foreach (var unit in data.TrainableUnits)
-        {
-            var costSuffix = unit.Cost > 0 ? $" · {unit.Cost:N0}" : "";
-            var tip = string.IsNullOrWhiteSpace(unit.Description)
-                ? "Click to train one. Shift-click to train five."
-                : $"{unit.Description}\nClick to train one. Shift-click to train five.";
-            var button = new Button
+            foreach (var child in _buildList.GetChildren()) child.QueueFree();
+            _buildIds.Clear();
+            _buildButtons.Clear();
+            AddHeader(_buildList, "CONSTRUCTION");
+            for (var i = 0; i < items.Count; i++)
             {
-                Text = $"{unit.Name}{costSuffix}  [Shift×5]",
-                TooltipText = tip,
-                CustomMinimumSize = new Vector2(125, 40),
-            };
-            var unitId = unit.Id;
-            button.Pressed += () => _model?.RequestTrain(unitId, Input.IsKeyPressed(Key.Shift) ? 5 : 1);
-            _production.AddChild(button);
+                var item = items[i];
+                var id = item.Id;
+                var button = new Button
+                {
+                    Text = $"{item.Name}  ·  {item.Cost:N0}{(item.LowPower ? "  ⚡" : "")}",
+                    TooltipText = item.Description,
+                    Disabled = !item.Available,
+                    CustomMinimumSize = new Vector2(250, 42),
+                };
+                button.Pressed += () => _model?.ChooseBuilding(id);
+                _buildList.AddChild(button);
+                _buildIds.Add(id);
+                _buildButtons.Add(button);
+            }
+            var deploy = new Button { Text = "DEPLOY MCV  [E]", CustomMinimumSize = new Vector2(250, 38) };
+            deploy.Pressed += () => _model?.UseAbility(HudAbility.Deploy);
+            _buildList.AddChild(deploy);
+            return;
+        }
+
+        for (var i = 0; i < items.Count; i++)
+        {
+            var item = items[i];
+            var button = _buildButtons[i];
+            var text = $"{item.Name}  ·  {item.Cost:N0}{(item.LowPower ? "  ⚡" : "")}";
+            if (button.Text != text) button.Text = text;
+            if (button.TooltipText != item.Description) button.TooltipText = item.Description;
+            var disabled = !item.Available;
+            if (button.Disabled != disabled) button.Disabled = disabled;
         }
     }
 
-    private void RebuildAbilities(HudSnapshot data)
+    private void UpdateProduction(HudSnapshot data)
     {
-        foreach (var child in _abilities.GetChildren()) child.QueueFree();
-        foreach (var (ability, label) in new[] { (HudAbility.Phase, "Q PHASE"), (HudAbility.Conscript, "C CONSCRIPT"), (HudAbility.Unload, "U UNLOAD"), (HudAbility.Teleport, "T TELEPORT"), (HudAbility.Superweapon, "G SUPERWEAPON"), (HudAbility.Deploy, "E DEPLOY") })
+        // Active queue slots: pooled and updated in place so ProgressBar updates cost nothing.
+        var queue = data.Queue;
+        while (_queueSlots.Count < queue.Count)
         {
+            var slotIndex = _queueSlots.Count;
+            var slot = new VBoxContainer { CustomMinimumSize = new Vector2(92, 46) };
+            var name = new Label { ClipText = true };
+            var progress = new ProgressBar { MinValue = 0, MaxValue = 1, ShowPercentage = false, CustomMinimumSize = new Vector2(88, 8) };
+            slot.AddChild(name);
+            slot.AddChild(progress);
+            slot.GuiInput += e => { if (e is InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true }) _model?.CancelQueue(slotIndex); };
+            _queueRow.AddChild(slot);
+            _queueSlots.Add((slot, name, progress));
+        }
+        for (var i = 0; i < _queueSlots.Count; i++)
+        {
+            var (slot, name, bar) = _queueSlots[i];
+            if (i < queue.Count)
+            {
+                var item = queue[i];
+                if (!slot.Visible) slot.Visible = true;
+                if (name.Text != item.Name) name.Text = item.Name;
+                bar.Value = Mathf.Clamp(item.Progress, 0, 1);
+            }
+            else if (slot.Visible)
+            {
+                slot.Visible = false;
+            }
+        }
+
+        // Trainable unit buttons: rebuild only when the selected factory's roster changes.
+        var units = data.TrainableUnits;
+        var sameTrain = units.Count == _trainIds.Count;
+        for (var i = 0; sameTrain && i < units.Count; i++)
+            if (units[i].Id != _trainIds[i]) sameTrain = false;
+
+        if (!sameTrain)
+        {
+            foreach (var child in _trainRow.GetChildren()) child.QueueFree();
+            _trainIds.Clear();
+            _trainButtons.Clear();
+            for (var i = 0; i < units.Count; i++)
+            {
+                var unit = units[i];
+                var unitId = unit.Id;
+                var costSuffix = unit.Cost > 0 ? $" · {unit.Cost:N0}" : "";
+                var tip = string.IsNullOrWhiteSpace(unit.Description)
+                    ? "Click to train one. Shift-click to train five."
+                    : $"{unit.Description}\nClick to train one. Shift-click to train five.";
+                var button = new Button
+                {
+                    Text = $"{unit.Name}{costSuffix}  [Shift×5]",
+                    TooltipText = tip,
+                    CustomMinimumSize = new Vector2(125, 40),
+                };
+                button.Pressed += () => _model?.RequestTrain(unitId, Input.IsKeyPressed(Key.Shift) ? 5 : 1);
+                _trainRow.AddChild(button);
+                _trainIds.Add(unitId);
+                _trainButtons.Add(button);
+            }
+        }
+    }
+
+    private void UpdateAbilities(HudSnapshot data)
+    {
+        for (var i = 0; i < AbilityDefs.Length; i++)
+        {
+            var (ability, label) = AbilityDefs[i];
             HudAbilityState? state = null;
-            foreach (var candidate in data.Abilities)
-                if (candidate.Ability == ability) { state = candidate; break; }
+            for (var j = 0; j < data.Abilities.Count; j++)
+                if (data.Abilities[j].Ability == ability) { state = data.Abilities[j]; break; }
             var detail = state == null ? "" : state.CooldownTicks > 0 ? $"  {state.CooldownTicks}" : state.ChargeTicks > 0 ? $"  CHG {state.ChargeTicks}" : "";
             if (ability == HudAbility.Superweapon && state is { IncomingStrikeTicks: > 0 }) detail += $"  IN {state.IncomingStrikeTicks}";
             if (ability == HudAbility.Superweapon && state is { BlastRadius: > 0 }) detail += $"  R{state.BlastRadius:0.#}";
-            var available = state?.Available ?? true;
-            var button = new Button { Text = label + detail, Disabled = !available, CustomMinimumSize = new Vector2(118, 34), TooltipText = label + detail };
-            button.Pressed += () => _model?.UseAbility(ability);
-            _abilities.AddChild(button);
+            var text = label + detail;
+            var disabled = !(state?.Available ?? true);
+            var button = _abilityButtons[i];
+            if (button.Text != text) { button.Text = text; button.TooltipText = text; }
+            if (button.Disabled != disabled) button.Disabled = disabled;
         }
     }
 
@@ -198,6 +319,10 @@ public partial class MiniMapControl : Control
 {
     private IReadOnlyList<HudMapUnit> _units = System.Array.Empty<HudMapUnit>();
     private IReadOnlyList<HudMapCell> _cells = System.Array.Empty<HudMapCell>();
+    private Image? _rasterImage;
+    private ImageTexture? _rasterTexture;
+    private Vector2I _rasterSize = Vector2I.Zero;
+    private int _uploadedVersion = -1;
     private Vector2I _mapSize = Vector2I.One;
     private Vector2I _cellGrid = Vector2I.One;
     private Rect2 _camera;
@@ -205,7 +330,7 @@ public partial class MiniMapControl : Control
     public System.Action<Vector2>? PanRequested { get; set; }
     public System.Action<Vector2>? OrderRequested { get; set; }
 
-    public void SetSnapshot(IReadOnlyList<HudMapCell> cells, IReadOnlyList<HudMapUnit> units, Vector2I mapSize, Rect2 cameraBounds, Vector2I cellGrid = default)
+    public void SetSnapshot(IReadOnlyList<HudMapCell> cells, IReadOnlyList<HudMapUnit> units, Vector2I mapSize, Rect2 cameraBounds, Vector2I cellGrid = default, byte[]? minimapRgba = null, int minimapVersion = 0)
     {
         _cells = cells;
         _units = units;
@@ -213,24 +338,56 @@ public partial class MiniMapControl : Control
         _cellGrid = cellGrid.X > 0 && cellGrid.Y > 0
             ? new Vector2I(Mathf.Max(1, cellGrid.X), Mathf.Max(1, cellGrid.Y)) : _mapSize;
         _camera = cameraBounds;
+
+        if (minimapRgba != null && minimapRgba.Length == _cellGrid.X * _cellGrid.Y * 4)
+        {
+            if (_rasterImage == null || _rasterSize != _cellGrid)
+            {
+                _rasterSize = _cellGrid;
+                _rasterImage = Image.CreateEmpty(_cellGrid.X, _cellGrid.Y, false, Image.Format.Rgba8);
+                _rasterTexture = ImageTexture.CreateFromImage(_rasterImage);
+                _uploadedVersion = -1;
+            }
+            if (_uploadedVersion != minimapVersion)
+            {
+                _uploadedVersion = minimapVersion;
+                _rasterImage.SetData(_cellGrid.X, _cellGrid.Y, false, Image.Format.Rgba8, minimapRgba);
+                _rasterTexture!.Update(_rasterImage);
+            }
+        }
+        else if (cells.Count > 0)
+        {
+            _rasterTexture = null;
+        }
+
         QueueRedraw();
     }
 
     public override void _Draw()
     {
         DrawRect(new Rect2(Vector2.Zero, Size), new Color(0.035f, 0.055f, 0.055f, 0.98f));
-        var cellSize = Size / new Vector2(_cellGrid.X, _cellGrid.Y);
-        foreach (var cell in _cells)
+        if (_rasterTexture != null)
         {
-            var cellRect = new Rect2(new Vector2(cell.Cell.X, cell.Cell.Y) * cellSize, cellSize + Vector2.One);
-            DrawRect(cellRect, cell.TerrainColor);
-            if (cell.Ore) DrawRect(new Rect2(cellRect.Position + cellSize * 0.3f, cellSize * 0.4f), new Color(0.94f, 0.68f, 0.21f));
-            if (cell.FogAlpha > 0) DrawRect(cellRect, new Color(0.015f, 0.02f, 0.025f, Mathf.Clamp(cell.FogAlpha, 0, 1)));
+            DrawTextureRect(_rasterTexture, new Rect2(Vector2.Zero, Size), false);
+        }
+        else if (_cells.Count > 0)
+        {
+            var cellSize = Size / new Vector2(_cellGrid.X, _cellGrid.Y);
+            foreach (var cell in _cells)
+            {
+                var cellRect = new Rect2(new Vector2(cell.Cell.X, cell.Cell.Y) * cellSize, cellSize + Vector2.One);
+                DrawRect(cellRect, cell.TerrainColor);
+                if (cell.Ore) DrawRect(new Rect2(cellRect.Position + cellSize * 0.3f, cellSize * 0.4f), new Color(0.94f, 0.68f, 0.21f));
+                if (cell.FogAlpha > 0) DrawRect(cellRect, new Color(0.015f, 0.02f, 0.025f, Mathf.Clamp(cell.FogAlpha, 0, 1)));
+            }
         }
         DrawRect(new Rect2(Vector2.Zero, Size), new Color(0.62f, 0.41f, 0.2f), false, 2);
-        foreach (var unit in _units)
+        var invMapX = Size.X / _mapSize.X;
+        var invMapY = Size.Y / _mapSize.Y;
+        for (var i = 0; i < _units.Count; i++)
         {
-            var p = new Vector2(unit.Position.X / _mapSize.X * Size.X, unit.Position.Y / _mapSize.Y * Size.Y);
+            var unit = _units[i];
+            var p = new Vector2(unit.Position.X * invMapX, unit.Position.Y * invMapY);
             DrawCircle(p, unit.Selected ? 4.0f : 2.5f, unit.Color);
             if (unit.Selected) DrawArc(p, 5, 0, Mathf.Tau, 16, Colors.White, 1.5f);
         }
@@ -272,10 +429,13 @@ public partial class PlacementGhostControl : Control
 
     public void SetPlacement(Rect2 bounds, bool valid, bool active)
     {
+        var nextVisible = active && bounds.Size.X > 0 && bounds.Size.Y > 0;
+        if (!nextVisible && !Visible) return;
+        if (nextVisible == Visible && _valid == valid && _bounds == bounds) return;
         _bounds = bounds;
         _valid = valid;
-        Visible = active && bounds.Size.X > 0 && bounds.Size.Y > 0;
-        QueueRedraw();
+        Visible = nextVisible;
+        if (nextVisible) QueueRedraw();
     }
 
     public override void _Draw()

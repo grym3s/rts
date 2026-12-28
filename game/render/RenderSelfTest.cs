@@ -59,6 +59,12 @@ public partial class RenderSelfTest : Node3D
         _renderer.CaptureSnapshot(1);
         Check(_renderer.Visibility.CellVisible(5, 5), "friendly cell visible");
         Check(!_renderer.Visibility.CellVisible(40, 5), "far enemy cell not visible");
+        var visW = _renderer.Visibility.Width;
+        Check(_renderer.Visibility.LevelsBuffer[5 * visW + 5] == 255, "packed fog byte is 255 for visible cell");
+        Check(_renderer.Visibility.LevelsBuffer[5 * visW + 40] == 0, "packed fog byte is 0 for unseen cell");
+        var verBefore = _renderer.Visibility.Version;
+        _renderer.Visibility.Rebuild(_units);
+        Check(_renderer.Visibility.Version == verBefore, "fog Version stays unchanged when visibility did not change");
         Check(_renderer.Fog.FogEnabled, "fog starts enabled");
         Check(!_renderer.Visibility.IsUnitVisible(passenger, 1), "loaded friendly passenger hidden");
         // Review regression (GRY-910): alpha must be clear for visible (0.0), dim for explored

@@ -15,7 +15,8 @@ public partial class TerrainBuilder : Node3D
     private const float BridgeHeight = 0.22f;
 
     private MeshInstance3D? _bridgeMesh;
-    private string _bridgeSignature = "";
+    private readonly List<(int Id, bool Broken, long HpRaw)> _lastBridgeState = new();
+    private bool _bridgeInitialized;
 
     /// <summary>Build the water surface plane and the bridge decks from the map. Call once at
     /// boot. The land/cliff/water-bed ground is Terrain3DBuilder's job.</summary>
@@ -43,7 +44,8 @@ public partial class TerrainBuilder : Node3D
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
         };
         AddChild(_bridgeMesh);
-        _bridgeSignature = "";
+        _bridgeInitialized = false;
+        _lastBridgeState.Clear();
         UpdateBridges(null);
     }
 
@@ -52,12 +54,31 @@ public partial class TerrainBuilder : Node3D
     public void UpdateBridges(BridgeStore? bridges)
     {
         if (_bridgeMesh == null) return;
-        var signature = "";
+        var count = bridges?.Bridges.Count ?? 0;
+        var dirty = !_bridgeInitialized || count != _lastBridgeState.Count;
+        if (!dirty && bridges != null)
+        {
+            for (var i = 0; i < count; i++)
+            {
+                var b = bridges.Bridges[i];
+                var prev = _lastBridgeState[i];
+                if (prev.Id != b.Id || prev.Broken != b.Broken || prev.HpRaw != b.Hp.Raw)
+                {
+                    dirty = true;
+                    break;
+                }
+            }
+        }
+        if (!dirty) return;
+
+        _bridgeInitialized = true;
+        _lastBridgeState.Clear();
         if (bridges != null)
-            foreach (var b in bridges.Bridges)
-                signature += $"{b.Id}:{(b.Broken ? 1 : 0)}:{b.Hp.ToDouble():F1};";
-        if (signature == _bridgeSignature) return;
-        _bridgeSignature = signature;
+            for (var i = 0; i < count; i++)
+            {
+                var b = bridges.Bridges[i];
+                _lastBridgeState.Add((b.Id, b.Broken, b.Hp.Raw));
+            }
 
         var mesh = new ImmediateMesh();
         var material = new StandardMaterial3D
@@ -96,6 +117,7 @@ public partial class TerrainBuilder : Node3D
     {
         foreach (var child in GetChildren()) child.QueueFree();
         _bridgeMesh = null;
-        _bridgeSignature = "";
+        _bridgeInitialized = false;
+        _lastBridgeState.Clear();
     }
 }

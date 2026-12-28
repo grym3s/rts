@@ -29,8 +29,15 @@ public sealed class HudSnapshot
     public IReadOnlyList<HudAbilityState> Abilities { get; init; } = Array.Empty<HudAbilityState>();
     public IReadOnlyList<HudMapUnit> MapUnits { get; init; } = Array.Empty<HudMapUnit>();
     public IReadOnlyList<HudMapCell> MapCells { get; init; } = Array.Empty<HudMapCell>();
-    /// <summary>Grid the MapCells are laid out on; zero = one cell per map cell. Larger grids
-    /// downsample terrain for cheap minimaps on big maps (units and camera rect stay in map units).</summary>
+    /// <summary>Optional packed RGBA8 minimap raster (CellGrid.X * CellGrid.Y * 4) combining
+    /// terrain, ore, and fog so MiniMapControl draws the map in one texture call instead of
+    /// tens of thousands of DrawRect calls. Null falls back to <see cref="MapCells"/>.</summary>
+    public byte[]? MinimapRgba { get; init; }
+    /// <summary>Increments whenever <see cref="MinimapRgba"/> pixel content changes.</summary>
+    public int MinimapVersion { get; init; }
+    /// <summary>Grid the MapCells / MinimapRgba are laid out on; zero = one cell per map cell.
+    /// Larger grids downsample terrain for cheap minimaps on big maps (units and camera rect stay
+    /// in map units).</summary>
     public Vector2I CellGrid { get; init; } = Vector2I.Zero;
     public Vector2I MapSize { get; init; } = Vector2I.One;
     public Rect2 CameraBounds { get; init; }

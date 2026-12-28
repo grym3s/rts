@@ -24,6 +24,7 @@ public static class Pathfinding
         // on the beach, a tank sent onto water): the nearest cell it can reach.
         if (!map.IsWalkable(goal.x, goal.y, domain)) goal = NearestOpenCell(map, goal, start, domain);
         if (start == goal) return new List<FixVec2>();
+        if (!map.CanReach(start.x, start.y, goal.x, goal.y, domain)) return null;
 
         var w = map.Width;
         var size = w * map.Height;
@@ -246,7 +247,7 @@ public static class NavigationSystem
                 var goalCell = (GameMap.CellOf(o.Target.X), GameMap.CellOf(o.Target.Y));
                 var startCell = (GameMap.CellOf(u.Position.X), GameMap.CellOf(u.Position.Y));
                 var path = Pathfinding.FindPath(map, startCell, goalCell, u.Domain);
-                if (path == null) { Console.Error.WriteLine($"UNREACHABLE u={u.Id.Value}"); orders.Remove(u.Id); continue; }
+                if (path == null) { orders.Remove(u.Id); continue; }
                 if (path.Count == 0) { orders.Remove(u.Id); continue; } // already at target
                 // goal cell reached means the raw target point, not its centre: append exact target
                 // (unless the target is inside a building: then the path ends beside it, T31)
