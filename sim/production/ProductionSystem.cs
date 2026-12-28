@@ -37,7 +37,7 @@ public static class ProductionSystem
                 case DeployCommand d: Deploy(buildings, units, map, ids, d); break;
                 case CancelProductionCommand x: Cancel(unitsCatalog, units, x, refund); break;
                 case RallyCommand r: Rally(units, r); break;
-                case SellCommand s: Sell(unitsCatalog, units, s, refund); break;
+                case SellCommand s: Sell(buildings, unitsCatalog, units, map, s, refund, events); break;
                 case SwitchCommand sw: if (units.Find(sw.Building) is { } t2 && CanSell(t2, sw.Faction)) t2.Building!.Off = !sw.On; break;
                 case ConscriptCommand k: Conscript(buildings, unitsCatalog, units, k, refund, events); break;
             }
@@ -351,8 +351,8 @@ public static class ProductionSystem
             ? unitsCatalog.Get(b.Queue[0]).BuildTicks : b.QueueHeadRemaining;
     }
 
-    /// <summary>How long a sold building still stands (3 s): it can be shot down, or captured, first.</summary>
-    public const int SellTicks = 3 * SimWorld.TicksPerSecond;
+    /// <summary>Selling a building is instant (0 delay ticks; kept as constant for back-compat).</summary>
+    public const int SellTicks = 0;
     /// <summary>Share of the price paid back for an undamaged building.</summary>
     public const int SellPercent = 50;
 
@@ -367,14 +367,20 @@ public static class ProductionSystem
     public static int SellRefund(BuildingCatalog buildings, Unit u) =>
         (int)((long)buildings.Get(u.Building!.Id).Cost * SellPercent / 100 * Math.Min(u.Hp.Raw, u.MaxHp.Raw) / u.MaxHp.Raw);
 
-    private static void Sell(UnitCatalog unitsCatalog, UnitStore units, SellCommand s, TryOp refund)
+    private static void Sell(BuildingCatalog buildings, UnitCatalog unitsCatalog, UnitStore units, Rts.Sim.World.GameMap map,
+        SellCommand s, TryOp refund, SimWorld? events)
     {
         if (units.Find(s.Building) is not { } u || !CanSell(u, s.Faction)) return;
         var b = u.Building!;
         foreach (var q in b.Queue) refund(u.Faction, unitsCatalog.Get(q).Cost);
         b.Queue.Clear();
         b.QueueHeadRemaining = 0;
-        b.SellLeft = SellTicks;
+        var paid = SellRefund(buildings, u);
+        refund(u.Faction, paid);
+        b.SellLeft = 1; // signals TransportSystem to eject garrison/tunnel crew alive this tick
+        u.Hp = Fix64.Zero; // removed at cleanup this tick without a death event
+        map.ReleaseStructures(owner => units.Find(new EntityId(owner)) is not { } bu || bu.Hp.Raw <= 0);
+        events?.Emit(SimEventKind.Sold, u.Id, EntityId.None, Fix64.FromInt(paid), u.Faction);
     }
 
     private static void Rally(UnitStore units, RallyCommand r)

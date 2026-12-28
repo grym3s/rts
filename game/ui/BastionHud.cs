@@ -57,6 +57,7 @@ public partial class BastionHud : Node
     private readonly Dictionary<string, string> _icons = new(); // design item name -> svg path
     private Dictionary<int, Known>? _known;
     private readonly HashSet<int> _outAnnounced = new();
+    private readonly HashSet<int> _soldIds = new();
     private List<int> _shownIds = new();
     private EntityId _garrisonHolderId = EntityId.None;
     private EntityId _buildHolderId = EntityId.None;
@@ -350,10 +351,7 @@ public partial class BastionHud : Node
         {
             if (what == HudAbility.Sell)
             {
-                var refund = eligible.Sum(u => ProductionSystem.SellRefund(Bridge.Buildings, u));
-                var label = eligible.Count == 1 ? NameOf(eligible[0]) : $"{eligible.Count} buildings";
                 Bridge.Model.UseAbility(HudAbility.Sell);
-                Say($"Selling {label} (+{refund:N0} credits)");
             }
             else if (what == HudAbility.Power)
             {
@@ -402,10 +400,7 @@ public partial class BastionHud : Node
             return;
         }
         if (target.Building.SellLeft > 0) return;
-        var refund = ProductionSystem.SellRefund(Bridge.Buildings, target);
-        if (Bridge.SellBuilding(target))
-            Say($"Selling {NameOf(target)} (+{refund:N0} credits)");
-        else
+        if (!Bridge.SellBuilding(target))
             Say($"{NameOf(target)} cannot be sold", "danger");
     }
 
@@ -874,7 +869,8 @@ public partial class BastionHud : Node
                 else if (!before && k.Done) Say(k.IsBuilding ? $"{k.Name} captured" : $"{k.Name} ready", "good");
             }
             foreach (var (id, k) in _known)
-                if (k.IsBuilding && !now.ContainsKey(id)) Say(k.Selling ? $"{k.Name} sold" : $"{k.Name} lost", k.Selling ? "info" : "danger");
+                if (k.IsBuilding && !now.ContainsKey(id) && !_soldIds.Remove(id))
+                    Say(k.Selling ? $"{k.Name} sold" : $"{k.Name} lost", k.Selling ? "info" : "danger");
         }
         _known = now;
         foreach (var f in Bridge.Match.Factions)
@@ -888,7 +884,9 @@ public partial class BastionHud : Node
         {
             if (e.Kind == SimEventKind.Sold && e.Faction == Player)
             {
-                Say($"+{e.Amount.ToIntFloor():N0} credits refunded", "good");
+                _soldIds.Add(e.Subject.Value);
+                var label = _known != null && _known.TryGetValue(e.Subject.Value, out var soldKnown) ? soldKnown.Name : "Building";
+                Say($"{label} sold (+{e.Amount.ToIntFloor():N0} credits)", "good");
                 Bridge.Refresh();
                 continue;
             }

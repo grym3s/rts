@@ -13,18 +13,13 @@ public class SellTests
     private static SwitchCommand Switch(Arena a, Unit b, int faction, bool on) => new(a.W.Tick, faction, b.Id, on);
 
     [Fact]
-    public void A_sold_building_pays_half_goes_in_three_seconds_and_frees_its_ground()
+    public void A_sold_building_pays_half_immediately_and_frees_its_ground()
     {
         var a = new Arena();
         a.Building("coalition-reactor", 0, 30, 30);
         var b = a.Building("coalition-refinery", 0, 20, 20);
         var before = a.M.Econ.Credits(0);
         a.Step(Sell(a, b, 0));
-        a.Run(ProductionSystem.SellTicks - 2);
-        Assert.NotNull(a.M.Units.Find(b.Id));
-        Assert.Equal(before, a.M.Econ.Credits(0));
-        Assert.False(a.M.Map.IsWalkable(20, 20));
-        a.Run(3);
         Assert.Null(a.M.Units.Find(b.Id));
         Assert.Equal(before + Price(a, "coalition-refinery") / 2, a.M.Econ.Credits(0));
         Assert.True(a.M.Map.IsWalkable(20, 20));
@@ -33,18 +28,16 @@ public class SellTests
     }
 
     [Fact]
-    public void A_damaged_building_pays_less_and_one_shot_down_first_pays_nothing()
+    public void A_damaged_building_pays_less_and_a_destroyed_one_pays_nothing()
     {
         var a = new Arena();
         a.Building("coalition-reactor", 0, 30, 30);
         var half = a.Building("coalition-barracks", 0, 20, 20);
         half.Hp = half.MaxHp / Fix64.FromInt(2);
         var lost = a.Building("coalition-barracks", 0, 10, 10);
+        lost.Hp = Fix64.Zero;
         var before = a.M.Econ.Credits(0);
         a.Step(Sell(a, half, 0), Sell(a, lost, 0));
-        a.Run(20);
-        lost.Hp = Fix64.Zero;
-        a.Run(ProductionSystem.SellTicks);
         Assert.Equal(before + Price(a, "coalition-barracks") / 4, a.M.Econ.Credits(0));
     }
 
@@ -59,14 +52,13 @@ public class SellTests
         a.Step(Sell(a, theirs, 0), Sell(a, site, 0), Sell(a, rig, 0), Switch(a, theirs, 0, false), Switch(a, rig, 0, false));
         foreach (var u in new[] { theirs, site, rig })
         {
-            Assert.Equal(0, u.Building!.SellLeft);
-            Assert.False(u.Building.Off);
+            Assert.True(u.Hp.Raw > 0);
+            Assert.False(u.Building!.Off);
         }
-        a.Step(Sell(a, theirs, 1));
-        a.Run(10);
-        var left = theirs.Building!.SellLeft;
-        a.Step(Sell(a, theirs, 1));
-        Assert.Equal(left - 1, theirs.Building.SellLeft);
+        var before = a.M.Econ.Credits(1);
+        a.Step(Sell(a, theirs, 1), Sell(a, theirs, 1));
+        Assert.Null(a.M.Units.Find(theirs.Id));
+        Assert.Equal(before + Price(a, "hegemony-furnace") / 2, a.M.Econ.Credits(1));
     }
 
     [Fact]
@@ -85,17 +77,15 @@ public class SellTests
         a.Step(new TrainCommand(a.W.Tick, 1, hall.Id, "conscript"), new TrainCommand(a.W.Tick, 1, hall.Id, "conscript"));
         Assert.True(a.M.Econ.Credits(1) < before);
         a.Step(Sell(a, hall, 1), Sell(a, bunker, 1));
-        Assert.Equal(before, a.M.Econ.Credits(1));
+        Assert.Equal(before + Price(a, "hegemony-conscription-hall") / 2 + Price(a, "hegemony-bunker") / 2, a.M.Econ.Credits(1));
         Assert.Equal(EntityId.None, man.Inside);
-        a.Step(new LoadCommand(a.W.Tick, 1, new[] { man.Id }, bunker.Id)); // too late to get back in
-        a.Run(ProductionSystem.SellTicks + 2);
         Assert.True(man.Hp.Raw > 0);
-        Assert.Equal(EntityId.None, man.Inside);
         Assert.Null(a.M.Units.Find(hall.Id));
+        Assert.Null(a.M.Units.Find(bunker.Id));
     }
 
     [Fact]
-    public void A_captured_building_is_no_longer_for_sale()
+    public void A_captured_building_can_be_sold_by_its_new_owner()
     {
         var a = new Arena();
         var b = a.Building("hegemony-furnace", 1, 20, 20);
@@ -103,12 +93,11 @@ public class SellTests
         var eng = a.Unit("engineer", 0, 23.5, 20.5);
         a.Step(Switch(a, b, 1, false));
         a.Step(new CaptureCommand(a.W.Tick, 0, new[] { eng.Id }, b.Id));
-        a.Step(Sell(a, b, 1));
-        a.RunUntil(() => b.Faction == 0, ProductionSystem.SellTicks);
+        a.RunUntil(() => b.Faction == 0, 200);
         Assert.Equal(0, b.Faction);
-        a.Run(ProductionSystem.SellTicks * 2);
-        Assert.NotNull(a.M.Units.Find(b.Id));
         Assert.True(b.Building!.Working);
+        a.Step(Sell(a, b, 1)); // old owner can no longer sell it
+        Assert.NotNull(a.M.Units.Find(b.Id));
     }
 
     [Fact]

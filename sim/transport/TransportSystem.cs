@@ -92,7 +92,7 @@ public static class TransportSystem
 
         // a holder being sold lets everyone out (a tunnel's crew moves to another tunnel, if there is one)
         foreach (var h in units.Units)
-            if (h.Building is { SellLeft: > 0 } && h.Ability.Holds && h.Hp.Raw > 0)
+            if (h.Building is { SellLeft: > 0 } && h.Ability.Holds)
             {
                 if (h.Ability.Tunnel && OtherTunnel(units, h.Faction) is { } next)
                 {
