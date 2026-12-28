@@ -65,6 +65,8 @@ public partial class Main : Node3D
     private bool _lowPower;
 
     // --fps-test <seconds> frame measurement
+    private const double MaxFrameDelta = 0.1;
+    private const int MaxSimStepsPerFrame = 3;
     private double _fpsTestRemaining = -1;
     private double _warmup;
     private readonly List<double> _frameMs = new();
@@ -73,6 +75,7 @@ public partial class Main : Node3D
     private MatchWorld _world = null!;
     /// <summary>A person is playing: the match waits for their side, then every other side gets a computer player.</summary>
     private bool _skirmish;
+    private bool _shotsEnabled;
 
     public override void _Ready()
     {
@@ -146,6 +149,11 @@ public partial class Main : Node3D
             },
         };
         AddChild(_renderer);
+        // Seed initial snapshot so frame 0 renders immediately and tick 1 interpolates cleanly.
+        _renderer.CaptureSnapshot(_sim.Tick);
+        _terrain.UpdateBridges(_bridges);
+        _veins.Update(_econ.Veins);
+        _bridgeVisuals.Update(_bridges, _map);
 
         _audio = new RtsAudioController { Name = "Audio" };
         AddChild(_audio);
@@ -234,7 +242,7 @@ public partial class Main : Node3D
 
         var args = OS.GetCmdlineUserArgs();
         if (args.Any(a => a == "--smoke")) RunSmoke();
-        if (args.Any(a => a == "--shots")) StartShots();
+        if (args.Any(a => a == "--shots")) { _shotsEnabled = true; StartShots(); }
         var fpsAt = args.ToList();
         var at = fpsAt.IndexOf("--fps-test");
         if (at >= 0 && at + 1 < fpsAt.Count && double.TryParse(fpsAt[at + 1], out var seconds))
@@ -339,12 +347,14 @@ public partial class Main : Node3D
         sorted.Sort();
         var avg = _frameMs.Average();
         var p95 = sorted[System.Math.Min(sorted.Count - 1, (int)(sorted.Count * 0.95))];
+        var p99 = sorted[System.Math.Min(sorted.Count - 1, (int)(sorted.Count * 0.99))];
+        var max = sorted[^1];
         GD.Print($"FPS_TEST scenario={_scenarioId} units={_units.Units.Count} frames={_frameMs.Count} " +
-            $"fps_avg={1000.0 / avg:F1} fps_min={1000.0 / sorted[^1]:F1} frame_ms_avg={avg:F2} " +
-            $"frame_ms_p95={p95:F2} sim_ms_step={_simMs:F2} sim_step_ms={_stepMs:F2} snapshot_ms={_snapMs:F2} " +
+            $"fps_avg={1000.0 / avg:F1} fps_min={1000.0 / max:F1} frame_ms_avg={avg:F2} " +
+            $"frame_ms_p95={p95:F2} frame_ms_p99={p99:F2} frame_ms_max={max:F2} sim_ms_step={_simMs:F2} sim_step_ms={_stepMs:F2} snapshot_ms={_snapMs:F2} " +
             $"post_ms={RenderProbe.PostMs:F2} audio_ms={RenderProbe.AudioMs:F2} diffs_ms={RenderProbe.DiffsMs:F2} " +
             $"prune_ms={RenderProbe.PruneMs:F2} terrain_ms={RenderProbe.TerrainMs:F2} veins_ms={RenderProbe.VeinsMs:F2} " +
-            $"bridges_ms={RenderProbe.WorldMs:F2} renderer_ms={RenderProbe.RendererMs:F2} fx_ms={RenderProbe.FxMs:F2} tick={_sim.Tick}");
+            $"bridges_ms={RenderProbe.WorldMs:F2} renderer_ms={RenderProbe.RendererMs:F2} fx_ms={RenderProbe.FxMs:F2} hud_ms={RenderProbe.HudMs:F2} tick={_sim.Tick}");
         GetTree().Quit();
     }
 
@@ -400,6 +410,9 @@ public partial class Main : Node3D
             LightColor = new Color(1.0f, 0.91f, 0.77f),
             LightEnergy = 1.25f,
             ShadowEnabled = true,
+            // 2-split PSSM capped to RTS camera range halves shadow-pass GPU cost on mid-range GPUs.
+            DirectionalShadowMode = DirectionalLight3D.ShadowMode.Parallel2Splits,
+            DirectionalShadowMaxDistance = 150.0f,
         });
     }
 
@@ -540,57 +553,69 @@ public partial class Main : Node3D
 
     public override void _Process(double delta)
     {
-        if (_shotFrame >= 0 && OS.GetCmdlineUserArgs().Any(a => a == "--shots")) ShotStep();
+        if (_shotsEnabled) ShotStep();
         var sw = Stopwatch.StartNew();
         var stepSw = new Stopwatch();
         var snapSw = new Stopwatch();
         var audioSw = new Stopwatch();
         const double step = 1.0 / SimWorld.TicksPerSecond;
-        _accumulator += delta * _speed;
+        // Clamp frame delta and cap fixed sub-steps per frame so a transient spike cannot snowball
+        // into a multi-tick catch-up hitch.
+        _accumulator += System.Math.Min(delta, MaxFrameDelta) * _speed;
         if (_lineup) _accumulator = 0; // a display stand: the sim never steps, so nothing fights
         if (_skirmish && _bridge.WaitingForFaction) _accumulator = 0; // the match starts when the player has a side
-        while (_accumulator >= step)
+        var steps = 0;
+        while (_accumulator >= step && steps < MaxSimStepsPerFrame)
         {
+            steps++;
+            _accumulator -= step;
+            var isLastStep = _accumulator < step || steps == MaxSimStepsPerFrame;
             stepSw.Start();
             _sim.Step(_outbox);
             _outbox.Clear();
             stepSw.Stop();
+
             snapSw.Start();
-            _renderer.CaptureSnapshot(_sim.Tick);
+            _renderer.CaptureSnapshot(_sim.Tick, refreshFog: isLastStep);
             snapSw.Stop();
+
             audioSw.Start();
             _audio.OnSimEvents(_renderer.NoticedEvents); // once a step: a frame may show the same step again
             _bastion?.OnSimEvents(_renderer.NoticedEvents);
             audioSw.Stop();
-            _accumulator -= step;
         }
+        if (_accumulator >= step) _accumulator %= step;
+
         _stepMs = _stepMs * 0.9 + stepSw.Elapsed.TotalMilliseconds * 0.1;
         _snapMs = _snapMs * 0.9 + snapSw.Elapsed.TotalMilliseconds * 0.1;
-        stepSw.Reset();
-        snapSw.Reset();
         RenderProbe.Ema(ref RenderProbe.AudioMs, audioSw.Elapsed.TotalMilliseconds);
-        var seg = Stopwatch.StartNew();
-        AudioDiffs();
-        RenderProbe.Ema(ref RenderProbe.DiffsMs, seg.Elapsed.TotalMilliseconds);
-        seg.Restart();
-        _selection.Prune(id => _units.Find(new EntityId(id)) != null);
-        RenderProbe.Ema(ref RenderProbe.PruneMs, seg.Elapsed.TotalMilliseconds);
-        seg.Restart();
-        _terrain.UpdateBridges(_bridges);
-        RenderProbe.Ema(ref RenderProbe.TerrainMs, seg.Elapsed.TotalMilliseconds);
-        seg.Restart();
-        _veins.Update(_econ.Veins);
-        RenderProbe.Ema(ref RenderProbe.VeinsMs, seg.Elapsed.TotalMilliseconds);
-        seg.Restart();
-        _bridgeVisuals.Update(_bridges, _map);
-        RenderProbe.Ema(ref RenderProbe.WorldMs, seg.Elapsed.TotalMilliseconds);
-        seg.Stop();
-        RenderProbe.Ema(ref RenderProbe.PostMs,
-            RenderProbe.AudioMs + RenderProbe.DiffsMs + RenderProbe.PruneMs
-            + RenderProbe.TerrainMs + RenderProbe.VeinsMs + RenderProbe.WorldMs);
+
+        // Sim-driven world/UI diffs only change on ticks (20 Hz), never between render frames.
+        if (steps > 0)
+        {
+            var seg = Stopwatch.StartNew();
+            AudioDiffs();
+            RenderProbe.Ema(ref RenderProbe.DiffsMs, seg.Elapsed.TotalMilliseconds);
+            seg.Restart();
+            _selection.Prune(id => _units.Find(new EntityId(id)) != null);
+            RenderProbe.Ema(ref RenderProbe.PruneMs, seg.Elapsed.TotalMilliseconds);
+            seg.Restart();
+            _terrain.UpdateBridges(_bridges);
+            RenderProbe.Ema(ref RenderProbe.TerrainMs, seg.Elapsed.TotalMilliseconds);
+            seg.Restart();
+            _veins.Update(_econ.Veins);
+            RenderProbe.Ema(ref RenderProbe.VeinsMs, seg.Elapsed.TotalMilliseconds);
+            seg.Restart();
+            _bridgeVisuals.Update(_bridges, _map);
+            RenderProbe.Ema(ref RenderProbe.WorldMs, seg.Elapsed.TotalMilliseconds);
+            seg.Stop();
+            RenderProbe.Ema(ref RenderProbe.PostMs,
+                RenderProbe.AudioMs + RenderProbe.DiffsMs + RenderProbe.PruneMs
+                + RenderProbe.TerrainMs + RenderProbe.VeinsMs + RenderProbe.WorldMs);
+        }
         sw.Stop();
         _simMs = _simMs * 0.9 + sw.Elapsed.TotalMilliseconds * 0.1;
-        DrawAlpha = _accumulator / step;
+        DrawAlpha = System.Math.Clamp(_accumulator / step, 0.0, 1.0);
         if (delta > 0) _fps = _fps * 0.9 + (1.0 / delta) * 0.1;
 
         if (_overlay.StatsEnabled)

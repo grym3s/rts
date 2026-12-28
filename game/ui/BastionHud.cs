@@ -58,7 +58,11 @@ public partial class BastionHud : Node
     private Dictionary<int, Known>? _known;
     private readonly HashSet<int> _outAnnounced = new();
     private List<int> _shownIds = new();
+    private Image? _mapImage;
     private ImageTexture? _mapTexture;
+    private byte[]? _mapPixels;
+    private Vector2I _mapRasterSize = Vector2I.Zero;
+    private int _mapUploadedVersion = -1;
     private string _armedShown = "?";
     private string _disabledShown = "?";
     private double _alertLeft;
@@ -348,20 +352,61 @@ public partial class BastionHud : Node
     private void ShowMap(HudSnapshot data)
     {
         var grid = data.CellGrid;
-        var width = Math.Max(grid.X, (int)Math.Round(grid.Y * 352.0 / 274.0)); // the panel's shape
-        var left = (width - grid.X) / 2;
-        var pixels = new byte[width * grid.Y * 3];
-        var unseen = new Color(0.03f, 0.05f, 0.08f);
-        for (var i = 0; i < pixels.Length; i += 3) Paint(pixels, i, unseen);
-        foreach (var cell in data.MapCells)
-            Paint(pixels, (cell.Cell.Y * width + cell.Cell.X + left) * 3, (cell.Ore ? new Color(0.85f, 0.66f, 0.25f) : cell.TerrainColor).Lerp(unseen, cell.FogAlpha * 0.7f));
-        var image = Image.CreateFromData(width, grid.Y, false, Image.Format.Rgb8, pixels);
-        if (_mapTexture == null)
+        if (grid.X > 0 && grid.Y > 0)
         {
-            _mapTexture = ImageTexture.CreateFromImage(image);
-            _hud.Call("set_minimap_live", _mapTexture, new Rect2((float)left / width, 0, (float)grid.X / width, 1));
+            var width = Math.Max(grid.X, (int)Math.Round(grid.Y * 352.0 / 274.0)); // the panel's shape
+            var left = (width - grid.X) / 2;
+            var hasRaster = data.MinimapRgba != null && data.MinimapRgba.Length == grid.X * grid.Y * 4;
+            var sizeChanged = _mapImage == null || _mapRasterSize.X != width || _mapRasterSize.Y != grid.Y;
+            if (sizeChanged || !hasRaster || _mapUploadedVersion != data.MinimapVersion)
+            {
+                var needed = width * grid.Y * 3;
+                if (_mapPixels == null || _mapPixels.Length != needed)
+                {
+                    _mapPixels = new byte[needed];
+                    var unseen = new Color(0.03f, 0.05f, 0.08f);
+                    for (var i = 0; i < _mapPixels.Length; i += 3) Paint(_mapPixels, i, unseen);
+                }
+                if (hasRaster)
+                {
+                    var rgba = data.MinimapRgba!;
+                    for (var gy = 0; gy < grid.Y; gy++)
+                    {
+                        var srcRow = gy * grid.X * 4;
+                        var dstRow = (gy * width + left) * 3;
+                        for (var gx = 0; gx < grid.X; gx++)
+                        {
+                            var s = srcRow + gx * 4;
+                            var d = dstRow + gx * 3;
+                            _mapPixels[d] = rgba[s];
+                            _mapPixels[d + 1] = rgba[s + 1];
+                            _mapPixels[d + 2] = rgba[s + 2];
+                        }
+                    }
+                    _mapUploadedVersion = data.MinimapVersion;
+                }
+                else
+                {
+                    var unseen = new Color(0.03f, 0.05f, 0.08f);
+                    for (var i = 0; i < _mapPixels.Length; i += 3) Paint(_mapPixels, i, unseen);
+                    foreach (var cell in data.MapCells)
+                        Paint(_mapPixels, (cell.Cell.Y * width + cell.Cell.X + left) * 3, (cell.Ore ? new Color(0.85f, 0.66f, 0.25f) : cell.TerrainColor).Lerp(unseen, cell.FogAlpha * 0.7f));
+                }
+
+                if (sizeChanged)
+                {
+                    _mapRasterSize = new Vector2I(width, grid.Y);
+                    _mapImage = Image.CreateFromData(width, grid.Y, false, Image.Format.Rgb8, _mapPixels);
+                    _mapTexture = ImageTexture.CreateFromImage(_mapImage);
+                    _hud.Call("set_minimap_live", _mapTexture, new Rect2((float)left / width, 0, (float)grid.X / width, 1));
+                }
+                else
+                {
+                    _mapImage!.SetData(width, grid.Y, false, Image.Format.Rgb8, _mapPixels);
+                    _mapTexture!.Update(_mapImage);
+                }
+            }
         }
-        else _mapTexture.Update(image);
 
         var size = new Vector2(data.MapSize.X, data.MapSize.Y);
         Vector2 At(Unit u) => new Vector2((float)u.Position.X.ToDouble(), (float)u.Position.Y.ToDouble()) / size;

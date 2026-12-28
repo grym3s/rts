@@ -38,36 +38,58 @@ internal sealed class CombatFeedback
         _toppleGhosts = new Batch(parent, new CapsuleMesh { Radius = 0.28f, Height = 1.35f }, RenderMaterials.Tinted(true), MaxTopples, shadows: false);
     }
 
+    private int _tracerOverwrite;
+    private int _muzzleOverwrite;
+    private int _sparkOverwrite;
+    private int _explosionOverwrite;
+    private int _toppleOverwrite;
+
     public void Tracer(Vector3 from, Vector3 to, Color tint)
     {
-        if (_tracers.Count >= MaxTracers) _tracers.RemoveAt(0);
-        _tracers.Add((from, to, tint, TracerLife));
+        var item = (from, to, tint, TracerLife);
+        if (_tracers.Count < MaxTracers) _tracers.Add(item);
+        else { _tracers[_tracerOverwrite % MaxTracers] = item; _tracerOverwrite++; }
     }
 
     public void MuzzleFlash(Vector3 at, Vector3 dir)
     {
-        if (_muzzles.Count >= MaxTracers) { _muzzles.RemoveAt(0); _muzzleDirs.RemoveAt(0); }
-        _muzzles.Add((at, MuzzleLife));
-        _muzzleDirs.Add(dir == Vector3.Zero ? Vector3.Forward : dir);
+        var d = dir == Vector3.Zero ? Vector3.Forward : dir;
+        if (_muzzles.Count < MaxTracers) { _muzzles.Add((at, MuzzleLife)); _muzzleDirs.Add(d); }
+        else
+        {
+            var idx = _muzzleOverwrite++ % MaxTracers;
+            _muzzles[idx] = (at, MuzzleLife);
+            _muzzleDirs[idx] = d;
+        }
     }
 
     public void HitSpark(Vector3 at)
     {
-        if (_sparks.Count >= 128) _sparks.RemoveAt(0);
-        _sparks.Add((at, SparkLife));
+        var item = (at, SparkLife);
+        if (_sparks.Count < 128) _sparks.Add(item);
+        else { _sparks[_sparkOverwrite++ % 128] = item; }
     }
 
     /// <summary>White-hot core swells, cools to grey and rises; a flat shock ring runs outward.</summary>
     public void Explosion(Vector3 at, float radius)
     {
-        if (_explosions.Count >= MaxExplosions) _explosions.RemoveAt(0);
-        _explosions.Add((at, Mathf.Max(0.5f, radius), 0));
+        var item = (at, Mathf.Max(0.5f, radius), 0.0);
+        if (_explosions.Count < MaxExplosions) _explosions.Add(item);
+        else { _explosions[_explosionOverwrite++ % MaxExplosions] = item; }
     }
 
     public void DeathTopple(Vector3 at, float yaw, Color tint)
     {
-        if (_topples.Count >= MaxTopples) _topples.RemoveAt(0);
-        _topples.Add((at, yaw, tint, 0));
+        var item = (at, yaw, tint, 0.0);
+        if (_topples.Count < MaxTopples) _topples.Add(item);
+        else { _topples[_toppleOverwrite++ % MaxTopples] = item; }
+    }
+
+    private static void SwapRemoveAt<T>(List<T> list, int index)
+    {
+        var last = list.Count - 1;
+        if (index != last) list[index] = list[last];
+        list.RemoveAt(last);
     }
 
     /// <summary>Advance ages, drop expired effects, redraw the live ones into the batches.</summary>
@@ -77,33 +99,33 @@ internal sealed class CombatFeedback
         {
             var t = _tracers[i];
             t.Ttl -= delta;
-            if (t.Ttl <= 0) _tracers.RemoveAt(i); else _tracers[i] = t;
+            if (t.Ttl <= 0) SwapRemoveAt(_tracers, i); else _tracers[i] = t;
         }
         for (var i = _muzzles.Count - 1; i >= 0; i--)
         {
             var m = _muzzles[i];
             m.Ttl -= delta;
-            if (m.Ttl <= 0) { _muzzles.RemoveAt(i); _muzzleDirs.RemoveAt(i); }
+            if (m.Ttl <= 0) { SwapRemoveAt(_muzzles, i); SwapRemoveAt(_muzzleDirs, i); }
             else _muzzles[i] = m;
         }
         for (var i = _sparks.Count - 1; i >= 0; i--)
         {
             var s = _sparks[i];
             s.Ttl -= delta;
-            if (s.Ttl <= 0) _sparks.RemoveAt(i); else _sparks[i] = s;
+            if (s.Ttl <= 0) SwapRemoveAt(_sparks, i); else _sparks[i] = s;
         }
         for (var i = _explosions.Count - 1; i >= 0; i--)
         {
             var e = _explosions[i];
             e.Age += delta;
-            if (e.Age >= ExplosionLife) _explosions.RemoveAt(i);
+            if (e.Age >= ExplosionLife) SwapRemoveAt(_explosions, i);
             else _explosions[i] = e;
         }
         for (var i = _topples.Count - 1; i >= 0; i--)
         {
             var t = _topples[i];
             t.Age += delta;
-            if (t.Age >= ToppleLife) _topples.RemoveAt(i);
+            if (t.Age >= ToppleLife) SwapRemoveAt(_topples, i);
             else _topples[i] = t;
         }
 

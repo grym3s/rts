@@ -304,4 +304,30 @@ public class NavigationTests
         for (var i = 0; i < ha.Count; i++) Assert.Equal(ha[i], hb[i]);
         Assert.Equal(wa.Tick, wb.Tick);
     }
+
+    [Fact]
+    public void CanReach_tracks_walls_bridges_and_domains()
+    {
+        var map = new GameMap(12, 12);
+        // Split land with a vertical river at x=5 and a single bridge at (5,5)
+        for (var y = 0; y < 12; y++)
+            map.SetTerrain(5, y, y == 5 ? Terrain.Bridge : Terrain.Water);
+
+        Assert.True(map.CanReach(1, 5, 9, 5, MoveDomain.Land));
+        Assert.NotNull(Pathfinding.FindPath(map, (1, 5), (9, 5), MoveDomain.Land));
+
+        // Collapse bridge -> land regions split immediately; naval & hover & air still pass
+        var bridge = new[] { (5, 5) };
+        map.SetBridgeIntact(bridge, intact: false);
+        Assert.False(map.CanReach(1, 5, 9, 5, MoveDomain.Land));
+        Assert.Null(Pathfinding.FindPath(map, (1, 5), (9, 5), MoveDomain.Land));
+        Assert.True(map.CanReach(5, 1, 5, 9, MoveDomain.Naval));
+        Assert.True(map.CanReach(1, 5, 9, 5, MoveDomain.Hover));
+        Assert.True(map.CanReach(1, 5, 9, 5, MoveDomain.Air));
+
+        // Repair bridge -> land reconnects immediately
+        map.SetBridgeIntact(bridge, intact: true);
+        Assert.True(map.CanReach(1, 5, 9, 5, MoveDomain.Land));
+        Assert.NotNull(Pathfinding.FindPath(map, (1, 5), (9, 5), MoveDomain.Land));
+    }
 }

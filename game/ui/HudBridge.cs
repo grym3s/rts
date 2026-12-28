@@ -59,10 +59,11 @@ public partial class HudBridge : Node
         _catcher.Visible = false;
     }
 
-    /// <summary>Publish on the next frame instead of waiting out the half second.</summary>
+    /// <summary>Publish on the next frame instead of waiting out the interval.</summary>
     public void Refresh() => _sincePublish = PublishInterval;
 
-    private const double PublishInterval = 0.5;
+    private const double PublishInterval = 0.2;
+    private const int MinimapDownsample = 2;
     private double _sincePublish;
     private bool _factionChosen;
     private HudFaction _selectedFaction = HudFaction.Coalition;
@@ -75,6 +76,18 @@ public partial class HudBridge : Node
     private int _lastCredits;
     private double _lastCreditsAge = 1.0;
     private double _creditsPerSecond;
+
+    // Reusable buffers to avoid per-publish GC allocations on the 5 Hz HUD tick.
+    private readonly List<Unit> _selectedScratch = new();
+    private readonly List<Unit> _ownScratch = new();
+    private readonly List<Unit> _ownSelectedScratch = new();
+    private readonly HashSet<int> _selectedIdScratch = new();
+    private readonly Vector2[] _viewportCorners = new Vector2[4];
+    private byte[]? _minimapBaseRgba;
+    private byte[]? _minimapRgba;
+    private int _minimapBaseEpoch = -1;
+    private int _minimapFogVersion = -1;
+    private int _minimapVersion;
 
     public override void _Ready()
     {
@@ -110,7 +123,10 @@ public partial class HudBridge : Node
         if (_sincePublish < PublishInterval) return;
         var dt = _sincePublish;
         _sincePublish = 0;
+        var sw = System.Diagnostics.Stopwatch.StartNew();
         Model.Publish(BuildSnapshot(dt));
+        sw.Stop();
+        RenderProbe.Ema(ref RenderProbe.HudMs, sw.Elapsed.TotalMilliseconds);
     }
 
     // --- snapshot building ---
@@ -124,20 +140,52 @@ public partial class HudBridge : Node
             _lastCredits = credits;
             _lastCreditsAge = 0;
         }
-        var selected = SelectedIds().Select(id => Units.Find(new EntityId(id)))
-            .Where(u => u != null).Select(u => u!).ToList();
-        var own = Units.Units.Where(u => u.Faction == PlayerFaction && u.Hp.Raw > 0).ToList();
+
+        _selectedScratch.Clear();
+        _ownSelectedScratch.Clear();
+        _selectedIdScratch.Clear();
+        foreach (var id in SelectedIds())
+        {
+            _selectedIdScratch.Add(id);
+            var u = Units.Find(new EntityId(id));
+            if (u == null) continue;
+            _selectedScratch.Add(u);
+            if (u.Faction == PlayerFaction) _ownSelectedScratch.Add(u);
+        }
+
+        _ownScratch.Clear();
+        var survivingUnits = 0;
+        var survivingBuildings = 0;
+        var allUnits = Units.Units;
+        for (var i = 0; i < allUnits.Count; i++)
+        {
+            var u = allUnits[i];
+            if (u.Faction != PlayerFaction || u.Hp.Raw <= 0) continue;
+            _ownScratch.Add(u);
+            if (u.Building == null) survivingUnits++;
+            else survivingBuildings++;
+        }
 
         var buildings = new List<HudBuildOption>();
         foreach (var bp in Buildings.All.Where(b => b.Faction == PlayerFaction).OrderBy(b => b.Cost))
         {
-            var prereqOk = bp.Prereq == null || own.Any(u => u.Building?.Id == bp.Prereq);
+            var prereqOk = bp.Prereq == null;
+            if (!prereqOk)
+                for (var i = 0; i < _ownScratch.Count; i++)
+                    if (_ownScratch[i].Building?.Id == bp.Prereq) { prereqOk = true; break; }
             buildings.Add(new HudBuildOption(bp.Id, bp.Name.Length > 0 ? bp.Name : bp.Id, bp.Description,
                 bp.Cost, prereqOk && credits >= bp.Cost, Power.IsLowPower(PlayerFaction) && bp.Power < 0));
         }
 
-        var queueBuilding = selected.FirstOrDefault(u => u.Faction == PlayerFaction && u.Building is { Queue.Count: > 0 })
-            ?? own.FirstOrDefault(u => u.Building is { Queue.Count: > 0 });
+        Unit? queueBuilding = null;
+        for (var i = 0; i < _selectedScratch.Count; i++)
+            if (_selectedScratch[i].Faction == PlayerFaction && _selectedScratch[i].Building is { Queue.Count: > 0 })
+            { queueBuilding = _selectedScratch[i]; break; }
+        if (queueBuilding == null)
+            for (var i = 0; i < _ownScratch.Count; i++)
+                if (_ownScratch[i].Building is { Queue.Count: > 0 })
+                { queueBuilding = _ownScratch[i]; break; }
+
         var queue = new List<HudQueueItem>();
         if (queueBuilding?.Building is { } qb)
             for (var i = 0; i < qb.Queue.Count; i++)
@@ -149,25 +197,24 @@ public partial class HudBridge : Node
                 queue.Add(new HudQueueItem(p.Name.Length > 0 ? p.Name : p.Id, progress));
             }
 
-        var trainBuilding = selected.FirstOrDefault(CanTrain) ?? own.FirstOrDefault(CanTrain);
-        var trainable = trainBuilding?.Building is { } tb
-            ? UnitCatalog.All.Where(p => UnitCatalog.Builds(tb.Id, p.Id))
-                .Select(p => new HudTrainOption(
-                    p.Id,
-                    p.Name.Length > 0 ? p.Name : p.Id,
-                    p.Cost,
-                    p.Description))
-                .ToList()
-            : new List<HudTrainOption>();
+        Unit? trainBuilding = null;
+        for (var i = 0; i < _selectedScratch.Count; i++)
+            if (CanTrain(_selectedScratch[i])) { trainBuilding = _selectedScratch[i]; break; }
+        if (trainBuilding == null)
+            for (var i = 0; i < _ownScratch.Count; i++)
+                if (CanTrain(_ownScratch[i])) { trainBuilding = _ownScratch[i]; break; }
 
-        var ownSelected = selected.Where(u => u.Faction == PlayerFaction).ToList();
-        var abilities = BuildAbilities(ownSelected, own);
+        var trainable = new List<HudTrainOption>();
+        if (trainBuilding?.Building is { } tb)
+            foreach (var p in UnitCatalog.All)
+                if (UnitCatalog.Builds(tb.Id, p.Id))
+                    trainable.Add(new HudTrainOption(p.Id, p.Name.Length > 0 ? p.Name : p.Id, p.Cost, p.Description));
+
+        var abilities = BuildAbilities(_ownSelectedScratch, _ownScratch);
         if (_placing != null) UpdateGhost();
-
         // knocked out of a three-way match: the player has lost even while the others fight on
         var outAt = _factionChosen ? Match.OutAt(PlayerFaction) : -1;
-        var survivingUnits = own.Count(u => u.Building == null);
-        var survivingBuildings = own.Count(u => u.Building != null);
+        UpdateMinimapRaster();
 
         return new HudSnapshot
         {
@@ -180,9 +227,10 @@ public partial class HudBridge : Node
             Queue = queue,
             TrainableUnits = trainable,
             Abilities = abilities,
-            MapCells = BuildMapCells(),
+            MinimapRgba = _minimapRgba,
+            MinimapVersion = _minimapVersion,
             CellGrid = _cellGrid,
-            MapUnits = BuildMapUnits(selected),
+            MapUnits = BuildMapUnits(),
             MapSize = new Vector2I(Map.Width, Map.Height),
             CameraBounds = CameraGroundRect(),
             FactionPickerVisible = !_factionChosen,
@@ -206,6 +254,7 @@ public partial class HudBridge : Node
         _lastCredits = Econ.Credits(PlayerFaction);
         _lastCreditsAge = 0;
         _creditsPerSecond = 0;
+        _minimapFogVersion = -1;
 
         var focus = Units.Units.FirstOrDefault(u => u.Faction == PlayerFaction && u.Hp.Raw > 0 && u.DeploysTo != null)
             ?? Units.Units.FirstOrDefault(u => u.Faction == PlayerFaction && u.Hp.Raw > 0 && u.Building != null)
@@ -220,7 +269,7 @@ public partial class HudBridge : Node
 
     private List<HudAbilityState> BuildAbilities(List<Unit> selected, List<Unit> own)
     {
-        var states = new List<HudAbilityState>
+        var states = new List<HudAbilityState>(6)
         {
             new(HudAbility.Phase, selected.Any(u => u.Phases)),
             new(HudAbility.Conscript, selected.Any(u => u.Conscriptable)),
@@ -244,56 +293,127 @@ public partial class HudBridge : Node
         return states;
     }
 
-    private List<HudMapCell> BuildMapCells()
+    /// <summary>Rasterizes the 2x2-downsampled terrain + ore + fog into a reusable RGBA8 byte
+    /// buffer, recomputing base terrain only when StructureEpoch changes and compositing fog only
+    /// when RenderVisibility.Version changes.</summary>
+    private void UpdateMinimapRaster()
     {
-        // 2x2 downsample: a 260x232 map is 60k cells; the minimap is 190 px wide, so half
-        // resolution is visually identical and 4x cheaper to build and draw.
-        const int Step = 2;
-        var grid = new Vector2I((Map.Width + Step - 1) / Step, (Map.Height + Step - 1) / Step);
-        var cells = new List<HudMapCell>(grid.X * grid.Y);
+        var grid = new Vector2I((Map.Width + MinimapDownsample - 1) / MinimapDownsample,
+            (Map.Height + MinimapDownsample - 1) / MinimapDownsample);
+        var byteCount = grid.X * grid.Y * 4;
+        var baseDirty = _minimapBaseRgba == null || _minimapBaseRgba.Length != byteCount || _minimapBaseEpoch != Map.StructureEpoch;
+        if (baseDirty)
+        {
+            _cellGrid = grid;
+            _minimapBaseRgba = new byte[byteCount];
+            _minimapRgba = new byte[byteCount];
+            _minimapBaseEpoch = Map.StructureEpoch;
+            var p = 0;
+            for (var gy = 0; gy < grid.Y; gy++)
+            {
+                var y = gy * MinimapDownsample;
+                for (var gx = 0; gx < grid.X; gx++)
+                {
+                    var x = gx * MinimapDownsample;
+                    var ore = false;
+                    for (var dy = 0; dy < MinimapDownsample && !ore; dy++)
+                        for (var dx = 0; dx < MinimapDownsample && !ore; dx++)
+                            if (Map.InBounds(x + dx, y + dy) && Map.IsResource(x + dx, y + dy))
+                                ore = true;
+
+                    byte r, g, b;
+                    if (ore)
+                    {
+                        r = 240; g = 173; b = 54;
+                    }
+                    else
+                    {
+                        (r, g, b) = Map.TerrainAt(x, y) switch
+                        {
+                            Terrain.Water => ((byte)26, (byte)46, (byte)77),
+                            Terrain.Cliff => ((byte)77, (byte)71, (byte)66),
+                            Terrain.Bridge => ((byte)115, (byte)89, (byte)56),
+                            _ => ((byte)64, (byte)89, (byte)56),
+                        };
+                    }
+                    _minimapBaseRgba[p++] = r;
+                    _minimapBaseRgba[p++] = g;
+                    _minimapBaseRgba[p++] = b;
+                    _minimapBaseRgba[p++] = 255;
+                }
+            }
+        }
+
+        var fogVersion = Visibility?.Version ?? 0;
+        if (!baseDirty && fogVersion == _minimapFogVersion) return;
+        _minimapFogVersion = fogVersion;
+        _minimapVersion++;
+
+        var baseBuf = _minimapBaseRgba!;
+        var outBuf = _minimapRgba!;
+        if (Visibility == null)
+        {
+            Buffer.BlockCopy(baseBuf, 0, outBuf, 0, byteCount);
+            return;
+        }
+
+        // Alpha-blend dark fog tint (4, 5, 6) over base pixels directly in integer math:
+        // visible -> alpha 0, seen -> alpha 115 (~0.45), unseen -> alpha 217 (~0.85).
+        var fogLevels = Visibility.LevelsBuffer;
+        var visW = Visibility.Width;
+        var visH = Visibility.Height;
+        var idx = 0;
         for (var gy = 0; gy < grid.Y; gy++)
+        {
+            var y0 = gy * MinimapDownsample;
+            var y1 = Math.Min(y0 + MinimapDownsample, visH);
             for (var gx = 0; gx < grid.X; gx++)
             {
-                var x = gx * Step;
-                var y = gy * Step;
-                var color = Map.TerrainAt(x, y) switch
+                var x0 = gx * MinimapDownsample;
+                var x1 = Math.Min(x0 + MinimapDownsample, visW);
+                byte minLevel = 255;
+                for (var cy = y0; cy < y1; cy++)
                 {
-                    Terrain.Water => new Color(0.10f, 0.18f, 0.30f),
-                    Terrain.Cliff => new Color(0.30f, 0.28f, 0.26f),
-                    Terrain.Bridge => new Color(0.45f, 0.35f, 0.22f),
-                    _ => new Color(0.25f, 0.35f, 0.22f),
-                };
-                var ore = false;
-                var fog = 0f;
-                for (var dy = 0; dy < Step; dy++)
-                    for (var dx = 0; dx < Step; dx++)
+                    var row = cy * visW;
+                    for (var cx = x0; cx < x1; cx++)
                     {
-                        var cx = x + dx;
-                        var cy = y + dy;
-                        if (!Map.InBounds(cx, cy)) continue;
-                        ore |= Map.IsResource(cx, cy);
-                        var f = Visibility == null ? 0f
-                            : Visibility.CellVisible(cx, cy) ? 0f
-                            : Visibility.CellSeen(cx, cy) ? 0.45f : 0.85f;
-                        fog = Math.Max(fog, f);
+                        var lvl = fogLevels[row + cx];
+                        if (lvl < minLevel) minLevel = lvl;
                     }
-                cells.Add(new HudMapCell(new Vector2I(gx, gy), color, fog, ore));
+                }
+                if (minLevel == 255)
+                {
+                    outBuf[idx] = baseBuf[idx];
+                    outBuf[idx + 1] = baseBuf[idx + 1];
+                    outBuf[idx + 2] = baseBuf[idx + 2];
+                    outBuf[idx + 3] = 255;
+                }
+                else
+                {
+                    var inv = minLevel == 128 ? 140 : 38; // 255 - 115 or 255 - 217
+                    var a = 255 - inv;
+                    outBuf[idx] = (byte)((baseBuf[idx] * inv + 4 * a) >> 8);
+                    outBuf[idx + 1] = (byte)((baseBuf[idx + 1] * inv + 5 * a) >> 8);
+                    outBuf[idx + 2] = (byte)((baseBuf[idx + 2] * inv + 6 * a) >> 8);
+                    outBuf[idx + 3] = 255;
+                }
+                idx += 4;
             }
-        _cellGrid = grid;
-        return cells;
+        }
     }
 
-    private List<HudMapUnit> BuildMapUnits(List<Unit> selected)
+    private List<HudMapUnit> BuildMapUnits()
     {
-        var selectedIds = new HashSet<int>(selected.Select(u => u.Id.Value));
-        var list = new List<HudMapUnit>();
-        foreach (var u in Units.Units)
+        var units = Units.Units;
+        var list = new List<HudMapUnit>(units.Count);
+        for (var i = 0; i < units.Count; i++)
         {
+            var u = units[i];
             if (u.Hp.Raw <= 0) continue;
             if (u.Faction != PlayerFaction && (Visibility?.IsUnitVisible(u, World.Tick) ?? true) == false) continue;
             list.Add(new HudMapUnit(
                 new Vector2((float)u.Position.X.ToDouble(), (float)u.Position.Y.ToDouble()),
-                RenderPalette.Faction(u.Faction), selectedIds.Contains(u.Id.Value)));
+                RenderPalette.Faction(u.Faction), _selectedIdScratch.Contains(u.Id.Value)));
         }
         return list;
     }
@@ -301,10 +421,14 @@ public partial class HudBridge : Node
     private Rect2 CameraGroundRect()
     {
         var size = GetViewport().GetVisibleRect().Size;
+        _viewportCorners[0] = Vector2.Zero;
+        _viewportCorners[1] = new Vector2(size.X, 0);
+        _viewportCorners[2] = new Vector2(0, size.Y);
+        _viewportCorners[3] = size;
         var min = new Vector2(float.MaxValue, float.MaxValue);
         var max = new Vector2(float.MinValue, float.MinValue);
-        foreach (var corner in new[] { Vector2.Zero, new Vector2(size.X, 0), new Vector2(0, size.Y), size })
-            if (Camera.GroundPointAt(corner) is { } g)
+        for (var i = 0; i < 4; i++)
+            if (Camera.GroundPointAt(_viewportCorners[i]) is { } g)
             {
                 min = new Vector2(Mathf.Min(min.X, g.X), Mathf.Min(min.Y, g.Z));
                 max = new Vector2(Mathf.Max(max.X, g.X), Mathf.Max(max.Y, g.Z));

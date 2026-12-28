@@ -11,46 +11,64 @@ namespace Rts.Game.World;
 public partial class VeinVisuals : Node3D
 {
     private readonly Dictionary<int, int> _maxPool = new();
+    private readonly Dictionary<int, int> _lastPool = new();
     private readonly Dictionary<int, MeshInstance3D> _crystals = new();
+    private readonly HashSet<int> _live = new();
+    private readonly List<int> _stale = new();
+    private BoxMesh? _sharedMesh;
+    private StandardMaterial3D? _sharedMaterial;
 
     public override void _Ready()
     {
-        // nothing to do at boot; crystals are created on first update
+        _sharedMesh = new BoxMesh { Size = new Vector3(0.7f, 0.7f, 0.7f) };
+        _sharedMaterial = MakeMaterial();
     }
 
-    /// <summary>Update the crystal blocks from the live vein list. Call every frame.</summary>
+    /// <summary>Update the crystal blocks from the live vein list. Call after sim ticks.</summary>
     public void Update(IReadOnlyList<EconomyStore.Vein> veins)
     {
-        var live = new HashSet<int>();
-        foreach (var v in veins)
+        _sharedMesh ??= new BoxMesh { Size = new Vector3(0.7f, 0.7f, 0.7f) };
+        _sharedMaterial ??= MakeMaterial();
+        _live.Clear();
+        for (var i = 0; i < veins.Count; i++)
         {
-            live.Add(v.Id);
+            var v = veins[i];
+            _live.Add(v.Id);
             if (!_maxPool.TryGetValue(v.Id, out var max) || v.Pool > max) _maxPool[v.Id] = Math.Max(v.Pool, 1);
+            var created = !_crystals.TryGetValue(v.Id, out var crystal);
+            if (!created && _lastPool.TryGetValue(v.Id, out var prevPool) && prevPool == v.Pool)
+                continue;
+            _lastPool[v.Id] = v.Pool;
+
             var maxSeen = _maxPool[v.Id];
             var fraction = maxSeen <= 0 ? 0.0f : Mathf.Clamp((float)v.Pool / maxSeen, 0.0f, 1.0f);
             var pos = new Vector3((float)v.Position.X.ToDouble(), 0, (float)v.Position.Y.ToDouble());
-            if (!_crystals.TryGetValue(v.Id, out var crystal))
+            if (created)
             {
                 crystal = new MeshInstance3D
                 {
                     Name = $"Vein{v.Id}",
-                    Mesh = new BoxMesh { Size = new Vector3(0.7f, 0.7f, 0.7f) },
-                    MaterialOverride = MakeMaterial(),
+                    Mesh = _sharedMesh,
+                    MaterialOverride = _sharedMaterial,
                 };
                 AddChild(crystal);
                 _crystals[v.Id] = crystal;
             }
-            crystal.Position = new Vector3(pos.X, 0.35f * fraction + 0.05f, pos.Z);
+            crystal!.Position = new Vector3(pos.X, 0.35f * fraction + 0.05f, pos.Z);
             crystal.Scale = new Vector3(0.6f + 0.4f * fraction, Mathf.Max(0.05f, fraction), 0.6f + 0.4f * fraction);
             crystal.Visible = fraction > 0.001f;
         }
         // remove crystals whose vein is gone
-        foreach (var id in new List<int>(_crystals.Keys))
+        _stale.Clear();
+        foreach (var id in _crystals.Keys)
+            if (!_live.Contains(id)) _stale.Add(id);
+        for (var i = 0; i < _stale.Count; i++)
         {
-            if (live.Contains(id)) continue;
+            var id = _stale[i];
             _crystals[id].QueueFree();
             _crystals.Remove(id);
             _maxPool.Remove(id);
+            _lastPool.Remove(id);
         }
     }
 

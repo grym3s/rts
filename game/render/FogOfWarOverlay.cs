@@ -26,6 +26,7 @@ public partial class FogOfWarOverlay : Node3D
     private ImageTexture _texture = null!;
     private MeshInstance3D _plane = null!;
     private bool _enabled = true;
+    private int _uploadedVersion = -1;
 
     public bool FogEnabled
     {
@@ -36,6 +37,7 @@ public partial class FogOfWarOverlay : Node3D
     public void Configure(RenderVisibility visibility)
     {
         _visibility = visibility;
+        _uploadedVersion = -1;
         _image = Image.CreateEmpty(visibility.Width, visibility.Height, false, Image.Format.R8);
         _texture = ImageTexture.CreateFromImage(_image);
         var material = new ShaderMaterial { Shader = new Shader { Code = ShaderSource } };
@@ -52,16 +54,12 @@ public partial class FogOfWarOverlay : Node3D
         Refresh();
     }
 
-    /// <summary>Copy the visibility grid into the texture: 0 unseen, 1 seen, 2 visible.</summary>
+    /// <summary>Copy the visibility grid into the texture via one bulk SetData call when changed.</summary>
     public void Refresh()
     {
-        if (_visibility == null) return;
-        for (var y = 0; y < _visibility.Height; y++)
-            for (var x = 0; x < _visibility.Width; x++)
-            {
-                var level = _visibility.CellVisible(x, y) ? 2 : _visibility.CellSeen(x, y) ? 1 : 0;
-                _image.SetPixel(x, y, new Color(level / 2f, 0f, 0f, 1f));
-            }
+        if (_visibility == null || _uploadedVersion == _visibility.Version) return;
+        _uploadedVersion = _visibility.Version;
+        _image.SetData(_visibility.Width, _visibility.Height, false, Image.Format.R8, _visibility.LevelsBuffer);
         _texture.Update(_image);
     }
 

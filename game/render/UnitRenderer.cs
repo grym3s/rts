@@ -22,6 +22,7 @@ internal static class RenderProbe
     public static double PruneMs;
     public static double TerrainMs;
     public static double VeinsMs;
+    public static double HudMs;
 
     internal static void Ema(ref double field, double ms) => field = field * 0.9 + ms * 0.1;
 }
@@ -57,19 +58,24 @@ public partial class UnitRenderer : Node3D
     public bool Lineup;
 
     private const int AnimatedPoolCap = 48;
+    private const float PoolHysteresisFactor = 0.72f; // ~15% radius bonus for already-pooled views
     private const float AirAltitude = 2.2f;
     private const float InfantryRadius = 0.6f;
     private const float RotorSpinRadPerSec = 14f;
 
     private readonly Dictionary<int, Vector3>[] _snapshots = { new(), new() };
     private readonly Dictionary<int, UnitView> _views = new();
+    private readonly Dictionary<(PackedScene Scene, int Faction, string SizingKey), Stack<UnitView>> _recycledViews = new();
+    private int _recycledCount;
     private readonly Dictionary<int, int> _lastCooldown = new();
     private readonly Dictionary<int, Fix64> _lastHp = new();
     private readonly Dictionary<int, int> _lastPulses = new();
     private readonly Dictionary<int, int> _buildTotal = new();
     private readonly Dictionary<int, float> _buildRise = new();
     private readonly Dictionary<int, Vector3> _lastPos = new();
+    private readonly Dictionary<int, float> _lastYaw = new();
     private readonly Dictionary<int, Look> _lastLook = new();
+    private readonly List<(Unit Unit, Vector3 Position, PackedScene? Scene)> _visibleUnits = new();
     private readonly List<(int Id, float Dist)> _animCandidates = new();
     private readonly List<int> _scratchIds = new();
     private readonly HashSet<int> _animSet = new();
@@ -124,6 +130,9 @@ public partial class UnitRenderer : Node3D
     {
         public required Node3D Root { get; init; }
         public required Node3D Model { get; init; }
+        internal PackedScene? SourceScene { get; init; }
+        internal int Faction { get; init; }
+        internal string SizingKey { get; init; } = "";
         public AnimationPlayer? Animator { get; init; }
         public Node3D? Turret { get; set; }
         public Node3D? Barrel { get; set; }
@@ -146,8 +155,9 @@ public partial class UnitRenderer : Node3D
         public float Bank { get; set; }
         public float Pitch { get; set; }
         public float PrevSpeed { get; set; }
+        internal float SmoothedSpeed { get; set; }
         public float Rise { get; set; } = 1f;
-        public float BobPhase { get; init; }
+        public float BobPhase { get; set; }
     }
 
     public static Vector3 ToWorld(Fix64 mapX, Fix64 mapY) =>
@@ -183,14 +193,16 @@ public partial class UnitRenderer : Node3D
             _fogOverlay.Toggle();
     }
 
-    /// <summary>Capture one completed fixed-step snapshot for render interpolation, refresh fog,
-    /// and turn this tick's events / state diffs into combat feedback.</summary>
-    public void CaptureSnapshot(int tick)
+    /// <summary>Capture one completed fixed-step snapshot for render interpolation, optionally
+    /// refresh fog, and turn this tick's events / state diffs into combat feedback.</summary>
+    public void CaptureSnapshot(int tick, bool refreshFog = true)
     {
         var buffer = _snapshots[tick % 2];
         buffer.Clear();
-        foreach (var unit in Units.Units)
+        var list = Units.Units;
+        for (var i = 0; i < list.Count; i++)
         {
+            var unit = list[i];
             var pos = ToWorld(unit.Position.X, unit.Position.Y);
             buffer[unit.Id.Value] = pos;
             _lastPos[unit.Id.Value] = pos;
@@ -199,9 +211,12 @@ public partial class UnitRenderer : Node3D
         }
         _lastTick = tick;
         _tick = tick;
-        _fog.LocalFaction = LocalFaction;
-        _fog.Rebuild(Units);
-        _fogOverlay.Refresh();
+        if (refreshFog)
+        {
+            _fog.LocalFaction = LocalFaction;
+            _fog.Rebuild(Units);
+            _fogOverlay.Refresh();
+        }
         IngestEvents();
         IngestDiffs();
     }
@@ -297,17 +312,18 @@ public partial class UnitRenderer : Node3D
         PruneStale(_lastPulses, _liveIds);
         PruneStale(_lastLook, _liveIds);
         PruneStale(_lastPos, _liveIds);
+        PruneStale(_lastYaw, _liveIds);
         PruneStale(_buildRise, _liveIds);
     }
 
-    private static void PruneStale<T>(Dictionary<int, T> dict, HashSet<int> keep)
+    private void PruneStale<T>(Dictionary<int, T> dict, HashSet<int> keep)
     {
         if (dict.Count == 0) return;
-        List<int>? dead = null;
+        _scratchIds.Clear();
         foreach (var id in dict.Keys)
-            if (!keep.Contains(id)) (dead ??= new List<int>()).Add(id);
-        if (dead != null)
-            foreach (var id in dead) dict.Remove(id);
+            if (!keep.Contains(id)) _scratchIds.Add(id);
+        for (var i = 0; i < _scratchIds.Count; i++)
+            dict.Remove(_scratchIds[i]);
     }
 
     /// <summary>Infantry fall; vehicles, buildings and superweapon strikes explode. Only plays
@@ -333,9 +349,9 @@ public partial class UnitRenderer : Node3D
     {
         if (Units == null || _lastTick < 0) return;
         var probe = Stopwatch.StartNew();
-        var dt = (float)delta;
+        var dt = Mathf.Min((float)delta, 0.1f);
         _time += dt;
-        var blend = (float)Main.DrawAlpha;
+        var blend = Mathf.Clamp((float)Main.DrawAlpha, 0f, 1f);
         var previous = _snapshots[(_lastTick + 1) % 2];
         var current = _snapshots[_lastTick % 2];
         var selected = SelectedIds?.Invoke();
@@ -348,12 +364,16 @@ public partial class UnitRenderer : Node3D
             var unit = Units.Find(new EntityId(id));
             if (unit == null || !IsShown(unit)) _scratchIds.Add(id);
         }
-        foreach (var id in _scratchIds) RemoveView(id);
+        for (var i = 0; i < _scratchIds.Count; i++) RemoveView(_scratchIds[i]);
 
-        // Pass 1: interpolated positions + visibility; pick which modelled units get GLB views.
+        // Pass 1: single visibility + interpolation + SceneForUnit pass; pick GLB views with
+        // distance hysteresis so panning never thrashes views across the 48-unit boundary.
+        _visibleUnits.Clear();
         _animCandidates.Clear();
-        foreach (var unit in Units.Units)
+        var unitList = Units.Units;
+        for (var i = 0; i < unitList.Count; i++)
         {
+            var unit = unitList[i];
             var id = unit.Id.Value;
             if (!current.TryGetValue(id, out var position)) continue;
             if (!IsShown(unit)) continue;
@@ -361,38 +381,42 @@ public partial class UnitRenderer : Node3D
                 position = oldPosition.Lerp(position, blend);
             _lastPos[id] = position;
 
-            if (SceneForUnit(unit) != null)
-                _animCandidates.Add((id, camPos.DistanceSquaredTo(position)));
+            var scene = SceneForUnit(unit);
+            _visibleUnits.Add((unit, position, scene));
+            if (scene != null)
+            {
+                var distSq = camPos.DistanceSquaredTo(position);
+                if (_views.ContainsKey(id)) distSq *= PoolHysteresisFactor;
+                _animCandidates.Add((id, distSq));
+            }
         }
         _animCandidates.Sort((a, b) => a.Dist.CompareTo(b.Dist));
         _animSet.Clear();
-        for (var i = 0; i < Math.Min(Lineup ? int.MaxValue : AnimatedPoolCap, _animCandidates.Count); i++)
+        var poolCount = Math.Min(Lineup ? int.MaxValue : AnimatedPoolCap, _animCandidates.Count);
+        for (var i = 0; i < poolCount; i++)
             _animSet.Add(_animCandidates[i].Id);
         _scratchIds.Clear();
         foreach (var viewId in _views.Keys)
             if (!_animSet.Contains(viewId)) _scratchIds.Add(viewId);
-        foreach (var viewId in _scratchIds) RemoveView(viewId);
+        for (var i = 0; i < _scratchIds.Count; i++) RemoveView(_scratchIds[i]);
 
-        // Pass 2: draw every visible unit into its layer.
+        // Pass 2: draw every visible unit from the cached pass-1 list into its layer.
         _hulls.Begin(); _rings.Begin(); _hpBack.Begin(); _hpFill.Begin(); _cargo.Begin();
         _pips.Begin(); _phaseRings.Begin(); _cloakRings.Begin(); _buildings.Begin(); _footprints.Begin();
         _targetLines.Begin(); _channelBeams.Begin();
 
-        foreach (var unit in Units.Units)
+        for (var i = 0; i < _visibleUnits.Count; i++)
         {
+            var (unit, ground, scene) = _visibleUnits[i];
             var id = unit.Id.Value;
-            if (!current.TryGetValue(id, out var position)) continue;
-            if (!IsShown(unit)) continue;
-            if (previous.TryGetValue(id, out var oldPosition))
-                position = oldPosition.Lerp(position, blend);
             var altitude = unit.Domain == MoveDomain.Air ? AirAltitude : 0f;
-            var ground = position;
-            position += Vector3.Up * altitude;
+            var position = ground + Vector3.Up * altitude;
 
             var vx = (float)unit.Velocity.X.ToDouble();
             var vy = (float)unit.Velocity.Y.ToDouble();
             var moving = vx * vx + vy * vy > 0.0001f;
-            var yaw = moving ? Mathf.Atan2(-vx, -vy) : 0f;
+            var yaw = moving ? Mathf.Atan2(-vx, -vy) : _lastYaw.GetValueOrDefault(id, 0f);
+            if (moving) _lastYaw[id] = yaw;
             var isSelected = selected?.Contains(id) == true;
             var fraction = unit.MaxHp.Raw <= 0 ? 1.0f : Mathf.Clamp((float)(unit.Hp.ToDouble() / unit.MaxHp.ToDouble()), 0f, 1f);
             var damaged = fraction < 0.999f;
@@ -418,7 +442,7 @@ public partial class UnitRenderer : Node3D
                     // the eased rise as a Y scale instead of always drawing the batched box.
                     if (!_views.TryGetValue(id, out var view))
                     {
-                        view = CreateView(unit, 0f);
+                        view = AcquireView(unit, 0f, scene);
                         _views.Add(id, view);
                     }
                     view.Root.Position = ground;
@@ -441,7 +465,7 @@ public partial class UnitRenderer : Node3D
             {
                 if (!_views.TryGetValue(id, out var view))
                 {
-                    view = CreateView(unit, yaw);
+                    view = AcquireView(unit, yaw, scene);
                     _views.Add(id, view);
                 }
                 view.Root.Position = position;
@@ -474,8 +498,14 @@ public partial class UnitRenderer : Node3D
             if (unit.ChannelTicks > 0 && unit.ChannelNeed > 0 &&
                 unit.TargetId != EntityId.None && _lastPos.TryGetValue(unit.TargetId.Value, out var beam))
                 _channelBeams.Add(position + Vector3.Up * 1.4f, beam + Vector3.Up * 0.6f, RenderPalette.ChannelBeam);
-            if (unit.TargetId.Value >= 0 && TargetPos?.Invoke(unit.TargetId.Value) is { } target)
-                _targetLines.Add(position + Vector3.Up * 0.12f, target + Vector3.Up * 0.12f, RenderPalette.TargetLine);
+            if (unit.TargetId.Value >= 0)
+            {
+                Vector3? target = _lastPos.TryGetValue(unit.TargetId.Value, out var interpTarget)
+                    ? interpTarget
+                    : TargetPos?.Invoke(unit.TargetId.Value);
+                if (target.HasValue)
+                    _targetLines.Add(position + Vector3.Up * 0.12f, target.Value + Vector3.Up * 0.12f, RenderPalette.TargetLine);
+            }
         }
 
         _hulls.End(); _rings.End(); _hpBack.End(); _hpFill.End(); _cargo.End();
@@ -546,9 +576,12 @@ public partial class UnitRenderer : Node3D
 
         if (unit.Domain == MoveDomain.Land)
         {
-            var accel = (speed - view.PrevSpeed) / Math.Max(dt, 1e-4f);
-            var pitchTarget = Mathf.Clamp(-accel * 0.012f, -0.12f, 0.12f);
-            view.Pitch = Mathf.Lerp(view.Pitch, pitchTarget, 1f - Mathf.Exp(-6f * dt));
+            // Derive pitch tilt from smoothed velocity lag instead of raw 20 Hz finite differences
+            // so start/stop tilt stays fluid across 60–144 FPS frames without tick-edge twitch.
+            var smoothAlpha = 1f - Mathf.Exp(-10f * dt);
+            view.SmoothedSpeed = Mathf.Lerp(view.SmoothedSpeed, speed, smoothAlpha);
+            var pitchTarget = Mathf.Clamp(-(speed - view.SmoothedSpeed) * 0.08f, -0.12f, 0.12f);
+            view.Pitch = Mathf.Lerp(view.Pitch, pitchTarget, 1f - Mathf.Exp(-8f * dt));
         }
         view.PrevSpeed = speed;
 
@@ -609,22 +642,70 @@ public partial class UnitRenderer : Node3D
 
     private void RemoveView(int id)
     {
-        _views[id].Root.QueueFree();
+        var view = _views[id];
         _views.Remove(id);
         _lastCooldown.Remove(id);
+
+        if (view.SourceScene != null && _recycledCount < AnimatedPoolCap)
+        {
+            SetDark(view, false);
+            view.Root.Visible = false;
+            view.Root.Name = "PooledView";
+            view.Animator?.Stop();
+            view.Model.Scale = Vector3.One;
+            view.Model.Position = view.ModelRest;
+            view.Recoil = 0f;
+            view.Bank = 0f;
+            view.Pitch = 0f;
+            view.PrevSpeed = 0f;
+            view.SmoothedSpeed = 0f;
+            view.TurretYaw = 0f;
+            view.Rise = 1f;
+            if (view.Turret != null) view.Turret.Rotation = Vector3.Zero;
+            if (view.Barrel != null) view.Barrel.Position = view.BarrelRest;
+            var key = (view.SourceScene, view.Faction, view.SizingKey);
+            if (!_recycledViews.TryGetValue(key, out var stack))
+                _recycledViews[key] = stack = new Stack<UnitView>();
+            stack.Push(view);
+            _recycledCount++;
+            return;
+        }
+
+        view.Root.QueueFree();
     }
 
-    private UnitView CreateView(Unit unit, float yaw)
+    private static string SizingKeyFor(Unit unit) => unit.Building?.Id ?? unit.TypeId ?? "";
+
+    private UnitView AcquireView(Unit unit, float yaw, PackedScene? scene)
+    {
+        var sizingKey = SizingKeyFor(unit);
+        if (scene != null && _recycledViews.TryGetValue((scene, unit.Faction, sizingKey), out var stack) && stack.Count > 0)
+        {
+            var recycled = stack.Pop();
+            _recycledCount--;
+            recycled.Root.Name = $"Unit_{unit.Id.Value}";
+            recycled.Root.Visible = true;
+            recycled.Yaw = yaw;
+            recycled.PrevYaw = yaw;
+            recycled.BobPhase = unit.Id.Value * 0.7f;
+            return recycled;
+        }
+        return CreateView(unit, yaw, scene);
+    }
+
+    private UnitView CreateView(Unit unit, float yaw, PackedScene? scene)
     {
         var root = new Node3D { Name = $"Unit_{unit.Id.Value}" };
         AddChild(root);
         var factionColor = RenderPalette.Faction(unit.Faction);
         Node3D model;
         Node3D? parts = null; // where Turret / Barrel / Rotor are looked for: inside the asset, not its wrapper
-        if (SceneForUnit(unit) is { } scene && scene.Instantiate<Node3D>() is { } instanced)
+        PackedScene? sourceScene = null;
+        if (scene != null && scene.Instantiate<Node3D>() is { } instanced)
         {
             ModelRegistry.ApplyFactionTint(instanced, factionColor);
             parts = instanced;
+            sourceScene = scene;
             model = ModelSizing.Fit(instanced, scene, unit,
                 unit.Building is { } b && FootprintOf != null ? FootprintOf(b.Id) : Vector2I.One);
         }
@@ -649,6 +730,9 @@ public partial class UnitRenderer : Node3D
         {
             Root = root,
             Model = model,
+            SourceScene = sourceScene,
+            Faction = unit.Faction,
+            SizingKey = SizingKeyFor(unit),
             Animator = animator,
             Turret = turret,
             Barrel = barrel,
@@ -740,7 +824,7 @@ public partial class UnitRenderer : Node3D
     }
 
     private static bool HasClip(AnimationPlayer player, string name) =>
-        player.GetAnimationList().Contains(name);
+        player.HasAnimation(name);
 
     /// <summary>Godot's glTF import gives every clip LOOP_NONE (rts-61w headless probe):
     /// make idle/move wrap and keep fire one-shot, so UpdateAnimation can resume
