@@ -1,6 +1,6 @@
 # Road to Done — Master Agent TODO & Handoff Playbook
 
-> **Plan Date:** 2026-12-30 (`main` @ `60dd294`, verified against open CI-green **PR #66** `playtest/bastion-ui-plus-perf65`, **PR #65** `perf/smooth-60fps-frame-pacing`, and **PR #64** `ascendant-animation-batch-wave1`).
+> **Plan Date:** 2026-12-30 (`main` @ `60dd294`, verified against open CI-green **PR #66** `playtest/bastion-ui-plus-perf65` and held **PR #64** `ascendant-animation-batch-wave1`; **PR #65** closed as superseded by PR #66).
 > **Live Task Status:** Tracked exclusively in **GitHub Issues (`#68`–`#77`) and PRs** per `AGENTS.md` and `docs/workflow.md`. This document is the dated implementation brief & architectural handoff reference—do not store or edit live task status here.
 
 ---
@@ -28,7 +28,7 @@
 
 ### Execution Waves
 
-- **Wave 0 (Prerequisite — Sequential):** `TODO-00` (#68) — Merge PR #66 & PR #64; PR #65 owner closes superseded PR #65.
+- **Wave 0 (Prerequisite — Sequential):** `TODO-00` (#68) — Approve & squash-merge PR #66 and PR #67 into `main` (hold PR #64 — superseded for `seer`/`sever`/`warden` by HQ animated GLBs in PR #66).
 - **Wave 1 (Parallel tracks off updated `main`, isolated in dedicated folders with narrow integration seams listed below):**
   - **1A:** `TODO-02` (#70) — Skirmish Rules, AI Difficulty, Teams, Options & Unit Codex (`sim/match/MatchRules.cs`, `sim/ai/`, `game/ui/bastion/{skirmish,options,codex}/`)
   - **1B:** `TODO-03` (#71) — Deterministic Procedural Map Generator (`sim/mapgen/`, `game/world/ScenarioLoader.cs`)
@@ -57,7 +57,7 @@ Core implementation folders (`sim/mapgen/`, `sim/campaign/`, `game/net/`, `game/
 
 | ID | GitHub Issue | Task | Priority | Agent Fit | Suggested Branch |
 |---|---|---|---|---|---|
-| **TODO-00** | [#68](https://github.com/grym3s/rts/issues/68) | Merge PR #66 & PR #64 to `main` (Reconcile Open PRs) | P0 · Do First | Human / Release Agent | `main` (via GitHub PR merges) |
+| **TODO-00** | [#68](https://github.com/grym3s/rts/issues/68) | Merge PR #66 & PR #67 to `main` (Hold PR #64 — Superseded HQ Models) | P0 · Do First | Human / Release Agent | `main` (via GitHub PR merges) |
 | **TODO-01** | [#69](https://github.com/grym3s/rts/issues/69) | Hardware 60 FPS Verification, HQ Model LOD Budget & T21 Sign-Off | P0 · Critical | Local GPU Agent + Human | `perf/hw-fps-gate-and-lod-budget` |
 | **TODO-02** | [#70](https://github.com/grym3s/rts/issues/70) | Skirmish Rules, AI Difficulty, Teams, Options Screen & Unit Codex | P1 · High | Coding Agent (Wave 1A) | `feat/skirmish-rules-teams-options-codex` |
 | **TODO-03** | [#71](https://github.com/grym3s/rts/issues/71) | Deterministic Procedural Map Generator (Skirmish & Multiplayer) | P1 · High | Coding Agent (Wave 1B) | `feat/procedural-mapgen` |
@@ -97,19 +97,20 @@ Roster expanded in PR #66 to **142 total catalog entities** (**86 units + 56 bui
 
 ---
 
-### TODO-00 — Merge PR #66 & PR #64 to `main` (Reconcile Open PRs)
+### TODO-00 — Merge PR #66 & PR #67 to `main` (Hold PR #64 — Superseded HQ Models)
 
 - **GitHub Issue:** [#68](https://github.com/grym3s/rts/issues/68) | **Priority:** P0 · Do First | **Agent Fit:** Human / Release Agent (15 min)
 - **Suggested Branch:** `main` (via GitHub PR merges) + `chore/post-pr66-current-state`
-- **Parallel Safety:** **Prerequisite** — merge before launching Wave 1 feature agents so every agent branches cleanly off PR #66.
+- **Parallel Safety:** **Prerequisite** — merge PR #66 & PR #67 before launching Wave 1 feature agents so every agent branches cleanly off PR #66.
 
 #### Verified Current State & Evidence
-- **PR #66** (`karthnal/playtest/bastion-ui-plus-perf65`): 130 files, +14,352 / −1,066 lines, CI green (`godot` 42s, `sim` 3m47s, **382/382** sim tests, `RENDER_CHECK PASS`, Windows `SMOKE PASS`). Already absorbs commit `59809b2` from PR #65.
-- **PR #65** (`karthnal/perf/smooth-60fps-frame-pacing`): CI green; superseded because its commits already landed inside PR #66.
-- **PR #64** (`grym3s/ascendant-animation-batch-wave1`): CI green; adds 5 Ascendant Wave 1 procedural build scripts + manifests (`seer`, `warden`, `sever`, `skimmer`, `resonator`).
+- **PR #66** (`karthnal/playtest/bastion-ui-plus-perf65`): 130 files, +14,352 / −1,066 lines, CI green (`godot` + `sim`, **382/382** sim tests, `RENDER_CHECK PASS`, Windows `SMOKE PASS`). Already absorbs commit `59809b2` from PR #65.
+- **PR #67** (`karthnal/docs/agent-todos-road-to-done`): CI green; adds this master Road-to-Done agent TODO & handoff playbook.
+- **PR #65** (`karthnal/perf/smooth-60fps-frame-pacing`): **Closed** by owner (`karthnal`) as superseded by PR #66.
+- **PR #64** (`grym3s/ascendant-animation-batch-wave1`): **Do NOT merge as-is.** Contains procedural low-poly prototype build scripts (`build_seer.py`, `build_sever.py`, `build_warden.py`, `build_skimmer.py`, `build_resonator.py`), whereas `seer` (25.2 MB), `sever` (137.3 MB), and `warden` (141.6 MB) already have HQ animated Tripo3D GLBs wired in PR #66's `models.json`. Merging PR #64 as-is risks `art/build-asset.sh` regenerating and overwriting HQ models with old low-poly prototypes.
 
 #### Objective
-Land PR #66 and PR #64 cleanly onto `main` via GitHub, have the PR #65 owner close superseded PR #65 without deleting any branches owned by others, and refresh the `docs/current-state.md` header.
+Get approving review from `grym3s` and squash-merge **PR #66** and **PR #67** onto `main` via GitHub (leaving PR #64 for `grym3s` to close or trim), then refresh the `docs/current-state.md` header.
 
 #### Read First
 - `AGENTS.md` (specifically *"Branches and other people's work"*)
@@ -120,25 +121,24 @@ Land PR #66 and PR #64 cleanly onto `main` via GitHub, have the PR #65 owner clo
 - `docs/current-state.md`
 
 #### Do Not Touch
-- Do **not** delete `grym3s`'s branch `ascendant-animation-batch-wave1` or any branch you did not create.
-- Do **not** close another person's PR (`AGENTS.md` rule 1) — only PR #65's owner (`karthnal`) closes PR #65.
+- **Do NOT approve or merge PR #64 as-is**, and do **not** close `grym3s`'s PR or delete `ascendant-animation-batch-wave1`.
 - Do **not** force-push `main` or rebase PR #64 / PR #66.
 
 #### Step-by-Step Implementation Plan
-1. Confirm PR #66 checks are green (`gh pr checks 66`), then merge PR #66 through GitHub (`gh pr merge 66 --merge` — never pass `--delete-branch` on someone else's branch).
-2. **PR #65 owner (`karthnal`) only:** close PR #65 (`gh pr close 65 --comment "Superseded: all commits landed in PR #66."`). If another contributor/agent is executing this checklist, leave a comment asking `karthnal` to close PR #65 instead of closing it yourself.
-3. Check PR #64 mergeability after PR #66 lands (`gh pr view 64 --json mergeable`) and merge via GitHub if clean (or coordinate with `grym3s` if conflicts exist).
-4. Per `AGENTS.md` rule 5, run `git ls-remote --heads origin` after merging to verify no unexpected branch disappeared; restore any accidentally deleted branch immediately.
-5. Open a small follow-up commit/PR updating `docs/current-state.md` header from `claude/fervent-shannon-6pebu9 (not merged)` to `main` with current date and counts.
+1. Confirm PR #66 and PR #67 checks are green (`gh pr checks 66 && gh pr checks 67`), and have a reviewer with write access (`grym3s`) approve and squash-merge **PR #66** and **PR #67** into `main` via GitHub.
+2. Leave **PR #64** for `grym3s` to close as superseded or trim down to `resonator`/`skimmer` only.
+3. Per `AGENTS.md` rule 5, run `git ls-remote --heads origin` after merging to verify no unexpected branch disappeared; restore any accidentally deleted branch immediately.
+4. Open a small follow-up PR updating `docs/current-state.md` header from `claude/fervent-shannon-6pebu9 (not merged)` to `main` with current date and counts.
 
 #### Checklist
-- [ ] Merge PR #66 into `main` via GitHub.
-- [ ] PR #65 owner (`karthnal`) closes PR #65 referencing PR #66.
-- [ ] Review & merge PR #64 (Ascendant Wave 1 animations) with zero manifest conflicts.
+- [x] PR #65 owner (`karthnal`) closed superseded PR #65 referencing PR #66.
+- [x] Left heads-up note on PR #64 for `grym3s` noting `seer`/`sever`/`warden` now have HQ animated GLBs in PR #66.
+- [ ] Approve & squash-merge **PR #66** into `main` via GitHub.
+- [ ] Approve & squash-merge **PR #67** into `main` via GitHub.
 - [ ] Update `docs/current-state.md` header and confirm `main` CI is green.
 
 #### Acceptance Criteria & Verification
-- [ ] `main` contains PR #66 (382+ sim tests, Bastion UI, Terrain3D/Oil Rig overhaul, PR #65 perf fixes).
+- [ ] `main` contains PR #66 (382+ sim tests, Bastion UI, Terrain3D/Oil Rig overhaul, PR #65 perf fixes) and PR #67 (agent TODO playbook).
 - [ ] GitHub Actions CI on `main` is 100% green (`sim` + `godot`).
 - [ ] `make check test host-test` passes locally on `main`.
 
