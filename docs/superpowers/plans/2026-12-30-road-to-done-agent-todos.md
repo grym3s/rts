@@ -1,16 +1,16 @@
 # Road to Done — Master Agent TODO & Handoff Playbook
 
-> **Synced:** 2026-12-30 (`main` @ `60dd294`, verified against open CI-green **PR #66** `playtest/bastion-ui-plus-perf65`, **PR #65** `perf/smooth-60fps-frame-pacing`, and **PR #64** `ascendant-animation-batch-wave1`).
-> **Purpose:** Single source of truth for every remaining feature, performance, and 3D-asset workstream needed to reach a complete, shippable game. Every task below is structured as a self-contained **Agent Handoff Brief** with explicit file ownership and do-not-touch boundaries so multiple agents can execute in parallel with zero merge conflicts.
+> **Plan Date:** 2026-12-30 (`main` @ `60dd294`, verified against open CI-green **PR #66** `playtest/bastion-ui-plus-perf65`, **PR #65** `perf/smooth-60fps-frame-pacing`, and **PR #64** `ascendant-animation-batch-wave1`).
+> **Live Task Status:** Tracked exclusively in **GitHub Issues (`#68`–`#77`) and PRs** per `AGENTS.md` and `docs/workflow.md`. This document is the dated implementation brief & architectural handoff reference—do not store or edit live task status here.
 
 ---
 
 ## How Agents Should Use This Document
 
-1. **Check Step 0 first (`TODO-00`).** Wait until **PR #66** (`playtest/bastion-ui-plus-perf65`) is merged into `main` before branching Wave 1 feature work—PR #66 lands Bastion UI, PR #65 performance fixes, Terrain3D/Oil Rig overhaul, and 382 sim tests across 130 files.
-2. **Pick one unassigned TODO track**, create the suggested branch off up-to-date `main`, and read every file listed under **Read First** before editing code.
-3. **Respect the ownership matrix.** Only edit files under **Owned Files** and stay strictly out of **Do Not Touch** so parallel PRs merge cleanly.
-4. **Update checkboxes in this file** (and `docs/current-state.md` if major status changed) in your PR, and open a PR against `main` (agents open PRs; humans merge per `docs/workflow.md`).
+1. **Check Step 0 first (`TODO-00`, Issue #68).** Wait until **PR #66** (`playtest/bastion-ui-plus-perf65`) is merged into `main` before branching Wave 1 feature work—PR #66 lands Bastion UI, PR #65 performance fixes, Terrain3D/Oil Rig overhaul, and 382 sim tests across 130 files.
+2. **Claim an open GitHub Issue (`#68`–`#77`)**, create the suggested branch off up-to-date `main`, and read every file listed under **Read First** before editing code.
+3. **Respect the ownership matrix and shared integration seams.** Edit only files under **Owned Files**, stay strictly out of **Do Not Touch**, and follow the shared-seam sequencing rules below so parallel PRs merge cleanly.
+4. **Track progress on GitHub Issues & PRs** (link `Closes #<issue>` in your PR description, and update `docs/current-state.md` if major capabilities changed; agents open PRs and humans merge per `docs/workflow.md`).
 
 ### Non-Negotiable Repo Guardrails (`AGENTS.md` & `docs/workflow.md`)
 
@@ -28,49 +28,68 @@
 
 ### Execution Waves
 
-- **Wave 0 (Prerequisite — Sequential):** `TODO-00` (Merge PR #66 & PR #64; close superseded PR #65).
-- **Wave 1 (Up to 5–6 Agents in Parallel off updated `main` — Zero File Collisions):**
-  - **1A:** `TODO-02` — Skirmish Rules, AI Difficulty, Teams, Options & Unit Codex (`sim/match/MatchRules.cs`, `sim/ai/`, `game/ui/bastion/{skirmish,options,codex}/`)
-  - **1B:** `TODO-03` — Deterministic Procedural Map Generator (`sim/mapgen/`, `MatchWorld.FromGenerated`)
-  - **1C:** `TODO-04` — Animation Runtime Upgrade & Blender 5.3 HQ Rigging Pipeline (`game/render/{UnitRenderer,CombatFeedback,RenderSelfTest}.cs`, `art/`)
-  - **1D:** `TODO-05` — Lockstep Multiplayer Networking & Lobby (`game/net/`, `game/ui/bastion/multiplayer/`)
-  - **1E:** `TODO-06` — Story Missions & 3-Faction Campaign System (`sim/campaign/`, `content/campaigns/`, `game/ui/bastion/campaign/`)
-  - **1F (Local PC / Art):** `TODO-07` — Swap 17 Ascendant HQ Buildings + 3 Missing Units (Drive + `art/work/` + `tools/test-build/kit/`)
-  - **1G (Local GPU PC):** `TODO-01` — Live GPU `--fps-test 20`, HQ GLB Poly/Texture LOD Budget & T21 Playtest Sign-Off
+- **Wave 0 (Prerequisite — Sequential):** `TODO-00` (#68) — Merge PR #66 & PR #64; PR #65 owner closes superseded PR #65.
+- **Wave 1 (Parallel tracks off updated `main`, isolated in dedicated folders with narrow integration seams listed below):**
+  - **1A:** `TODO-02` (#70) — Skirmish Rules, AI Difficulty, Teams, Options & Unit Codex (`sim/match/MatchRules.cs`, `sim/ai/`, `game/ui/bastion/{skirmish,options,codex}/`)
+  - **1B:** `TODO-03` (#71) — Deterministic Procedural Map Generator (`sim/mapgen/`, `game/world/ScenarioLoader.cs`)
+  - **1C:** `TODO-04` (#72) — Animation Runtime Upgrade & Blender 5.3 HQ Rigging Pipeline (`game/render/{UnitRenderer,CombatFeedback,RenderSelfTest}.cs`, `art/`)
+  - **1D:** `TODO-05` (#73) — Lockstep Multiplayer Networking & Lobby (`game/net/`, `game/ui/bastion/multiplayer/`, `game/Main.cs` `ITurnDriver`)
+  - **1E:** `TODO-06` (#74) — Story Missions & 3-Faction Campaign System (`sim/campaign/`, `content/campaigns/`, `game/ui/bastion/campaign/`)
+  - **1F (Local PC / Art):** `TODO-07` (#75) — Swap 17 Ascendant HQ Buildings + 3 Missing Units (Drive + `art/work/` + `tools/test-build/kit/`)
+  - **1G (Local GPU PC):** `TODO-01` (#69) — Live GPU `--fps-test 20`, HQ GLB Poly/Texture LOD Budget & T21 Playtest Sign-Off
 - **Wave 2 (Unblocked once Tripo3D tokens arrive; interim PBR GLBs already playable via `models-local.pck`):**
-  - `TODO-08` — Hegemony 17 Missing Units & 5 Remaining Buildings
-  - `TODO-09` — Coalition 31 HQ Units & 16 HQ Buildings + Neutral Bridge Hut
+  - `TODO-08` (#76) — Hegemony 17 Missing Units & 5 Remaining Buildings
+  - `TODO-09` (#77) — Coalition 31 HQ Units & 16 HQ Buildings + Neutral Bridge Hut
 
-### Status Overview
+### Shared Integration Seams & Merge Coordination
 
-| ID | Task | Status | Priority | Agent Fit | Suggested Branch |
+Core implementation folders (`sim/mapgen/`, `sim/campaign/`, `game/net/`, `game/ui/bastion/{options,codex,multiplayer,campaign}/`, `art/`) are completely disjoint across Wave 1. Five existing integration files are touched by more than one track; follow this single-primary-owner rule to avoid conflicts:
+
+| Shared File | Primary Owner | Secondary Track & Sequencing Rule |
+|---|---|---|
+| `game/ui/bastion/skirmish/skirmish_setup.gd` & `match_config.gd` | **TODO-02** (#70) | **TODO-03** (#71) builds `sim/mapgen/` + `ScenarioLoader.cs` + `MapGenTests.cs` first, then wires the Procedural Map UI hook on top of `TODO-02` (or in a tiny follow-up PR once #70 merges). |
+| `sim/setup/MatchWorld.cs` | **TODO-03** (#71) *(adds `FromGenerated`)* | **TODO-06** (#74) adds an opt-in `MissionSystem` hook in `FromScenario`; keep both edits strictly additive and rebase the second PR if the first merges first. |
+| `game/Main.cs` | **TODO-05** (#73) *(adds `ITurnDriver`)* | **TODO-03** (#71) routes procedural loading through `ScenarioLoader.cs` rather than editing `Main.cs`. |
+| `game/ui/bastion/main_menu/main_menu.gd` | **TODO-02** (#70) *(Options & Codex)* | **TODO-05** (#73, Multiplayer) and **TODO-06** (#74, Campaign) wire separate button handlers; rebase cleanly if another lands first. |
+| `game/render/UnitRenderer.cs` | **TODO-04** (#72) *(animations)* | **TODO-01** (#69) keeps any Graphics Quality pool-cap setting in a separate config helper and applies the 1-line `MobilePoolCap` read after `TODO-04` lands. |
+
+### Issue Index (Check Linked GitHub Issues for Live Status)
+
+| ID | GitHub Issue | Task | Priority | Agent Fit | Suggested Branch |
 |---|---|---|---|---|---|
-| **TODO-00** | Merge PR #66 & PR #64 to `main` (Reconcile Open PRs) | **Ready** | P0 · Do First | Human / Release Agent | `main` (via GitHub PR merges) |
-| **TODO-01** | Hardware 60 FPS Verification, HQ Model LOD Budget & T21 Sign-Off | **In Progress** | P0 · Critical | Local GPU Agent + Human | `perf/hw-fps-gate-and-lod-budget` |
-| **TODO-02** | Skirmish Rules, AI Difficulty, Teams, Options Screen & Unit Codex | **Ready** | P1 · High | Coding Agent (Wave 1A) | `feat/skirmish-rules-teams-options-codex` |
-| **TODO-03** | Deterministic Procedural Map Generator (Skirmish & Multiplayer) | **Ready** | P1 · High | Coding Agent (Wave 1B) | `feat/procedural-mapgen` |
-| **TODO-04** | Animation Runtime Upgrade & Blender 5.3 HQ Rigging Pipeline | **In Progress** | P1 · High | Coding + Blender Agent (Wave 1C) | `feat/animation-runtime-and-hq-rig-kit` |
-| **TODO-05** | Lockstep Multiplayer Networking & Match Lobby | **Ready** | P2 · Medium | Coding Agent (Wave 1D) | `feat/lockstep-multiplayer` |
-| **TODO-06** | Story Missions & 3-Faction Campaign System | **Ready** | P2 · Medium | Coding + Content Agent (Wave 1E) | `feat/story-campaign-missions` |
-| **TODO-07** | Swap All 17 Ascendant Buildings (+ 3 Missing Units) to HQ GLBs | **Ready** | P1 · High | Local Art Agent (Wave 1F) | `art/ascendant-hq-buildings` |
-| **TODO-08** | Finish 17 Hegemony HQ Units & 5 Remaining Buildings | **Blocked (Tokens)** | P1 · High | Tripo3D + Local Art Agent | `art/hegemony-hq-completion` |
-| **TODO-09** | Upgrade Coalition HQ Units (31) & Buildings (16) + Neutral Bridge Hut | **Blocked (Tokens)** | P1 · High | Tripo3D + Local Art Agent | `art/coalition-hq-completion` |
-| *(Done)* | Map Visual, Terrain3D, Water, Bridges, Props & Oil Rig Overhaul | **Done (PR #66)** | P1 | Completed on PR #66 | `playtest/bastion-ui-plus-perf65` |
-| *(Done)* | Bastion UI Core Flow (`boot.tscn` → Menu → Skirmish → `BastionHud`) | **Done (PR #66)** | P1 | Completed on PR #66 | `playtest/bastion-ui-plus-perf65` |
+| **TODO-00** | [#68](https://github.com/grym3s/rts/issues/68) | Merge PR #66 & PR #64 to `main` (Reconcile Open PRs) | P0 · Do First | Human / Release Agent | `main` (via GitHub PR merges) |
+| **TODO-01** | [#69](https://github.com/grym3s/rts/issues/69) | Hardware 60 FPS Verification, HQ Model LOD Budget & T21 Sign-Off | P0 · Critical | Local GPU Agent + Human | `perf/hw-fps-gate-and-lod-budget` |
+| **TODO-02** | [#70](https://github.com/grym3s/rts/issues/70) | Skirmish Rules, AI Difficulty, Teams, Options Screen & Unit Codex | P1 · High | Coding Agent (Wave 1A) | `feat/skirmish-rules-teams-options-codex` |
+| **TODO-03** | [#71](https://github.com/grym3s/rts/issues/71) | Deterministic Procedural Map Generator (Skirmish & Multiplayer) | P1 · High | Coding Agent (Wave 1B) | `feat/procedural-mapgen` |
+| **TODO-04** | [#72](https://github.com/grym3s/rts/issues/72) | Animation Runtime Upgrade & Blender 5.3 HQ Rigging Pipeline | P1 · High | Coding + Blender Agent (Wave 1C) | `feat/animation-runtime-and-hq-rig-kit` |
+| **TODO-05** | [#73](https://github.com/grym3s/rts/issues/73) | Lockstep Multiplayer Networking & Match Lobby | P2 · Medium | Coding Agent (Wave 1D) | `feat/lockstep-multiplayer` |
+| **TODO-06** | [#74](https://github.com/grym3s/rts/issues/74) | Story Missions & 3-Faction Campaign System | P2 · Medium | Coding + Content Agent (Wave 1E) | `feat/story-campaign-missions` |
+| **TODO-07** | [#75](https://github.com/grym3s/rts/issues/75) | Swap All 17 Ascendant Buildings (+ 3 Missing Units) to HQ GLBs | P1 · High | Local Art Agent (Wave 1F) | `art/ascendant-hq-buildings` |
+| **TODO-08** | [#76](https://github.com/grym3s/rts/issues/76) | *(Blocked: Tripo3D Tokens)* Finish 17 Hegemony HQ Units & 5 Remaining Buildings | P1 · High | Tripo3D + Local Art Agent | `art/hegemony-hq-completion` |
+| **TODO-09** | [#77](https://github.com/grym3s/rts/issues/77) | *(Blocked: Tripo3D Tokens)* Upgrade Coalition HQ Units (31) & Buildings (16) + Neutral Bridge Hut | P1 · High | Tripo3D + Local Art Agent | `art/coalition-hq-completion` |
+
+*(For workstreams already completed on PR #66 — Terrain3D/Map/Oil Rig overhaul, Bastion UI core flow, and PR #65 perf code fixes — see [Completed on PR #66](#completed-on-pr-66-reference-only--do-not-redo).)*
 
 ---
 
-## Verified 3D Asset & Roster Snapshot (PR #66)
+## Verified 3D Asset & Roster Snapshot (PR #66, 2026-12-30)
 
-Roster expanded in PR #66 to **142 total catalog entities** (**86 units + 56 buildings**, including `fixer` and 5 new faction lookout/artillery/repair towers).
-Google Drive `tools/test-build/kit/models.json` currently tracks **82 models** (**63/86 units**, **18/56 buildings**, plus 1 neutral), with **58 missing** in `missing.json`. PR #66 also bundles **84 interim multi-part PBR GLBs** inside `models-local.pck` (102 assets with 18 Tripo HQ GLBs) so all entities remain playable while Tripo HQ models finish.
+Roster expanded in PR #66 to **142 total catalog entities** (**86 units + 56 buildings**, including `fixer` and 5 new faction lookout/artillery/repair towers):
+
+- **In Google Drive `tools/test-build/kit/models.json`:** **81 catalog entities** (**63/86 units** + **18/56 buildings**), plus 1 extra non-catalog variant (`rifleman-v2`) = **82 rows** total in `models.json`.
+- **Not in Drive `models.json`:** `142 − 81 = 61` catalog entities (**23 units + 38 buildings**):
+  - **1 procedural structure complete in code:** `neutral-oil-derrick` (`OilRigVisuals.cs`, no Drive GLB required).
+  - **60 catalog entities still need Drive GLBs** (`20` Ascendant + `22` Hegemony + `16` Coalition + `2` Neutral).
+  - *Reconciliation with `tools/test-build/kit/missing.json`:* `missing.json` currently lists **58** rows because it still includes `neutral-oil-derrick` (`+1`) and does not yet list the 3 new PR #66 lookout towers (`ascendant-sensor-tower`, `coalition-spotter-post`, `hegemony-watchtower`, `−3`): `58 − 1 + 3 = 60`.
+- **Interim coverage:** PR #66 bundles **84 interim multi-part PBR GLBs** inside `models-local.pck` (102 assets with 18 Tripo HQ GLBs) so every entity renders as a multi-part model while Tripo HQ meshes finish.
 
 | Faction | Units in Drive | Missing Units (Drive) | Buildings in Drive | Missing Buildings (Drive) |
 |---|---:|---|---:|---|
-| **Ascendant** (42) | **22 / 25** | 3: `cultivator`, `monolith`, `nest-drone` | **0 / 17** | All 17 (see `TODO-07`; 3 have interim PBR) |
-| **Hegemony** (50) | **13 / 30** | 17 (see `TODO-08`; interim PBR active) | **15 / 20** | 5: `hegemony-artillery-tower`, `hegemony-industrial-works`, `hegemony-repair-tower`, `hegemony-war-factory`, `hegemony-watchtower` |
-| **Coalition** (47) | **28 / 31** | 3: `fixer`, `skylift`, `spotter-drone` *(all 31 need HQ pass)* | **3 / 16** | 13 (see `TODO-09`; 3 existing are procedural proto) |
-| **Neutral** (3) | — | — | **1 / 3** | Oil Rig done (`OilRigVisuals.cs`); `neutral-seam-radar` (interim PBR), `neutral-bridge-hut` (missing) |
+| **Ascendant** (42) | **22 / 25** | 3: `cultivator`, `monolith`, `nest-drone` | **0 / 17** | 17: all 17 (see `TODO-07`; 16 in `missing.json` + `ascendant-sensor-tower`) |
+| **Hegemony** (50) | **13 / 30** | 17 (see `TODO-08`; interim PBR active) | **15 / 20** | 5: `hegemony-artillery-tower`, `hegemony-industrial-works`, `hegemony-repair-tower`, `hegemony-war-factory`, `hegemony-watchtower` *(4 in `missing.json` + `hegemony-watchtower`)* |
+| **Coalition** (47) | **28 / 31** | 3: `fixer`, `skylift`, `spotter-drone` *(all 31 need HQ pass)* | **3 / 16** | 13 (see `TODO-09`; 12 in `missing.json` + `coalition-spotter-post`; 3 existing are procedural proto) |
+| **Neutral** (3) | — | — | **0 / 3** | 2 needing Drive GLBs (`neutral-seam-radar`, `neutral-bridge-hut`); `neutral-oil-derrick` complete via `OilRigVisuals.cs` |
+| **Total** (**142**) | **63 / 86** | **23 units** | **18 / 56** | **37 buildings needing Drive GLBs** (+ 1 procedural Oil Rig) = **60 Drive GLBs remaining** |
 
 ---
 
@@ -80,7 +99,7 @@ Google Drive `tools/test-build/kit/models.json` currently tracks **82 models** (
 
 ### TODO-00 — Merge PR #66 & PR #64 to `main` (Reconcile Open PRs)
 
-- **Status:** Ready | **Priority:** P0 · Do First | **Agent Fit:** Human / Release Agent (15 min)
+- **GitHub Issue:** [#68](https://github.com/grym3s/rts/issues/68) | **Priority:** P0 · Do First | **Agent Fit:** Human / Release Agent (15 min)
 - **Suggested Branch:** `main` (via GitHub PR merges) + `chore/post-pr66-current-state`
 - **Parallel Safety:** **Prerequisite** — merge before launching Wave 1 feature agents so every agent branches cleanly off PR #66.
 
@@ -90,7 +109,7 @@ Google Drive `tools/test-build/kit/models.json` currently tracks **82 models** (
 - **PR #64** (`grym3s/ascendant-animation-batch-wave1`): CI green; adds 5 Ascendant Wave 1 procedural build scripts + manifests (`seer`, `warden`, `sever`, `skimmer`, `resonator`).
 
 #### Objective
-Land PR #66 and PR #64 cleanly onto `main` via GitHub, close superseded PR #65 without deleting any branches owned by others, and refresh the `docs/current-state.md` header.
+Land PR #66 and PR #64 cleanly onto `main` via GitHub, have the PR #65 owner close superseded PR #65 without deleting any branches owned by others, and refresh the `docs/current-state.md` header.
 
 #### Read First
 - `AGENTS.md` (specifically *"Branches and other people's work"*)
@@ -102,18 +121,19 @@ Land PR #66 and PR #64 cleanly onto `main` via GitHub, close superseded PR #65 w
 
 #### Do Not Touch
 - Do **not** delete `grym3s`'s branch `ascendant-animation-batch-wave1` or any branch you did not create.
+- Do **not** close another person's PR (`AGENTS.md` rule 1) — only PR #65's owner (`karthnal`) closes PR #65.
 - Do **not** force-push `main` or rebase PR #64 / PR #66.
 
 #### Step-by-Step Implementation Plan
 1. Confirm PR #66 checks are green (`gh pr checks 66`), then merge PR #66 through GitHub (`gh pr merge 66 --merge` — never pass `--delete-branch` on someone else's branch).
-2. Close PR #65 (`gh pr close 65 --comment "Superseded: all commits landed in PR #66."`).
+2. **PR #65 owner (`karthnal`) only:** close PR #65 (`gh pr close 65 --comment "Superseded: all commits landed in PR #66."`). If another contributor/agent is executing this checklist, leave a comment asking `karthnal` to close PR #65 instead of closing it yourself.
 3. Check PR #64 mergeability after PR #66 lands (`gh pr view 64 --json mergeable`) and merge via GitHub if clean (or coordinate with `grym3s` if conflicts exist).
 4. Per `AGENTS.md` rule 5, run `git ls-remote --heads origin` after merging to verify no unexpected branch disappeared; restore any accidentally deleted branch immediately.
 5. Open a small follow-up commit/PR updating `docs/current-state.md` header from `claude/fervent-shannon-6pebu9 (not merged)` to `main` with current date and counts.
 
 #### Checklist
 - [ ] Merge PR #66 into `main` via GitHub.
-- [ ] Close PR #65 referencing PR #66.
+- [ ] PR #65 owner (`karthnal`) closes PR #65 referencing PR #66.
 - [ ] Review & merge PR #64 (Ascendant Wave 1 animations) with zero manifest conflicts.
 - [ ] Update `docs/current-state.md` header and confirm `main` CI is green.
 
@@ -126,9 +146,9 @@ Land PR #66 and PR #64 cleanly onto `main` via GitHub, close superseded PR #65 w
 
 ### TODO-01 — Hardware 60 FPS Verification, HQ Model LOD Budget & T21 Sign-Off
 
-- **Status:** In Progress | **Priority:** P0 · Critical | **Agent Fit:** Local PC Agent (`agy`) + Human Playtest
+- **GitHub Issue:** [#69](https://github.com/grym3s/rts/issues/69) | **Priority:** P0 · Critical | **Agent Fit:** Local PC Agent (`agy`) + Human Playtest
 - **Suggested Branch:** `perf/hw-fps-gate-and-lod-budget`
-- **Parallel Safety:** Safe in parallel after PR #66 — touches only perf/LOD scripts, optional `UnitRenderer` quality scaling, and `docs/t21-skirmish30-playtest.md`.
+- **Parallel Safety:** Safe in parallel after PR #66 — touches `art/optimize_hq_glbs.py`, a standalone quality-tier config helper, and `docs/t21-skirmish30-playtest.md` (coordinate any 1-line `MobilePoolCap` read in `UnitRenderer.cs` with `TODO-04`).
 
 #### Verified Current State & Evidence
 - Core frame-pacing fixes **landed** in PR #65 and were absorbed into PR #66: single-texture minimap, diffed HUD updates, bulk dirty Fog-of-War image upload, 3× audio replay fix, GLB view pooling + hysteresis, frustum-prioritized mobile GLB pool (`48 → 160`), buildings always rendering GLBs, and `O(1)` `GameMap.CanReach`.
@@ -149,11 +169,12 @@ Measure real GPU frame times on exported Windows/Linux release binaries with Dri
 #### Owned Files
 - `docs/t21-skirmish30-playtest.md`
 - `art/optimize_hq_glbs.py` *(new Blender batch decimation/texture-cap script if needed)*
-- `game/render/UnitRenderer.cs` *(only if `MobilePoolCap` needs quality-tier scaling — coordinate with `TODO-04` if running simultaneously)*
+- `game/render/GraphicsQuality.cs` *(new quality-tier config helper; coordinate any 1-line `MobilePoolCap` read in `UnitRenderer.cs` with `TODO-04`)*
 
 #### Do Not Touch
 - `sim/` (do not change simulation rules or golden hashes).
 - `game/world/Terrain3DBuilder.cs` (already overhauled in PR #66).
+- `game/render/UnitRenderer.cs` while `TODO-04` (#72) is open (wait or coordinate).
 
 #### Step-by-Step Implementation Plan
 1. Run on a GPU machine with models synced (`tools/test-build/kit/setup-models.ps1` or `rclone copy "gdrive:RTS Assets/game/assets" game/assets/`).
@@ -183,9 +204,9 @@ Measure real GPU frame times on exported Windows/Linux release binaries with Dri
 
 ### TODO-02 — Skirmish Rules, AI Difficulty, Teams, Options Screen & Unit Codex
 
-- **Status:** Ready (Wave 1A) | **Priority:** P1 · High | **Agent Fit:** Coding Agent (1–2 sessions)
+- **GitHub Issue:** [#70](https://github.com/grym3s/rts/issues/70) | **Priority:** P1 · High | **Agent Fit:** Coding Agent (Wave 1A, 1–2 sessions)
 - **Suggested Branch:** `feat/skirmish-rules-teams-options-codex`
-- **Parallel Safety:** Safe in parallel after PR #66 — owns `MatchRules`, `AiDifficulty`, Skirmish Setup wiring, Options screen, and Unit Codex screen.
+- **Parallel Safety:** Safe in parallel after PR #66 — primary owner of `MatchRules`, `AiDifficulty`, `skirmish_setup.gd` / `match_config.gd`, Options screen, and Unit Codex screen.
 
 #### Verified Current State & Evidence
 - `docs/current-state.md` (PR #66): *"Easy and Hard, teams, and switching off bridges, naval units or superweapons are on the skirmish screen, greyed out. Unit Codex and Options on the main menu are not built. Coalition Intel meter not built."*
@@ -214,7 +235,8 @@ Un-disable and wire Skirmish Setup rules (Easy/Normal/Hard AI, Teams/Alliances 1
 - `sim/match/MatchSystem.cs`, `sim/combat/CombatSystem.cs`, `sim/combat/CaptureSystem.cs`, `sim/production/ProductionSystem.cs` *(honor optional `MatchRules`; defaults = bit-identical)*
 - `sim/ai/CONTEXT.md`, `sim/match/CONTEXT.md`, `game/ui/bastion/CONTEXT.md`
 - `game/world/MatchSetup.cs`
-- `game/ui/bastion/skirmish/skirmish_setup.gd`, `game/ui/bastion/match_config.gd`
+- `game/ui/bastion/skirmish/skirmish_setup.gd`, `game/ui/bastion/match_config.gd` *(primary owner)*
+- `game/ui/bastion/main_menu/main_menu.gd` *(wire Options & Unit Codex buttons)*
 - `game/ui/bastion/options/` *(new Options screen + `user://settings.cfg` loader/saver)*
 - `game/ui/bastion/codex/` *(new Unit Codex screen reading live JSONs + `DamageMatrix`)*
 - `sim/tests/MatchTests.cs`, `sim/tests/AiTests.cs`
@@ -257,9 +279,9 @@ Un-disable and wire Skirmish Setup rules (Easy/Normal/Hard AI, Teams/Alliances 1
 
 ### TODO-03 — Deterministic Procedural Map Generator (Skirmish & Multiplayer)
 
-- **Status:** Ready (Wave 1B) | **Priority:** P1 · High | **Agent Fit:** Coding Agent (self-contained C# module)
+- **GitHub Issue:** [#71](https://github.com/grym3s/rts/issues/71) | **Priority:** P1 · High | **Agent Fit:** Coding Agent (Wave 1B — self-contained C# module)
 - **Suggested Branch:** `feat/procedural-mapgen`
-- **Parallel Safety:** Safe in parallel after PR #66 — new isolated folder `sim/mapgen/` plus thin wiring in `MatchWorld.cs`, `ScenarioLoader.cs`, and `skirmish_setup.gd`.
+- **Parallel Safety:** Core engine (`sim/mapgen/`, `ScenarioLoader.cs`, `MapGenTests.cs`) is 100% isolated. For shared UI files (`skirmish_setup.gd` / `match_config.gd`, owned by `TODO-02` #70), land the procedural UI hook after #70 merges (or rebase cleanly onto #70). Keep `MatchWorld.FromGenerated` additive so `TODO-06` (#74) rebases cleanly.
 
 #### Verified Current State & Evidence
 - Currently only 2 static maps exist (`content/maps/tri-point.json` and `tri-point-archipelago.json`), generated offline via Node.js (`tools/mapgen/tri-point.mjs`).
@@ -285,13 +307,14 @@ Create a deterministic, fixed-point C# seeded map generator (`sim/mapgen/`) usin
 - `sim/mapgen/MapGenConfig.cs` *(new)*
 - `sim/mapgen/ProceduralMapGenerator.cs` *(new)*
 - `sim/mapgen/MapValidator.cs` *(new)*
-- `sim/setup/MatchWorld.cs` *(add `FromGenerated` overload; leave `FromScenario` unchanged)*
-- `game/world/ScenarioLoader.cs`, `game/Main.cs` *(route procedural `MapGenConfig` into `MatchWorld.FromGenerated`)*
-- `game/ui/bastion/skirmish/skirmish_setup.gd`, `match_config.gd` *(add Procedural Map selection + Seed / Archetype / Size controls + live 2D `ImageTexture` minimap preview)*
+- `sim/setup/MatchWorld.cs` *(primary owner for additive `FromGenerated` overload; leave `FromScenario` unchanged)*
+- `game/world/ScenarioLoader.cs` *(route procedural `MapGenConfig` into `MatchWorld.FromGenerated` — do not edit `game/Main.cs`)*
+- `game/ui/bastion/skirmish/skirmish_setup.gd`, `match_config.gd` *(additive Procedural Map selection + Seed / Archetype / Size controls + live 2D `ImageTexture` minimap preview — sequence/rebase after `TODO-02` #70)*
 - `sim/tests/MapGenTests.cs` *(new)*
 
 #### Do Not Touch
 - `content/maps/tri-point.json`, `content/scenarios/*.json`
+- `game/Main.cs` *(owned by `TODO-05` #73)*
 - `sim/combat/`, `sim/ai/`, `sim/campaign/`, `game/net/`
 
 #### Step-by-Step Implementation Plan
@@ -330,9 +353,9 @@ Create a deterministic, fixed-point C# seeded map generator (`sim/mapgen/`) usin
 
 ### TODO-04 — Animation Runtime Upgrade & Blender 5.3 HQ Rigging Pipeline
 
-- **Status:** In Progress (Wave 1C) | **Priority:** P1 · High | **Agent Fit:** Coding Agent (Runtime) + Blender Pipeline Agent (Scripts)
+- **GitHub Issue:** [#72](https://github.com/grym3s/rts/issues/72) | **Priority:** P1 · High | **Agent Fit:** Coding Agent (Runtime) + Blender Pipeline Agent (Wave 1C)
 - **Suggested Branch:** `feat/animation-runtime-and-hq-rig-kit`
-- **Parallel Safety:** 100% unblocked and parallel-safe after PR #66 — touches only `game/render/` animation/destruction files and `art/` pipeline scripts.
+- **Parallel Safety:** 100% unblocked and parallel-safe after PR #66 — primary owner of `game/render/{UnitRenderer,CombatFeedback,RenderSelfTest}.cs` and `art/` pipeline scripts.
 
 #### Verified Current State & Evidence
 - 20 Ascendant GLBs on Drive already have `-animated.glb` files (`tools/test-build/kit/drive-files.json`), PR #64 adds 5 procedural wave-1 builds, and PR #66 added 84 multi-part PBR GLBs with `Turret`/`Barrel`/`Rotor` hooks.
@@ -398,9 +421,9 @@ Upgrade `UnitRenderer.cs` and `CombatFeedback.cs` with smooth clip crossfading, 
 
 ### TODO-05 — Lockstep Multiplayer Networking & Match Lobby
 
-- **Status:** Ready (Wave 1D) | **Priority:** P2 · Medium | **Agent Fit:** Coding Agent (dedicated `game/net/` module)
+- **GitHub Issue:** [#73](https://github.com/grym3s/rts/issues/73) | **Priority:** P2 · Medium | **Agent Fit:** Coding Agent (Wave 1D — dedicated `game/net/` module)
 - **Suggested Branch:** `feat/lockstep-multiplayer`
-- **Parallel Safety:** Safe in parallel after PR #66 — isolated inside `game/net/`, a thin `ITurnDriver` seam in `Main.cs`, and `game/ui/bastion/multiplayer/`.
+- **Parallel Safety:** Safe in parallel after PR #66 — isolated inside `game/net/` and `game/ui/bastion/multiplayer/`; primary owner of `game/Main.cs` (`ITurnDriver` seam). Wire only the Multiplayer button in `main_menu.gd` (rebase cleanly if `TODO-02` #70 merges first).
 
 #### Verified Current State & Evidence
 - The simulation foundation is already multiplayer-ready: deterministic `Fix64` math, seeded `Rng`, tick-stamped faction-tagged `Command`s (`sim/core/Commands.cs`), and `SimWorld.StateHash()` proven across 382 tests & 10 golden replays.
@@ -427,8 +450,8 @@ Build a deterministic lockstep networking layer strictly inside `game/net/` (kee
 - `game/net/LockstepSession.cs` *(new)*
 - `game/net/NetLobby.cs` *(new)*
 - `game/ui/bastion/multiplayer/multiplayer_lobby.gd` & `.tscn` *(new)*
-- `game/ui/bastion/main_menu/main_menu.gd` *(wire Multiplayer button to lobby)*
-- `game/Main.cs` *(introduce `ITurnDriver`: `LocalTurnDriver` for single-player, `LockstepSession` for multiplayer)*
+- `game/ui/bastion/main_menu/main_menu.gd` *(wire Multiplayer button only; rebase cleanly with `TODO-02`/`TODO-06`)*
+- `game/Main.cs` *(primary owner — introduce `ITurnDriver`: `LocalTurnDriver` for single-player, `LockstepSession` for multiplayer)*
 - `.github/workflows/ci.yml` *(optional `windows-latest` determinism verification job)*
 
 #### Do Not Touch
@@ -466,9 +489,9 @@ Build a deterministic lockstep networking layer strictly inside `game/net/` (kee
 
 ### TODO-06 — Story Missions & 3-Faction Campaign System
 
-- **Status:** Ready (Wave 1E) | **Priority:** P2 · Medium | **Agent Fit:** Coding Agent (Engine/UI) + Mission Authoring Agent (JSONs)
+- **GitHub Issue:** [#74](https://github.com/grym3s/rts/issues/74) | **Priority:** P2 · Medium | **Agent Fit:** Coding Agent (Engine/UI) + Mission Authoring Agent (Wave 1E)
 - **Suggested Branch:** `feat/story-campaign-missions`
-- **Parallel Safety:** Safe in parallel after PR #66 — new folders `sim/campaign/`, `content/campaigns/`, and `game/ui/bastion/campaign/`.
+- **Parallel Safety:** Core engine/content/UI (`sim/campaign/`, `content/campaigns/`, `game/ui/bastion/campaign/`) is 100% isolated. Keep the opt-in `MissionSystem` hook in `sim/setup/MatchWorld.cs` strictly additive (rebase cleanly if `TODO-03` #71 merges first) and wire only the Campaign cards/Continue handler in `main_menu.gd`.
 
 #### Verified Current State & Evidence
 - `sim/match/MatchSystem.cs` currently handles only elimination + 5-min no-yard countdown; there is no objective tracker, trigger/wave engine, mission tech-tree lock, comms/dialogue feed, or campaign save progression.
@@ -495,10 +518,10 @@ Build a deterministic, data-driven Campaign & Mission Trigger engine in `sim/cam
 - `sim/campaign/MissionDefinition.cs` *(new)*
 - `sim/campaign/MissionState.cs` *(new)*
 - `sim/campaign/MissionSystem.cs` *(new)*
-- `sim/setup/MatchWorld.cs` *(opt-in hook only when scenario JSON contains `"mission"`)*
+- `sim/setup/MatchWorld.cs` *(additive opt-in hook in `FromScenario` only when scenario JSON contains `"mission"`; rebase cleanly with `TODO-03` #71)*
 - `content/campaigns/CONTEXT.md` + 9 campaign mission JSONs *(new)*
 - `game/ui/bastion/campaign/` *(new Campaign Select, Briefing, Debrief, Save manager)*
-- `game/ui/bastion/main_menu/main_menu.gd` *(wire Campaign cards & Continue button)*
+- `game/ui/bastion/main_menu/main_menu.gd` *(wire Campaign cards & Continue button only; rebase cleanly with `TODO-02`/`TODO-05`)*
 - `game/ui/BastionHud.cs`, `game/ui/bastion/hud/hud.gd` *(Objectives panel + Comms transmission banner)*
 - `sim/tests/CampaignTests.cs` *(new)*
 
@@ -541,14 +564,14 @@ Build a deterministic, data-driven Campaign & Mission Trigger engine in `sim/cam
 
 ### TODO-07 — Swap All 17 Ascendant Buildings (+ 3 Missing Units) to HQ GLBs
 
-- **Status:** Ready (Wave 1F — Local Art) | **Priority:** P1 · High | **Agent Fit:** Local PC Art/Pipeline Agent
+- **GitHub Issue:** [#75](https://github.com/grym3s/rts/issues/75) | **Priority:** P1 · High | **Agent Fit:** Local PC Art/Pipeline Agent (Wave 1F)
 - **Suggested Branch:** `art/ascendant-hq-buildings`
 - **Parallel Safety:** 100% isolated to Google Drive `RTS Assets`, `art/work/`, and `tools/test-build/kit/{models,missing}.json`.
 
 #### Verified Current State & Evidence
 - Ascendant units are **22 / 25** in Drive `models.json`; only **3 units** missing: `cultivator`, `monolith`, `nest-drone`.
-- Ascendant buildings are **0 / 17** in Drive `models.json` (3 have interim procedural PBR in `models-local.pck`).
-- All 17 missing Ascendant building IDs (from PR #66 `missing.json`):
+- Ascendant buildings are **0 / 17** in Drive `models.json` (`16` listed in `missing.json` + newly added `ascendant-sensor-tower`; 3 have interim procedural PBR in `models-local.pck`).
+- All 17 Ascendant building IDs not yet in Drive `models.json`:
   `ascendant-aerie`, `ascendant-anchor-spire`, `ascendant-ascendancy`, `ascendant-conduit`, `ascendant-construction-yard`, `ascendant-drift-platform`, `ascendant-forge`, `ascendant-manifold`, `ascendant-nexus`, `ascendant-phase-turret`, `ascendant-rift`, `ascendant-rift-node`, `ascendant-sensor-tower`, `ascendant-skyward-spire`, `ascendant-teleport-node`, `ascendant-tidal-forge`, `ascendant-wellspring`.
 
 #### Objective
@@ -598,12 +621,12 @@ Ingest the new HQ Ascendant building GLBs (plus the 3 missing Ascendant units if
 
 ### TODO-08 — Finish 17 Hegemony HQ Units & 5 Remaining Buildings *(Blocked on Tripo3D Tokens)*
 
-- **Status:** Blocked (Tripo3D Tokens) | **Priority:** P1 · High | **Agent Fit:** Human (Tripo3D) → Local Art Pipeline Agent
+- **GitHub Issue:** [#76](https://github.com/grym3s/rts/issues/76) | **Priority:** P1 · High | **Agent Fit:** Human (Tripo3D) → Local Art Pipeline Agent (Wave 2)
 - **Suggested Branch:** `art/hegemony-hq-completion`
 - **Parallel Safety:** Isolated to Drive `RTS Assets`, `art/work/`, and `tools/test-build/kit/{models,missing}.json`.
 
 #### Verified Current State & Evidence
-- **Buildings:** **15 / 20** already in Drive `models.json`. Only **5 missing**: `hegemony-artillery-tower`, `hegemony-industrial-works`, `hegemony-repair-tower`, `hegemony-war-factory`, `hegemony-watchtower`.
+- **Buildings:** **15 / 20** already in Drive `models.json`. **5 missing** (`4` in `missing.json` + newly added `hegemony-watchtower`): `hegemony-artillery-tower`, `hegemony-industrial-works`, `hegemony-repair-tower`, `hegemony-war-factory`, `hegemony-watchtower`.
 - **Units:** **13 / 30** in Drive `models.json`. **17 missing** (playable today via interim multi-part PBR GLBs in `models-local.pck`):
   - Infantry/Land (7): `at-squad`, `flak-squad`, `hijacker`, `champion`, `colossus`, `field-repair`, `troop-carrier`
   - Naval/Air (10): `bastion`, `bastion-carrier`, `flak-barge`, `pike`, `siege-barge`, `heavy-lander`, `hind`, `mig`, `heavy-bomber`, `heavy-lifter`
@@ -639,12 +662,12 @@ Once Tripo3D tokens are available, generate HQ meshes for the 5 missing Hegemony
 
 ### TODO-09 — Upgrade Coalition HQ Units (31) & Buildings (16) + Neutral Bridge Hut *(Blocked on Tripo3D Tokens)*
 
-- **Status:** Blocked (Tripo3D Tokens) | **Priority:** P1 · High | **Agent Fit:** Human (Tripo3D) → Local Art Pipeline Agent
+- **GitHub Issue:** [#77](https://github.com/grym3s/rts/issues/77) | **Priority:** P1 · High | **Agent Fit:** Human (Tripo3D) → Local Art Pipeline Agent (Wave 2)
 - **Suggested Branch:** `art/coalition-hq-completion`
 - **Parallel Safety:** Isolated to Drive `RTS Assets`, `art/work/`, and `tools/test-build/kit/{models,missing}.json`.
 
 #### Verified Current State & Evidence
-- **Buildings (16):** Only **3 / 16** in Drive (`construction-yard`, `guard-turret`, `refinery`, all older prototypes); **13 missing**: `coalition-aerospace-command`, `coalition-airbase`, `coalition-barracks`, `coalition-coastal-lance`, `coalition-orbital-lance`, `coalition-precision-turret`, `coalition-reactor`, `coalition-sam-site`, `coalition-sea-platform`, `coalition-sensor-command`, `coalition-shipyard`, `coalition-spotter-post`, `coalition-vehicle-bay`.
+- **Buildings (16):** Only **3 / 16** in Drive (`construction-yard`, `guard-turret`, `refinery`, all older prototypes); **13 missing** (`12` in `missing.json` + newly added `coalition-spotter-post`): `coalition-aerospace-command`, `coalition-airbase`, `coalition-barracks`, `coalition-coastal-lance`, `coalition-orbital-lance`, `coalition-precision-turret`, `coalition-reactor`, `coalition-sam-site`, `coalition-sea-platform`, `coalition-sensor-command`, `coalition-shipyard`, `coalition-spotter-post`, `coalition-vehicle-bay`.
 - **Units (31):** **28 / 31** in Drive (earlier prototypes needing HQ upgrade); **3 missing**: `fixer`, `skylift`, `spotter-drone`.
 - **Neutral (3):** `neutral-oil-derrick` (**DONE** via `OilRigVisuals.cs`), `neutral-seam-radar` (interim PBR), `neutral-bridge-hut` (missing).
 
