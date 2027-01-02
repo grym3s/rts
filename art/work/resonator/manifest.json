@@ -17,7 +17,7 @@
     ]
   },
   "exports": {
-    "gltfBinary": "art/work/resonator/resonator.glb",
+    "gltfBinary": "art/export/resonator/resonator.glb",
     "gameCopy": "game/assets/resonator/resonator.glb"
   },
   "rig": {
