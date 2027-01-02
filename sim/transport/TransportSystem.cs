@@ -27,8 +27,23 @@ public static class TransportSystem
     {
         if (!h.Ability.Holds || h == p || h.Faction != p.Faction || p.Building != null || p.Ability.Holds) return false;
         if (p.Domain is MoveDomain.Air or MoveDomain.Naval) return false;
-        if (h.Building is { ConstructionRemaining: > 0 }) return false;
+        if (h.Building is { ConstructionRemaining: > 0 } or { SellLeft: > 0 }) return false;
         return h.Ability.Carries == "ground" || p.Armor == ArmorClass.Infantry;
+    }
+
+    /// <summary>Whether `p` currently rides inside `h` (or inside any of `h.Faction`'s tunnels for a tunnel).</summary>
+    public static bool IsPassengerOf(Unit h, Unit p, UnitStore units) =>
+        p.Inside != EntityId.None && p.Hp.Raw > 0
+        && (p.Inside == h.Id || (h.Ability.Tunnel && units.Find(p.Inside) is { Ability.Tunnel: true } t && t.Faction == h.Faction));
+
+    /// <summary>Live passengers currently riding inside `h` (or its shared tunnel network), in deterministic store order.</summary>
+    public static List<Unit> Passengers(Unit h, UnitStore units)
+    {
+        var list = new List<Unit>();
+        foreach (var p in units.Units)
+            if (IsPassengerOf(h, p, units))
+                list.Add(p);
+        return list;
     }
 
     /// <summary>Slots used in `h`: its own passengers, or for a tunnel every passenger in any of
@@ -37,11 +52,8 @@ public static class TransportSystem
     {
         var n = 0;
         foreach (var p in units.Units)
-        {
-            if (p.Inside == EntityId.None || p.Hp.Raw <= 0) continue;
-            if (p.Inside == h.Id || (h.Ability.Tunnel && units.Find(p.Inside) is { Ability.Tunnel: true } t && t.Faction == h.Faction))
+            if (IsPassengerOf(h, p, units))
                 n += Slots(p);
-        }
         return n;
     }
 
@@ -65,7 +77,8 @@ public static class TransportSystem
                         }
                     break;
                 case UnloadCommand ul:
-                    if (units.Find(ul.Holder) is { } h && h.Faction == ul.Faction && h.Hp.Raw > 0) Unload(h, units, orders, map, tick, events);
+                    if (units.Find(ul.Holder) is { } h && h.Faction == ul.Faction && h.Hp.Raw > 0)
+                        Unload(h, units, orders, map, tick, events, ul.Passenger);
                     break;
                 case TeleportCommand tp:
                     Teleport(tp, units, orders, map, events);
@@ -77,17 +90,28 @@ public static class TransportSystem
             if (u.Inside != EntityId.None || u.BoardTarget != EntityId.None) { any = true; break; }
         if (!any) return;
 
-        // holders that died this tick: passengers die with them (a tunnel's move to another tunnel)
+        // a holder being sold lets everyone out (a tunnel's crew moves to another tunnel, if there is one)
+        foreach (var h in units.Units)
+            if (h.Building is { SellLeft: > 0 } && h.Ability.Holds)
+            {
+                if (h.Ability.Tunnel && OtherTunnel(units, h.Faction) is { } next)
+                {
+                    foreach (var p in units.Units) if (p.Inside == h.Id) p.Inside = next.Id;
+                }
+                else Unload(h, units, orders, map, tick, events);
+            }
+
+        // holders that died this tick: bunker garrisons spill out alive when the bunker falls;
+        // tunnel crews shift to another tunnel; transport passengers go down with the vehicle/ship.
+        foreach (var h in units.Units)
+            if (h.Ability.Garrison && h.Hp.Raw <= 0)
+                Unload(h, units, orders, map, tick, events);
         foreach (var p in units.Units)
         {
             if (p.Inside == EntityId.None || p.Hp.Raw <= 0) continue;
             var h = units.Find(p.Inside);
             if (h is { Hp.Raw: > 0 } && h.Faction == p.Faction) continue;
-            Unit? other = null;
-            if (h is { Ability.Tunnel: true })
-                foreach (var t in units.Units)
-                    if (t.Ability.Tunnel && t.Hp.Raw > 0 && t.Faction == p.Faction && t.Building is { ConstructionRemaining: 0 }) { other = t; break; }
-            if (other != null) { p.Inside = other.Id; continue; }
+            if (h is { Ability.Tunnel: true } && OtherTunnel(units, p.Faction) is { } other) { p.Inside = other.Id; continue; }
             p.Inside = EntityId.None;
             p.Hp = Fix64.Zero;
             events?.Emit(SimEventKind.Death, p.Id, h?.Id ?? EntityId.None, faction: p.Faction);
@@ -129,6 +153,14 @@ public static class TransportSystem
         }
     }
 
+    /// <summary>The first standing, finished tunnel of `faction` that is not being sold.</summary>
+    private static Unit? OtherTunnel(UnitStore units, int faction)
+    {
+        foreach (var t in units.Units)
+            if (t.Ability.Tunnel && t.Hp.Raw > 0 && t.Faction == faction && t.Building is { ConstructionRemaining: 0, SellLeft: 0 }) return t;
+        return null;
+    }
+
     private static bool Reached(Unit p, Unit h, GameMap map)
     {
         if (h.Building != null && map.TryGetFootprint(h.Id.Value, out var r))
@@ -141,17 +173,16 @@ public static class TransportSystem
         return (h.Position - p.Position).Length <= reach + p.Radius + h.Radius;
     }
 
-    /// <summary>Set every passenger down on the nearest free cells it can stand on; any that
-    /// find none (a ship far from shore) stay aboard.</summary>
-    private static void Unload(Unit h, UnitStore units, Dictionary<EntityId, MoveOrder> orders, GameMap map, int tick, SimWorld? events)
+    /// <summary>Set passengers down on the nearest free cells they can stand on (all passengers
+    /// when `only` is null, or only that single passenger when specified); any that find none stay aboard.</summary>
+    private static void Unload(Unit h, UnitStore units, Dictionary<EntityId, MoveOrder> orders, GameMap map, int tick,
+        SimWorld? events, EntityId? only = null)
     {
         var taken = new HashSet<(int, int)>();
         foreach (var p in units.Units)
         {
-            if (p.Inside == EntityId.None || p.Hp.Raw <= 0) continue;
-            var mine = p.Inside == h.Id
-                || (h.Ability.Tunnel && units.Find(p.Inside) is { Ability.Tunnel: true } t && t.Faction == h.Faction);
-            if (!mine) continue;
+            if (only is { } target && p.Id != target) continue;
+            if (!IsPassengerOf(h, p, units)) continue;
             if (FreeCell(map, units, h.Position, p.Domain, taken) is not { } cell) continue;
             taken.Add((GameMap.CellOf(cell.X), GameMap.CellOf(cell.Y)));
             var from = p.Inside;
@@ -160,6 +191,7 @@ public static class TransportSystem
             p.TargetId = EntityId.None;
             orders.Remove(p.Id);
             if (from != h.Id) events?.Emit(SimEventKind.Teleported, p.Id, h.Id, faction: p.Faction); // out of another tunnel
+            if (only.HasValue) break;
         }
     }
 
@@ -189,7 +221,7 @@ public static class TransportSystem
     }
 
     private static bool Node(Unit n, int faction, int tick) =>
-        n.Ability.Teleport && n.Faction == faction && n.Hp.Raw > 0 && n.Building is { ConstructionRemaining: 0 } && !n.IsSabotaged(tick);
+        n.Ability.Teleport && n.Faction == faction && n.Hp.Raw > 0 && n.Building is { ConstructionRemaining: 0 } && !n.IsDown(tick);
 
     /// <summary>The nearest cell centre within UnloadRings of `at` that `domain` can stand on and
     /// nobody stands on (ring scan order breaks ties); null when there is none.</summary>

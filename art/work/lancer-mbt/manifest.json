@@ -4,12 +4,17 @@
   "faction": "Coalition",
   "role": "angular main battle tank",
   "scale": "MBT ~3.4m long overall (rest-mesh bounds incl. barrel), ~2.4m wide, ~1.5m high (docs/readability.md).",
-  "blender": "5.0.1",
+  "blender": "5.3.0",
   "builder": "build_lancer-mbt.py",
   "clips": [
     "idle",
     "move",
     "fire"
+  ],
+  "animations": [
+    { "name": "idle", "frames": 48, "fps": 24, "loop": true },
+    { "name": "move", "frames": 24, "fps": 24, "loop": true },
+    { "name": "fire", "frames": 11, "fps": 24, "loop": false }
   ],
   "teamAccentSlot": "team_accent",
   "validation": "art/validate_glb.py",

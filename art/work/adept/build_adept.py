@@ -8,12 +8,12 @@ glowing eye slit, emitter staff with a floating crystal. Follows the rifleman
 rig pattern (16 joints).
 
 Coordinate contract:
-  - Blender Z-up, origin at feet, unit faces -Y.
-  - Down-limbs rolled -90: local +Y pitches forward, local Z twists.
+  - Blender Z-up, origin at feet. Parts are authored facing -Y, then rotated
+    180 deg about Z to face +Y before binding/baking.
   - glTF export +Y up: Godot sees forward = -Z, feet at y=0.
   - Single skinned mesh 'Adept'; one vertex group per bone, whole-part weights.
   - 'team_accent' material slot is neutral grey for runtime faction tinting.
-  - Actions: idle / move / fire (looping clips at 24 fps).
+  - Actions: idle / move (looping) and fire (11-frame one-shot) at 24 fps.
 """
 
 import bpy
@@ -40,8 +40,7 @@ def link(obj):
 # ---------------------------------------------------------------- materials
 def pbr(name, color, metallic=0.0, rough=0.75, emit=None, emit_strength=0.0):
     mat = bpy.data.materials.new(name)
-    mat.use_nodes = True
-    bsdf = mat.node_tree.nodes["Principled BSDF"]
+    bsdf = next(n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
     bsdf.inputs["Base Color"].default_value = (*color, 1.0)
     bsdf.inputs["Metallic"].default_value = metallic
     bsdf.inputs["Roughness"].default_value = rough
@@ -51,14 +50,14 @@ def pbr(name, color, metallic=0.0, rough=0.75, emit=None, emit_strength=0.0):
     return mat
 
 
-mat_robe = pbr("ascendant_robe", (0.07, 0.05, 0.10), metallic=0.1, rough=0.85)
-mat_robe2 = pbr("ascendant_robe_dark", (0.04, 0.03, 0.06), metallic=0.1, rough=0.9)
+mat_robe = pbr("ascendant_robe", (0.44, 0.41, 0.54), metallic=0.1, rough=0.75)
+mat_robe2 = pbr("ascendant_robe_dark", (0.12, 0.10, 0.16), metallic=0.1, rough=0.85)
 mat_skin = pbr("ascendant_skin", (0.55, 0.48, 0.52), metallic=0.0, rough=0.7)
-mat_trim = pbr("ascendant_trim", (0.35, 0.22, 0.55), metallic=0.6, rough=0.35)
+mat_trim = pbr("ascendant_trim", (0.56, 0.44, 0.68), metallic=0.55, rough=0.35)
 mat_glow = pbr("emitter_glow", (0.1, 0.05, 0.2), metallic=0.0, rough=0.2,
                emit=(0.75, 0.4, 1.0), emit_strength=3.0)
 mat_staff = pbr("staff_body", (0.10, 0.09, 0.13), metallic=0.5, rough=0.4)
-mat_accent = pbr("team_accent", (0.55, 0.55, 0.55), metallic=0.3, rough=0.5)
+mat_accent = pbr("team_accent", (0.70, 0.70, 0.72), metallic=0.15, rough=0.5)
 
 # ---------------------------------------------------------------- skeleton
 SHOULDER_L = Vector((0.19, 0.010, 1.34))
@@ -105,16 +104,16 @@ bpy.ops.object.mode_set(mode='OBJECT')
 # (bone, material, primitive, args, world_centre, tag)
 # primitive: 'box'(dx,dy,dz) | 'cyl'(r, depth, verts) | 'ico'(r) | 'cone'(r1,r2,depth,verts) | 'oct'(r)
 PARTS = [
-    ("thigh_l", mat_robe2, "box", (0.10, 0.12, 0.36), (0.09, 0, 0.78), None),
-    ("thigh_r", mat_robe2, "box", (0.10, 0.12, 0.36), (-0.09, 0, 0.78), None),
-    ("shin_l", mat_robe2, "box", (0.09, 0.11, 0.34), (0.09, 0, 0.40), None),
-    ("shin_r", mat_robe2, "box", (0.09, 0.11, 0.34), (-0.09, 0, 0.40), None),
+    ("thigh_l", mat_robe2, "box", (0.10, 0.12, 0.38), (0.09, 0, 0.78), None),
+    ("thigh_r", mat_robe2, "box", (0.10, 0.12, 0.38), (-0.09, 0, 0.78), None),
+    ("shin_l", mat_robe2, "box", (0.09, 0.11, 0.54), (0.09, 0, 0.34), None),
+    ("shin_r", mat_robe2, "box", (0.09, 0.11, 0.54), (-0.09, 0, 0.34), None),
     ("foot_l", mat_robe2, "box", (0.09, 0.22, 0.07), (0.09, -0.04, 0.035), None),
     ("foot_r", mat_robe2, "box", (0.09, 0.22, 0.07), (-0.09, -0.04, 0.035), None),
     # long robe: hips skirt to below the knees
     ("hips", mat_robe, "cone", (0.30, 0.16, 0.42, 12), (0, 0.010, 0.86), None),
     ("hips", mat_trim, "box", (0.30, 0.20, 0.05), (0, 0.010, 1.06), None),
-    ("hips", mat_accent, "box", (0.31, 0.05, 0.04), (0, -0.105, 0.70), None),
+    ("hips", mat_accent, "box", (0.31, 0.06, 0.05), (0, -0.22, 0.69), None),
     ("chest", mat_robe, "box", (0.28, 0.19, 0.34), (0, 0.0, 1.42), "bevel03"),
     ("chest", mat_trim, "box", (0.30, 0.06, 0.26), (0, -0.10, 1.42), "bevel025"),
     ("chest", mat_glow, "box", (0.05, 0.03, 0.05), (0, -0.125, 1.50), None),
@@ -197,6 +196,15 @@ mesh_obj = bpy.context.active_object
 mesh_obj.name = "Adept"
 mesh_obj.data.name = "Adept"
 
+# Rotate rest pose 180 deg about Z so Blender +Y is forward -> glTF -Z (Godot forward).
+bpy.ops.object.select_all(action='DESELECT')
+rig.rotation_euler = (0, 0, math.pi)
+mesh_obj.rotation_euler = (0, 0, math.pi)
+mesh_obj.select_set(True)
+rig.select_set(True)
+bpy.context.view_layer.objects.active = rig
+bpy.ops.object.transform_apply(rotation=True)
+
 bpy.ops.object.select_all(action='DESELECT')
 mesh_obj.select_set(True)
 rig.select_set(True)
@@ -256,9 +264,14 @@ def pose_move(p, t):
 
 
 def pose_fire(p, t):
-    charge = min(1.0, t / 0.35) if t < 0.35 else 1.0
-    burst = 1.0 if 0.35 <= t < 0.55 else max(0.0, 1.0 - (t - 0.55) / 0.4)
-    p["arm_l"].rotation_euler = (R(-20 - 25 * charge), 0, R(-8))
+    if t < 0.25:
+        charge = t / 0.25
+    elif t < 0.55:
+        charge = 1.0
+    else:
+        charge = max(0.0, 1.0 - (t - 0.55) / 0.40)
+    burst = max(0.0, 1.0 - abs(t - 0.40) / 0.25)
+    p["arm_l"].rotation_euler = (R(-20 * charge - 25 * burst), 0, R(-8 * charge))
     p["fore_l"].rotation_euler = (R(-10 * charge), 0, 0)
     p["staff"].rotation_euler = (R(-12 * charge - 8 * burst), 0, 0)
     p["arm_r"].rotation_euler = (R(-30 * charge), 0, R(20 * charge))
@@ -270,7 +283,7 @@ def pose_fire(p, t):
 actions = {
     "idle": bake("idle", 48, pose_idle),
     "move": bake("move", 24, pose_move),
-    "fire": bake("fire", 36, pose_fire),
+    "fire": bake("fire", 11, pose_fire),
 }
 scene.frame_start = 1
 scene.frame_end = 48

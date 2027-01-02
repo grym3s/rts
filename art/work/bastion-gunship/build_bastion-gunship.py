@@ -8,12 +8,12 @@ nacelles, 3-blade rotors on Rotor bones, and a chin WeaponPod bone. Bones:
 root, hull, rotor_l, rotor_r, weapon_pod.
 
 Coordinate contract:
-  - Blender Z-up, origin at hover height above ground (unit floats), faces -Y.
+  - Blender Z-up, origin at hover height above ground (unit floats). Parts are
+    authored facing -Y, then rotated 180 deg about Z to face +Y before binding/baking.
   - glTF export +Y up: Godot sees forward = -Z.
   - Single skinned mesh 'BastionGunship'; one vertex group per bone.
   - 'team_accent' material slot is neutral grey for runtime faction tinting.
-  - Actions: idle (hover + rotor spin) / move (nose-down dash) / fire (pod recoil).
-  - Up-bones spin about local Y; X pitches toward -Y; Z tilts laterally.
+  - Actions: idle / move (looping) and fire (11-frame one-shot pod recoil) at 24 fps.
 """
 
 import bpy
@@ -40,8 +40,7 @@ def link(obj):
 # ---------------------------------------------------------------- materials
 def pbr(name, color, metallic=0.0, rough=0.75, emit=None, emit_strength=0.0):
     mat = bpy.data.materials.new(name)
-    mat.use_nodes = True
-    bsdf = mat.node_tree.nodes["Principled BSDF"]
+    bsdf = next(n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
     bsdf.inputs["Base Color"].default_value = (*color, 1.0)
     bsdf.inputs["Metallic"].default_value = metallic
     bsdf.inputs["Roughness"].default_value = rough
@@ -51,11 +50,11 @@ def pbr(name, color, metallic=0.0, rough=0.75, emit=None, emit_strength=0.0):
     return mat
 
 
-mat_hull = pbr("hegemony_airframe", (0.14, 0.15, 0.17), metallic=0.55, rough=0.5)
-mat_plate = pbr("gunship_plate", (0.20, 0.21, 0.23), metallic=0.6, rough=0.45)
+mat_hull = pbr("hegemony_airframe", (0.52, 0.43, 0.31), metallic=0.50, rough=0.5)
+mat_plate = pbr("gunship_plate", (0.56, 0.48, 0.37), metallic=0.55, rough=0.45)
 mat_dark = pbr("equipment_dark", (0.035, 0.04, 0.045), metallic=0.2, rough=0.6)
 mat_rotor = pbr("rotor_blade", (0.08, 0.08, 0.09), metallic=0.3, rough=0.6)
-mat_accent = pbr("team_accent", (0.55, 0.55, 0.55), metallic=0.3, rough=0.5)
+mat_accent = pbr("team_accent", (0.70, 0.70, 0.72), metallic=0.15, rough=0.5)
 mat_glass = pbr("cockpit_glass", (0.05, 0.07, 0.07), metallic=0.1, rough=0.15,
                 emit=(0.5, 0.8, 0.9), emit_strength=1.2)
 
@@ -124,10 +123,10 @@ for bone_name, material, primitive, args, centre, tag in PARTS:
         o = bpy.context.active_object
         o.scale = (4.2, 0.42, 0.08)
         bpy.ops.object.transform_apply(scale=True)
+        for v in o.data.vertices:
+            v.co.x += 2.1  # pivot at the hub end before rotating radially
         o.rotation_euler = (0, 0, ang)
         bpy.ops.object.transform_apply(rotation=True)
-        for v in o.data.vertices:
-            v.co.x += 2.1  # pivot at the hub end
         o.location = (x, 0.8, 4.2)
     elif primitive == "box":
         bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 0, 0))
@@ -182,6 +181,15 @@ bpy.ops.object.join()
 mesh_obj = bpy.context.active_object
 mesh_obj.name = "BastionGunship"
 mesh_obj.data.name = "BastionGunship"
+
+# Rotate rest pose 180 deg about Z so Blender +Y is forward -> glTF -Z (Godot forward).
+bpy.ops.object.select_all(action='DESELECT')
+rig.rotation_euler = (0, 0, math.pi)
+mesh_obj.rotation_euler = (0, 0, math.pi)
+mesh_obj.select_set(True)
+rig.select_set(True)
+bpy.context.view_layer.objects.active = rig
+bpy.ops.object.transform_apply(rotation=True)
 
 bpy.ops.object.select_all(action='DESELECT')
 mesh_obj.select_set(True)
@@ -249,7 +257,7 @@ def pose_fire(p, t):
 actions = {
     "idle": bake("idle", 48, pose_idle),
     "move": bake("move", 24, pose_move),
-    "fire": bake("fire", 24, pose_fire),
+    "fire": bake("fire", 11, pose_fire),
 }
 scene.frame_start = 1
 scene.frame_end = 48

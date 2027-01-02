@@ -1,18 +1,16 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace Rts.Game;
 
-/// <summary>Selection state + control groups (1–3). Pure of sim types: it stores EntityId values (ints)
+/// <summary>Selection state + control groups (1–6). Pure of sim types: it stores EntityId values (ints)
 /// and is fed positions by the owner; click vs box is decided by drag distance.</summary>
 public sealed class SelectionController
 {
-    public const int ControlGroupCount = 3;
+    public const int ControlGroupCount = 6;
     private readonly HashSet<int> _selected = new();
-    private readonly HashSet<int>[] _groups =
-    {
-        new(), new(), new(),
-    };
+    private readonly HashSet<int>[] _groups = Enumerable.Range(0, ControlGroupCount).Select(_ => new HashSet<int>()).ToArray();
 
     public IReadOnlyCollection<int> Selected => _selected;
 

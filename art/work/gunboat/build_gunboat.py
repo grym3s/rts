@@ -8,11 +8,12 @@ a bow turret on a Barrel bone, and an aft depth-charge deck. Bones: root, hull,
 bridge, turret, barrel.
 
 Coordinate contract:
-  - Blender Z-up, origin at the waterline, unit faces -Y.
+  - Blender Z-up, origin at the waterline. Parts are authored facing -Y, then
+    rotated 180 deg about Z to face +Y before binding/baking.
   - glTF export +Y up: Godot sees forward = -Z, waterline at y=0.
   - Single skinned mesh 'Gunboat'; one vertex group per bone, whole-part weights.
   - 'team_accent' material slot is neutral grey for runtime faction tinting.
-  - Actions: idle (sway) / move (planing trim) / fire (turret recoil) at 24 fps.
+  - Actions: idle (sway) / move (planing trim) / fire (8-frame one-shot recoil) at 24 fps.
 """
 
 import bpy
@@ -39,8 +40,7 @@ def link(obj):
 # ---------------------------------------------------------------- materials
 def pbr(name, color, metallic=0.0, rough=0.75, emit=None, emit_strength=0.0):
     mat = bpy.data.materials.new(name)
-    mat.use_nodes = True
-    bsdf = mat.node_tree.nodes["Principled BSDF"]
+    bsdf = next(n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
     bsdf.inputs["Base Color"].default_value = (*color, 1.0)
     bsdf.inputs["Metallic"].default_value = metallic
     bsdf.inputs["Roughness"].default_value = rough
@@ -50,12 +50,12 @@ def pbr(name, color, metallic=0.0, rough=0.75, emit=None, emit_strength=0.0):
     return mat
 
 
-mat_hull = pbr("hegemony_hull", (0.13, 0.14, 0.16), metallic=0.5, rough=0.55)
-mat_hull2 = pbr("hull_underwater", (0.10, 0.09, 0.09), metallic=0.3, rough=0.7)
-mat_deck = pbr("deck_steel", (0.22, 0.22, 0.23), metallic=0.4, rough=0.6)
+mat_hull = pbr("hegemony_hull", (0.48, 0.43, 0.36), metallic=0.45, rough=0.55)
+mat_hull2 = pbr("hull_underwater", (0.16, 0.12, 0.12), metallic=0.3, rough=0.7)
+mat_deck = pbr("deck_steel", (0.44, 0.44, 0.46), metallic=0.4, rough=0.6)
 mat_dark = pbr("equipment_dark", (0.035, 0.04, 0.045), metallic=0.2, rough=0.6)
-mat_turret = pbr("turret_steel", (0.18, 0.19, 0.21), metallic=0.6, rough=0.45)
-mat_accent = pbr("team_accent", (0.55, 0.55, 0.55), metallic=0.3, rough=0.5)
+mat_turret = pbr("turret_steel", (0.56, 0.44, 0.30), metallic=0.55, rough=0.45)
+mat_accent = pbr("team_accent", (0.70, 0.70, 0.72), metallic=0.15, rough=0.5)
 mat_glass = pbr("bridge_glass", (0.05, 0.07, 0.07), metallic=0.1, rough=0.15,
                 emit=(0.5, 0.8, 0.9), emit_strength=1.2)
 
@@ -98,9 +98,9 @@ PARTS = [
     ("hull", mat_dark, "cyl", (0.35, 1.2, 10), (0.9, 2.6, 1.9), None),
     # bridge block
     ("bridge", mat_hull, "box", (2.4, 2.6, 1.9), (0, 1.6, 2.4), "bevel03"),
-    ("bridge", mat_glass, "box", (2.0, 0.06, 0.5), (0, 0.24, 3.0), None),
+    ("bridge", mat_glass, "box", (2.0, 0.06, 0.5), (0, 0.32, 3.0), None),
     ("bridge", mat_dark, "cyl", (0.08, 1.6, 8), (0, 2.2, 4.1), None),
-    ("bridge", mat_accent, "box", (0.5, 0.5, 0.12), (0, 1.6, 3.42), None),
+    ("bridge", mat_accent, "box", (0.5, 0.5, 0.12), (0, 1.6, 3.36), None),
     # bow turret + barrel
     ("turret", mat_turret, "cyl", (1.05, 0.9, 12), (0, -3.5, 1.6), None),
     ("turret", mat_turret, "box", (0.7, 0.9, 0.5), (0, -3.7, 2.15), "bevel025"),
@@ -156,6 +156,15 @@ bpy.ops.object.join()
 mesh_obj = bpy.context.active_object
 mesh_obj.name = "Gunboat"
 mesh_obj.data.name = "Gunboat"
+
+# Rotate rest pose 180 deg about Z so Blender +Y is forward -> glTF -Z (Godot forward).
+bpy.ops.object.select_all(action='DESELECT')
+rig.rotation_euler = (0, 0, math.pi)
+mesh_obj.rotation_euler = (0, 0, math.pi)
+mesh_obj.select_set(True)
+rig.select_set(True)
+bpy.context.view_layer.objects.active = rig
+bpy.ops.object.transform_apply(rotation=True)
 
 bpy.ops.object.select_all(action='DESELECT')
 mesh_obj.select_set(True)
@@ -217,7 +226,7 @@ def pose_fire(p, t):
 actions = {
     "idle": bake("idle", 48, pose_idle),
     "move": bake("move", 24, pose_move),
-    "fire": bake("fire", 24, pose_fire),
+    "fire": bake("fire", 8, pose_fire),
 }
 scene.frame_start = 1
 scene.frame_end = 48

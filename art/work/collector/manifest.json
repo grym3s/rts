@@ -4,12 +4,17 @@
   "faction": "Industrial",
   "role": "trial ore harvester",
   "scale": "Light vehicle ~2.6m long overall (rest-mesh bounds incl. scoop), ~2.17m wide with hopper overhang, ~1.4m high (docs/readability.md).",
-  "blender": "5.0.1",
+  "blender": "5.3.0",
   "builder": "build_collector.py",
   "clips": [
     "idle",
     "move",
     "fire"
+  ],
+  "animations": [
+    { "name": "idle", "frames": 48, "fps": 24, "loop": true },
+    { "name": "move", "frames": 24, "fps": 24, "loop": true },
+    { "name": "fire", "frames": 24, "fps": 24, "loop": false }
   ],
   "teamAccentSlot": "team_accent",
   "validation": "art/validate_glb.py",

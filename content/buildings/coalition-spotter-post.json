@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "id": "coalition-spotter-post",
+  "name": "Spotter Post",
+  "description": "Cheap optical relay: wide radar vision",
+  "faction": "coalition",
+  "category": "recon",
+  "tier": 1,
+  "prereq": "coalition-construction-yard",
+  "cost": 150,
+  "buildTimeSeconds": 6,
+  "power": -5,
+  "footprint": [
+    2,
+    2
+  ],
+  "produces": [
+    "recon"
+  ],
+  "verbs": {
+    "radarRadius": 22,
+    "lowPriority": true
+  },
+  "stats": {
+    "hp": 250,
+    "sight": 22.0
+  }
+}

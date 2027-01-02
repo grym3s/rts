@@ -48,8 +48,7 @@ def link(obj):
 
 def pbr(name, color, metallic=0.0, rough=0.75, emit=None, emit_strength=0.0):
     mat = bpy.data.materials.new(name)
-    mat.use_nodes = True
-    bsdf = mat.node_tree.nodes["Principled BSDF"]
+    bsdf = next(n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
     bsdf.inputs["Base Color"].default_value = (*color, 1.0)
     bsdf.inputs["Metallic"].default_value = metallic
     bsdf.inputs["Roughness"].default_value = rough
@@ -98,12 +97,12 @@ PARTS = [
     # heavy riveted tracked hull (hegemony cue: 2 track runs, seam plates)
     ("hull", mat_dark, "box", (0.75, 3.6, 0.85), (1.15, 0, 0.45), None),
     ("hull", mat_dark, "box", (0.75, 3.6, 0.85), (-1.15, 0, 0.45), None),
-    ("hull", mat_hull, "box", (2.1, 3.6, 0.75), (0, 0, 0.62), "bevel04"),
+    ("hull", mat_hull, "box", (2.1, 3.56, 0.75), (0, 0, 0.62), "bevel04"),
     # rivet seam plates (countable: 4 seam bands)
     ("hull", mat_plate, "box", (2.12, 0.12, 0.70), (0, -0.90, 0.62), None),
     ("hull", mat_plate, "box", (2.12, 0.12, 0.70), (0, 0, 0.62), None),
     ("hull", mat_plate, "box", (2.12, 0.12, 0.70), (0, 0.90, 0.62), None),
-    ("hull", mat_plate, "box", (0.12, 3.5, 0.70), (1.06, 0, 0.62), None),
+    ("hull", mat_plate, "box", (0.12, 3.5, 0.66), (1.06, 0, 0.62), None),
     # boxy superstructure + rear armour block
     ("hull", mat_hull, "box", (1.9, 1.4, 0.65), (0, 0.95, 1.15), None),
     # exhaust stacks (hegemony countable cue: 4 stacks with hot tips)
@@ -271,7 +270,7 @@ def pose_fire(p, t):
 actions = {
     "idle": bake("idle", 48, pose_idle),
     "move": bake("move", 24, pose_move),
-    "fire": bake("fire", 24, pose_fire),
+    "fire": bake("fire", 11, pose_fire),
 }
 scene.frame_start = 1
 scene.frame_end = 48

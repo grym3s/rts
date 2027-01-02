@@ -12,17 +12,26 @@ public sealed class RenderVisibility
 {
     private readonly bool[] _seen;
     private readonly bool[] _visible;
+    private readonly byte[] _levels;
 
     public int Width { get; }
     public int Height { get; }
     public int LocalFaction { get; set; }
 
+    /// <summary>Packed R8 fog levels (0 unseen, 128 seen, 255 visible) ready for bulk GPU upload.</summary>
+    public byte[] LevelsBuffer => _levels;
+
+    /// <summary>Monotonically increments whenever at least one cell's visibility/seen byte changes.</summary>
+    public int Version { get; private set; } = 1;
+
     public RenderVisibility(int width, int height)
     {
         Width = Math.Max(1, width);
         Height = Math.Max(1, height);
-        _seen = new bool[Width * Height];
-        _visible = new bool[Width * Height];
+        var count = Width * Height;
+        _seen = new bool[count];
+        _visible = new bool[count];
+        _levels = new byte[count];
     }
 
     public bool CellSeen(int x, int y) =>
@@ -31,18 +40,40 @@ public sealed class RenderVisibility
     public bool CellVisible(int x, int y) =>
         x >= 0 && y >= 0 && x < Width && y < Height && _visible[y * Width + x];
 
-    /// <summary>Recompute the visible ring from friendly sight and Seam Radar; merge it into seen.</summary>
+    /// <summary>Recompute the visible ring from friendly sight and Seam Radar; merge it into seen
+    /// and update the packed R8 buffer. Bumps <see cref="Version"/> only when any cell changes.</summary>
     public void Rebuild(UnitStore units)
     {
         Array.Clear(_visible, 0, _visible.Length);
-        foreach (var u in units.Units)
+        var list = units.Units;
+        for (var i = 0; i < list.Count; i++)
         {
-            if (u.Faction != LocalFaction || u.Inside != EntityId.None) continue;
+            var u = list[i];
+            if (u.Faction != LocalFaction || u.Inside != EntityId.None || u.Hp.Raw <= 0) continue;
             Stamp(u.Position, u.Sight);
             Stamp(u.Position, u.Ability.RadarRadius);
         }
-        for (var i = 0; i < _seen.Length; i++)
-            if (_visible[i]) _seen[i] = true;
+
+        var changed = false;
+        for (var i = 0; i < _levels.Length; i++)
+        {
+            byte level;
+            if (_visible[i])
+            {
+                _seen[i] = true;
+                level = 255;
+            }
+            else
+            {
+                level = _seen[i] ? (byte)128 : (byte)0;
+            }
+            if (_levels[i] != level)
+            {
+                _levels[i] = level;
+                changed = true;
+            }
+        }
+        if (changed) Version++;
     }
 
     /// <summary>Can the local faction see this unit right now? Own units always; enemies need
@@ -66,17 +97,19 @@ public sealed class RenderVisibility
         if (r <= 0) return;
         var cx = center.X.ToDouble();
         var cy = center.Y.ToDouble();
-        var x0 = Math.Max(0, (int)Math.Floor(cx - r));
-        var x1 = Math.Min(Width - 1, (int)Math.Ceiling(cx + r));
         var y0 = Math.Max(0, (int)Math.Floor(cy - r));
         var y1 = Math.Min(Height - 1, (int)Math.Ceiling(cy + r));
         var r2 = (double)r * r;
         for (var y = y0; y <= y1; y++)
-            for (var x = x0; x <= x1; x++)
-            {
-                var dx = x + 0.5 - cx;
-                var dy = y + 0.5 - cy;
-                if (dx * dx + dy * dy <= r2) _visible[y * Width + x] = true;
-            }
+        {
+            var dy = y + 0.5 - cy;
+            var rem = r2 - dy * dy;
+            if (rem < 0.0) continue;
+            var half = Math.Sqrt(rem);
+            var x0 = Math.Max(0, (int)Math.Ceiling(cx - 0.5 - half));
+            var x1 = Math.Min(Width - 1, (int)Math.Floor(cx - 0.5 + half));
+            if (x0 <= x1)
+                Array.Fill(_visible, true, y * Width + x0, x1 - x0 + 1);
+        }
     }
 }

@@ -15,6 +15,11 @@ public static class EconomySystem
     public const int FillTicks = 140;       // ~7s at 20 tps
     public const int Rate = Capacity / FillTicks; // 5 cr/t; canon requires exact division
 
+    /// <summary>This harvester's full load and fill speed: its content `verbs` (`harvestLoad`,
+    /// `harvestRate`; the Cultivator is smaller and slower), else the baseline above.</summary>
+    public static int CapacityOf(Unit u) => u.Ability.HarvestLoad > 0 ? u.Ability.HarvestLoad : Capacity;
+    public static int RateOf(Unit u) => u.Ability.HarvestRate > 0 ? u.Ability.HarvestRate : Rate;
+
     // engagement radii (tuning values until content grows them)
     public static readonly Fix64 FillRadius = Fix64.Ratio(3, 2);    // 1.5 cells of a vein
     public static readonly Fix64 DepositRadius = Fix64.FromInt(2);      // 2 cells of a refinery
@@ -54,14 +59,12 @@ public static class EconomySystem
             if (vein == null)
             {
                 // full but not carrying yet, with no vein in reach: start the trip
-                if (u.Load >= Capacity) u.Carrying = true;
+                if (u.Load >= CapacityOf(u)) u.Carrying = true;
                 continue;
             }
             u.HomeVein = vein.Id;
-            var take = Math.Min(Rate, Math.Min(Capacity - u.Load, vein.Pool));
-            u.Load += take;
-            if (!u.Ability.NeverDepletes) vein.Pool -= take; // Wellspring Cultivator: the field never runs down
-            if (u.Load >= Capacity) u.Carrying = true;
+            Fill(u, vein, tick);
+            if (u.Load >= CapacityOf(u)) u.Carrying = true;
         }
     }
 
@@ -100,7 +103,7 @@ public static class EconomySystem
             var vein = NearestLiveVein(store, u);
             if (vein == null)
             {
-                if (u.Load >= Capacity) { u.Carrying = true; continue; }
+                if (u.Load >= CapacityOf(u)) { u.Carrying = true; continue; }
                 if (map != null && !orders.ContainsKey(u.Id)) SeekVein(store, u, orders, tick);
                 continue;
             }
@@ -109,10 +112,8 @@ public static class EconomySystem
             if (vein.Id != u.HomeVein && store.FindVein(u.HomeVein) is { Pool: > 0 } homeVein
                 && orders.TryGetValue(u.Id, out var going) && going.Target == homeVein.Position) continue;
             u.HomeVein = vein.Id;
-            var take = Math.Min(Rate, Math.Min(Capacity - u.Load, vein.Pool));
-            u.Load += take;
-            if (!u.Ability.NeverDepletes) vein.Pool -= take; // Wellspring Cultivator: the field never runs down
-            if (u.Load >= Capacity) u.Carrying = true;
+            Fill(u, vein, tick);
+            if (u.Load >= CapacityOf(u)) u.Carrying = true;
         }
     }
 
@@ -195,7 +196,7 @@ public static class EconomySystem
         if (isRefinery == null) return best;
         foreach (var b in units.Units)
         {
-            if (b.Faction != u.Faction || b.Hp.Raw <= 0 || b.Building is not { ConstructionRemaining: 0 } bs || !isRefinery(bs.Id)) continue;
+            if (b.Faction != u.Faction || b.Hp.Raw <= 0 || b.Building is not { Working: true } bs || !isRefinery(bs.Id)) continue;
             var d = Dist(u, b.Position);
             if (best == null || d < bestD) { best = new DropOff(b.Position, b.Id.Value); bestD = d; }
         }
@@ -223,7 +224,7 @@ public static class EconomySystem
         Span<int> held = stackalloc int[3];
         foreach (var b in units.Units)
         {
-            if (b.Building is not { ConstructionRemaining: 0 } bs || b.Hp.Raw <= 0 || (uint)b.Faction >= 3) continue;
+            if (b.Building is not { Working: true } bs || b.Hp.Raw <= 0 || (uint)b.Faction >= 3) continue;
             var income = oilIncome(bs.Id);
             if (income <= 0) continue;
             var pct = held[b.Faction]++ switch { 0 => 100, 1 => 70, _ => 50 };
@@ -247,6 +248,25 @@ public static class EconomySystem
             if (best == null || d < bestD) { best = r; bestD = d; }
         }
         return best;
+    }
+
+    /// <summary>A Cultivator's field never runs dry: it stops at a pool of 1, and from then on is
+    /// worn: the Cultivator loses one tick in this many.</summary>
+    public const int WornFieldRest = 3;
+
+    private static void Fill(Unit u, EconomyStore.Vein vein, int tick)
+    {
+        var room = Math.Min(RateOf(u), CapacityOf(u) - u.Load);
+        if (u.Ability.NeverDepletes)
+        {
+            if (vein.Pool > 1) vein.Pool = Math.Max(1, vein.Pool - room);
+            else if (tick % WornFieldRest == 0) return;
+            u.Load += room;
+            return;
+        }
+        var take = Math.Min(room, vein.Pool);
+        u.Load += take;
+        vein.Pool -= take;
     }
 
     private static EconomyStore.Vein? NearestLiveVein(EconomyStore store, Unit u)

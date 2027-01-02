@@ -7,11 +7,11 @@
   "role": "destroyer",
   "tier": 2,
   "builtFrom": "coalition-shipyard",
-  "cost": 1400,
+  "cost": 1100,
   "buildTimeSeconds": 40,
   "armor": "heavy-naval",
   "stats": {
-    "hp": 540,
+    "hp": 660,
     "speed": 3.0,
     "sight": 11.0
   },

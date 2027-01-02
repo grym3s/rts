@@ -15,13 +15,18 @@ public static class PowerSystem
         // construction-complete buildings; net = supply - draw, exactly as before.
         var supply = new SortedDictionary<int, int> { [0] = 0, [1] = 0 };
         var draw = new SortedDictionary<int, int> { [0] = 0, [1] = 0 };
+        foreach (var f in power.TrackedFactions)
+        {
+            supply.TryAdd(f, 0);
+            draw.TryAdd(f, 0);
+        }
         foreach (var u in units.Units)
         {
             if (u.Building is not { } b) continue;
             if (u.Hp.Raw <= 0) continue; // dead
             if (u.Faction == Rts.Sim.World.Factions.Neutral) continue; // T28: unowned structures
             if (b.ConstructionRemaining > 0) continue; // under construction
-            if (u.IsSabotaged(tick)) continue; // Operative: a sabotaged building neither makes nor draws power
+            if (u.IsDown(tick)) continue; // sabotaged, switched off or being sold: neither makes nor draws power
             var p = buildings.Get(b.Id).Power;
             supply.TryAdd(u.Faction, 0);
             draw.TryAdd(u.Faction, 0);

@@ -24,6 +24,7 @@ public static class Pathfinding
         // on the beach, a tank sent onto water): the nearest cell it can reach.
         if (!map.IsWalkable(goal.x, goal.y, domain)) goal = NearestOpenCell(map, goal, start, domain);
         if (start == goal) return new List<FixVec2>();
+        if (!map.CanReach(start.x, start.y, goal.x, goal.y, domain)) return null;
 
         var w = map.Width;
         var size = w * map.Height;
@@ -216,6 +217,15 @@ public static class NavigationSystem
 {
     public const int PlanBudgetPerTick = 25; // cells explored? no: full A* runs per tick, round-robin; bench will tell
 
+    /// <summary>A gun that shoots further than it sees halts on an attack-move while its target is in range,
+    /// instead of driving on into the turrets it outranges.</summary>
+    private static bool StandsToFire(Unit u, UnitStore units)
+    {
+        if (!u.AttackMoving || u.TargetId == EntityId.None || u.Range <= u.Sight || units.Find(u.TargetId) is not { Hp.Raw: > 0 } t) return false;
+        var reach = u.Range + u.Radius + t.Radius;
+        return (t.Position - u.Position).LengthSquared <= reach * reach;
+    }
+
     /// <summary>Advance orders → movement for one tick. Deterministic: units iterated in store order (spawn order).</summary>
     public static void Step(GameMap map, UnitStore units, Dictionary<EntityId, MoveOrder> orders, int planBudget = PlanBudgetPerTick)
     {
@@ -246,7 +256,7 @@ public static class NavigationSystem
                 var goalCell = (GameMap.CellOf(o.Target.X), GameMap.CellOf(o.Target.Y));
                 var startCell = (GameMap.CellOf(u.Position.X), GameMap.CellOf(u.Position.Y));
                 var path = Pathfinding.FindPath(map, startCell, goalCell, u.Domain);
-                if (path == null) { Console.Error.WriteLine($"UNREACHABLE u={u.Id.Value}"); orders.Remove(u.Id); continue; }
+                if (path == null) { orders.Remove(u.Id); continue; }
                 if (path.Count == 0) { orders.Remove(u.Id); continue; } // already at target
                 // goal cell reached means the raw target point, not its centre: append exact target
                 // (unless the target is inside a building: then the path ends beside it, T31)
@@ -263,6 +273,7 @@ public static class NavigationSystem
         foreach (var u in units.Units)
         {
             u.Velocity = FixVec2.Zero;
+            if (StandsToFire(u, units)) continue;
             if (!orders.TryGetValue(u.Id, out var o)) continue;
             if (o.Path.Count == 0) continue; // awaiting path (plan budget); not an arrival
             var wp = o.CurrentWaypoint;
@@ -452,7 +463,8 @@ public static class NavigationSystem
         {
             if (u.Velocity == FixVec2.Zero) continue;
             var dt = Fix64.Ratio(1, SimWorld.TicksPerSecond);
-            var nextPos = u.Position + u.Velocity * dt;
+            var from = u.Position;
+            var nextPos = from + u.Velocity * dt;
             // slide: reject per axis against blocked cells (a unit's point must stay in walkable cells)
             if (IsPointWalkable(map, nextPos, u.Radius, u.Domain)) u.Position = nextPos;
             else
@@ -464,6 +476,8 @@ public static class NavigationSystem
                     var nextY = new FixVec2(u.Position.X, nextPos.Y);
                     if (IsPointWalkable(map, nextY, u.Radius, u.Domain)) { u.Position = nextY; u.Velocity = new FixVec2(Fix64.Zero, u.Velocity.Y); }
                 }
+                // ordered to a spot so close to a wall that its body does not fit: this is as near as it gets
+                if (u.Position == from && orders.TryGetValue(u.Id, out var o) && o.Path.Count > 0 && o.Waypoint == o.Path.Count - 1) orders.Remove(u.Id);
             }
         }
     }
@@ -471,8 +485,10 @@ public static class NavigationSystem
     private static void SeparatePair(GameMap map, Dictionary<EntityId, MoveOrder> orders, Fix64 dtStep,
         Unit a, bool aAir, bool aFixed, Fix64 aRadius, Unit b)
     {
-        // T25: aircraft fly over surface units; only like layers push each other
+        // T25: aircraft fly over surface units; ships sailing under bridges never collide with land units above
         if (aAir != (b.Domain == MoveDomain.Air)) return;
+        if ((a.Domain == MoveDomain.Naval && b.Domain == MoveDomain.Land)
+            || (a.Domain == MoveDomain.Land && b.Domain == MoveDomain.Naval)) return;
         // T28: structures never move. A footprint keeps units out of a building anyway. A
         // bridge hut marks none: it is a marker units walk over (paths run through its
         // cell, so pushing them off it would stall them there), and it never moves.

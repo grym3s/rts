@@ -8,12 +8,12 @@ orbiting emitter rings, with drifting shards. Bones: root, core, ring_a
 (horizontal ring), ring_b (tilted ring).
 
 Coordinate contract:
-  - Blender Z-up, origin at the ground beneath the floating core, faces -Y.
+  - Blender Z-up, origin at ground beneath the floating core. Parts are
+    authored facing -Y, then rotated 180 deg about Z to face +Y before binding/baking.
   - glTF export +Y up: Godot sees forward = -Z, ground at y=0.
   - Single skinned mesh 'SeedCore'; one vertex group per bone.
   - 'team_accent' material slot is neutral grey for runtime faction tinting.
-  - Actions: idle (bob + slow rings) / move (lean + fast rings) / fire (pulse).
-  - Up-bones twist about local Y; X pitches toward -Y.
+  - Actions: idle (bob + slow rings) / move (lean + fast rings) / fire (12-frame one-shot pulse) at 24 fps.
 """
 
 import bpy
@@ -40,8 +40,7 @@ def link(obj):
 # ---------------------------------------------------------------- materials
 def pbr(name, color, metallic=0.0, rough=0.75, emit=None, emit_strength=0.0):
     mat = bpy.data.materials.new(name)
-    mat.use_nodes = True
-    bsdf = mat.node_tree.nodes["Principled BSDF"]
+    bsdf = next(n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
     bsdf.inputs["Base Color"].default_value = (*color, 1.0)
     bsdf.inputs["Metallic"].default_value = metallic
     bsdf.inputs["Roughness"].default_value = rough
@@ -51,13 +50,13 @@ def pbr(name, color, metallic=0.0, rough=0.75, emit=None, emit_strength=0.0):
     return mat
 
 
-mat_crystal = pbr("seed_crystal", (0.12, 0.08, 0.20), metallic=0.3, rough=0.25,
+mat_crystal = pbr("seed_crystal", (0.46, 0.40, 0.60), metallic=0.3, rough=0.25,
                   emit=(0.5, 0.25, 0.9), emit_strength=1.5)
-mat_shell = pbr("ascendant_shell", (0.08, 0.06, 0.12), metallic=0.6, rough=0.35)
-mat_ring = pbr("emitter_ring", (0.25, 0.18, 0.40), metallic=0.7, rough=0.3)
+mat_shell = pbr("ascendant_shell", (0.45, 0.43, 0.52), metallic=0.55, rough=0.35)
+mat_ring = pbr("emitter_ring", (0.52, 0.46, 0.64), metallic=0.65, rough=0.3)
 mat_glow = pbr("emitter_glow", (0.1, 0.05, 0.2), metallic=0.0, rough=0.2,
                emit=(0.75, 0.4, 1.0), emit_strength=3.0)
-mat_accent = pbr("team_accent", (0.55, 0.55, 0.55), metallic=0.3, rough=0.5)
+mat_accent = pbr("team_accent", (0.70, 0.70, 0.72), metallic=0.15, rough=0.5)
 
 CORE_Z = 3.0
 
@@ -168,6 +167,15 @@ mesh_obj = bpy.context.active_object
 mesh_obj.name = "SeedCore"
 mesh_obj.data.name = "SeedCore"
 
+# Rotate rest pose 180 deg about Z so Blender +Y is forward -> glTF -Z (Godot forward).
+bpy.ops.object.select_all(action='DESELECT')
+rig.rotation_euler = (0, 0, math.pi)
+mesh_obj.rotation_euler = (0, 0, math.pi)
+mesh_obj.select_set(True)
+rig.select_set(True)
+bpy.context.view_layer.objects.active = rig
+bpy.ops.object.transform_apply(rotation=True)
+
 bpy.ops.object.select_all(action='DESELECT')
 mesh_obj.select_set(True)
 rig.select_set(True)
@@ -230,7 +238,7 @@ def pose_fire(p, t):
 actions = {
     "idle": bake("idle", 48, pose_idle),
     "move": bake("move", 24, pose_move),
-    "fire": bake("fire", 24, pose_fire),
+    "fire": bake("fire", 12, pose_fire),
 }
 scene.frame_start = 1
 scene.frame_end = 48

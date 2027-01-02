@@ -37,6 +37,9 @@ public static class ProductionSystem
                 case DeployCommand d: Deploy(buildings, units, map, ids, d); break;
                 case CancelProductionCommand x: Cancel(unitsCatalog, units, x, refund); break;
                 case RallyCommand r: Rally(units, r); break;
+                case SellCommand s: Sell(buildings, unitsCatalog, units, map, s, refund, events); break;
+                case SwitchCommand sw: if (units.Find(sw.Building) is { } t2 && CanSell(t2, sw.Faction)) t2.Building!.Off = !sw.On; break;
+                case RepairBuildingCommand rb: ToggleSelfRepair(units, rb); break;
                 case ConscriptCommand k: Conscript(buildings, unitsCatalog, units, k, refund, events); break;
             }
 
@@ -51,6 +54,39 @@ public static class ProductionSystem
                 b.Queue.Clear();
                 b.QueueHeadRemaining = 0;
                 continue;
+            }
+            if (b.SellLeft > 0) // at full speed whatever the power
+            {
+                if (--b.SellLeft > 0) continue;
+                var paid = SellRefund(buildings, u);
+                refund(u.Faction, paid);
+                u.Hp = Fix64.Zero; // gone at cleanup, without a death
+                events?.Emit(SimEventKind.Sold, u.Id, EntityId.None, Fix64.FromInt(paid), u.Faction);
+                continue;
+            }
+            if (b.SelfRepairing && b.ConstructionRemaining == 0)
+            {
+                if (b.Wrecked || u.Hp >= u.MaxHp)
+                {
+                    b.SelfRepairing = false;
+                }
+                else if ((tick & 3) == 0)
+                {
+                    var bp = buildings.Get(b.Id);
+                    var maxHpInt = Math.Max(1, u.MaxHp.ToIntFloor());
+                    var missingRaw = u.MaxHp.Raw - u.Hp.Raw;
+                    var stepInt = Math.Max(4, (maxHpInt + 79) / 80); // ~16s for a full 0->100% repair at 5 Hz
+                    var stepRaw = Fix64.FromInt(stepInt).Raw;
+                    var healRaw = Math.Min(missingRaw, stepRaw);
+                    var healInt = Math.Max(1, (int)((healRaw + Fix64.OneRaw - 1) / Fix64.OneRaw));
+                    var fullRepairCost = Math.Max(1, bp.Cost / 2); // 50% of building cost for a full 100% repair
+                    var cost = Math.Max(1, (int)(((long)fullRepairCost * healInt + maxHpInt - 1) / maxHpInt));
+                    if (spend(u.Faction, cost))
+                    {
+                        u.Hp = Fix64.Min(u.MaxHp, u.Hp + Fix64.FromInt(healInt));
+                        if (u.Hp >= u.MaxHp) b.SelfRepairing = false;
+                    }
+                }
             }
             // Power gate: while net < 0, production countdown ticks only when
             // tick mod 2 != building id mod 2 (integer parity gate, halving without fractions).
@@ -69,7 +105,7 @@ public static class ProductionSystem
                 continue;
             }
             if (b.Queue.Count == 0) continue;
-            if (u.IsSabotaged(tick)) continue; // Operative: production stands still
+            if (u.IsDown(tick)) continue; // sabotaged or switched off: production stands still
             // Countdown starts the tick AFTER the command: skip the decrement on the enqueue tick.
             if (b.QueueEnqueuedAtTick == tick) continue;
             if (--b.QueueHeadRemaining > 0) continue;
@@ -80,6 +116,18 @@ public static class ProductionSystem
             if (b.Rally is { } rally) rallyTo?.Invoke(trained.Id, rally); // T37: walk to the rally point
             if (b.Queue.Count > 0) { b.QueueHeadRemaining = unitsCatalog.Get(b.Queue[0]).BuildTicks; b.QueueEnqueuedAtTick = tick; }
         }
+    }
+
+    /// <summary>Whether `u` is an own finished, non-wrecked damaged building eligible for paid self-repair.</summary>
+    public static bool CanSelfRepair(Unit u, int faction) =>
+        u.Faction == faction && u.Hp.Raw > 0 && u.Hp < u.MaxHp
+        && u.Building is { ConstructionRemaining: 0, SellLeft: 0, Wrecked: false, BridgeId: < 0 };
+
+    private static void ToggleSelfRepair(UnitStore units, RepairBuildingCommand rb)
+    {
+        if (units.Find(rb.Building) is not { } u || u.Faction != rb.Faction || u.Hp.Raw <= 0) return;
+        if (u.Building is not { ConstructionRemaining: 0, SellLeft: 0, Wrecked: false, BridgeId: < 0 } b) return;
+        b.SelfRepairing = rb.On && u.Hp < u.MaxHp;
     }
 
     /// <summary>T28: the unit belongs to the building's owner, whoever built the building type
@@ -102,7 +150,7 @@ public static class ProductionSystem
 
     /// <summary>Why a placement would be refused, in the order `place` checks (T36: the host's
     /// read-only `query` answers with this so the build ghost never re-implements the rules).</summary>
-    public enum PlaceVerdict { Ok, WrongFaction, Prereq, Blocked, Occupied, Radius, Credits, Water, Shore }
+    public enum PlaceVerdict { Ok, WrongFaction, Prereq, Blocked, Occupied, Radius, Credits, Water, Shore, Limit }
 
     /// <summary>The `place` rules as a pure check: faction, prereq chain, footprint in bounds on
     /// open terrain with no building or ore (Blocked) and no live unit (Occupied), build radius
@@ -117,6 +165,10 @@ public static class ProductionSystem
         if (!ProductionRules.PrereqSatisfied(buildings, buildingId,
                 req => units.Units.Any(u => u.Faction == faction && u.Hp.Raw > 0 && u.Building?.Id == req)))
             return R(PlaceVerdict.Prereq);
+        // Superweapons are unique: each faction may have at most one live superweapon at a time.
+        if (bp.Category == "superweapon"
+            && units.Units.Any(u => u.Faction == faction && u.Hp.Raw > 0 && u.Building is { } eb && buildings.Get(eb.Id).Category == "superweapon"))
+            return R(PlaceVerdict.Limit);
         // T25: naval/offshore buildings stand wholly on water; `requiresShore` ones need the
         // other ground beside them (a shipyard touches land, a coastal gun touches water).
         if (bp.OnWater && !map.AllTerrain(ox, oy, bp.FootprintW, bp.FootprintH, Rts.Sim.World.Terrain.Water)) return R(PlaceVerdict.Water);
@@ -207,14 +259,20 @@ public static class ProductionSystem
         BuildingCatalog.PlacementParams bp, int faction, int ox, int oy)
     {
         var centre = new FixVec2(Fix64.FromInt(ox) + Fix64.Ratio(bp.FootprintW, 2), Fix64.FromInt(oy) + Fix64.Ratio(bp.FootprintH, 2));
-        // a defense carries its gun; it sees exactly as far as it shoots (it never moves)
+        // a defense carries its gun; it sees as far as it shoots, bar the coastal guns (it never moves)
         var g = bp.Gun;
         var b = units.Spawn(ids.Next(), centre, Fix64.Zero, UnitCatalog.DefaultRadius,
-            new UnitProfile(faction, bp.Hp, g?.Range ?? Fix64.Zero, g?.Damage ?? Fix64.Zero, g?.Range ?? Fix64.Zero, g?.CooldownTicks ?? 0,
+            new UnitProfile(faction, bp.Hp, bp.Sight, g?.Damage ?? Fix64.Zero, g?.Range ?? Fix64.Zero, g?.CooldownTicks ?? 0,
                 ArmorClass.Structure, g?.DamageType ?? DamageType.SmallArms,
                 Targets: g?.Targets ?? Rts.Sim.World.TargetMask.All, TypeId: bp.Id, MarkRadius: bp.MarkRadius, MarksOnHit: g?.MarksOnHit ?? false,
                 Ability: bp.Ability));
-        b.Building = new BuildingState { Id = bp.Id, ConstructionRemaining = bp.BuildTicks, Restorable = bp.Restorable };
+        b.Building = new BuildingState
+        {
+            Id = bp.Id,
+            ConstructionRemaining = bp.BuildTicks,
+            Restorable = bp.Restorable,
+            Extent = Fix64.Ratio(Math.Max(bp.FootprintW, bp.FootprintH) - 1, 2)
+        };
         map.OccupyStructure(b.Id.Value, ox, oy, bp.FootprintW, bp.FootprintH);
         return b;
     }
@@ -231,7 +289,7 @@ public static class ProductionSystem
     public const int ForwardBuildRadius = 18;
 
     public static int ReachFor(string category) =>
-        category is "naval" or "offshore" or "defense" ? ForwardBuildRadius : BuildRadius;
+        category is "naval" or "offshore" or "defense" or "recon" ? ForwardBuildRadius : BuildRadius;
 
     public static bool InBuildRadius(UnitStore units, Rts.Sim.World.GameMap map, int faction, int ox, int oy, int w, int h, int reach = BuildRadius)
     {
@@ -285,11 +343,10 @@ public static class ProductionSystem
             u.Hp = Fix64.Zero;
             if (u.Detonates)
             {
-                var r2 = Rts.Sim.Combat.OwnedVerbs.SapperRadius * Rts.Sim.Combat.OwnedVerbs.SapperRadius;
                 foreach (var e in units.Units)
                 {
-                    if (e.Faction == u.Faction || e.Faction == Rts.Sim.World.Factions.Neutral || e.Hp.Raw <= 0
-                        || (e.Position - u.Position).LengthSquared > r2) continue;
+                    if (e.Faction == u.Faction || e.Faction == Rts.Sim.World.Factions.Neutral || e.Hp.Raw <= 0 || e.Inside != EntityId.None
+                        || (e.Position - u.Position).Length > Rts.Sim.Combat.OwnedVerbs.SapperRadius + (e.Building?.Extent ?? Fix64.Zero)) continue;
                     var dmg = Rts.Sim.Combat.OwnedVerbs.SapperDamage * Rts.Sim.Combat.DamageMatrix.Get(DamageType.Explosive, e.Armor);
                     if (dmg.Raw < Fix64.OneRaw) dmg = Fix64.One;
                     e.Hp -= dmg;
@@ -298,7 +355,7 @@ public static class ProductionSystem
                 }
                 continue;
             }
-            var atHall = units.Units.Any(h => h.Faction == u.Faction && h.Hp.Raw > 0 && h.Building is { ConstructionRemaining: 0 } hb
+            var atHall = units.Units.Any(h => h.Faction == u.Faction && h.Hp.Raw > 0 && h.Building is { Working: true } hb
                 && buildings.Get(hb.Id).ConscriptionHall
                 && (h.Position - u.Position).LengthSquared <= Rts.Sim.Combat.OwnedVerbs.HallRadius * Rts.Sim.Combat.OwnedVerbs.HallRadius);
             refund(u.Faction, Rts.Sim.Combat.OwnedVerbs.Refund(unitsCatalog.Get(u.TypeId).Cost, atHall));
@@ -308,7 +365,7 @@ public static class ProductionSystem
     private static void Train(UnitCatalog unitsCatalog, UnitStore units, TrainCommand t, TryOp spend, int tick)
     {
         if (units.Find(t.BuildingId) is not { Building: { } b } bu) return;
-        if (bu.Faction != t.Faction || bu.Hp.Raw <= 0 || b.ConstructionRemaining > 0) return;
+        if (bu.Faction != t.Faction || bu.Hp.Raw <= 0 || !b.Working) return;
         if (b.Queue.Count >= ProductionStore.MaxQueue) return;
         if (!unitsCatalog.Builds(b.Id, t.UnitId)) return;
         // T28: no faction check on the unit: you own this building, so you may field what it
@@ -329,6 +386,38 @@ public static class ProductionSystem
         b.Queue.RemoveAt(x.Index);
         b.QueueHeadRemaining = x.Index == 0 && b.Queue.Count > 0
             ? unitsCatalog.Get(b.Queue[0]).BuildTicks : b.QueueHeadRemaining;
+    }
+
+    /// <summary>Selling a building is instant (0 delay ticks; kept as constant for back-compat).</summary>
+    public const int SellTicks = 0;
+    /// <summary>Share of the price paid back for an undamaged building.</summary>
+    public const int SellPercent = 50;
+
+    /// <summary>`faction` may sell this building, or switch it: its own, finished, not already being sold,
+    /// and not map furniture (the oil rig, seam radars, bridge huts).</summary>
+    public static bool CanSell(Unit u, int faction) =>
+        u.Faction == faction && u.Hp.Raw > 0 && u.SpawnFaction != Rts.Sim.World.Factions.Neutral
+        && u.Building is { ConstructionRemaining: 0, SellLeft: 0 };
+
+    /// <summary>What a sale pays now: SellPercent of the price, times the share of hit points left. So nobody
+    /// cashes in a building that is about to fall.</summary>
+    public static int SellRefund(BuildingCatalog buildings, Unit u) =>
+        (int)((long)buildings.Get(u.Building!.Id).Cost * SellPercent / 100 * Math.Min(u.Hp.Raw, u.MaxHp.Raw) / u.MaxHp.Raw);
+
+    private static void Sell(BuildingCatalog buildings, UnitCatalog unitsCatalog, UnitStore units, Rts.Sim.World.GameMap map,
+        SellCommand s, TryOp refund, SimWorld? events)
+    {
+        if (units.Find(s.Building) is not { } u || !CanSell(u, s.Faction)) return;
+        var b = u.Building!;
+        foreach (var q in b.Queue) refund(u.Faction, unitsCatalog.Get(q).Cost);
+        b.Queue.Clear();
+        b.QueueHeadRemaining = 0;
+        var paid = SellRefund(buildings, u);
+        refund(u.Faction, paid);
+        b.SellLeft = 1; // signals TransportSystem to eject garrison/tunnel crew alive this tick
+        u.Hp = Fix64.Zero; // removed at cleanup this tick without a death event
+        map.ReleaseStructures(owner => units.Find(new EntityId(owner)) is not { } bu || bu.Hp.Raw <= 0);
+        events?.Emit(SimEventKind.Sold, u.Id, EntityId.None, Fix64.FromInt(paid), u.Faction);
     }
 
     private static void Rally(UnitStore units, RallyCommand r)

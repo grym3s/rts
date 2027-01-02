@@ -15,13 +15,13 @@
     "line-damage"
   ],
   "stats": {
-    "hp": 500
+    "hp": 400
   },
   "weapon": {
     "damageType": "energy",
-    "damage": 45,
+    "damage": 90,
     "range": 14.0,
-    "cooldownTicks": 60,
+    "cooldownTicks": 90,
     "targets": [
       "ground"
     ]

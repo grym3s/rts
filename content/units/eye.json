@@ -7,7 +7,7 @@
   "role": "scout",
   "tier": 2,
   "builtFrom": "ascendant-aerie",
-  "cost": 475,
+  "cost": 550,
   "buildTimeSeconds": 13,
   "armor": "air",
   "stats": {

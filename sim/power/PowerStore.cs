@@ -20,6 +20,7 @@ public sealed class PowerStore
     /// Presentation-only detail of Net; not hashed.</summary>
     public int Supply(int faction) => _supply.TryGetValue(faction, out var s) ? s : 0;
     public int Draw(int faction) => _draw.TryGetValue(faction, out var d) ? d : 0;
+    internal IEnumerable<int> TrackedFactions => _net.Keys;
 
     /// <summary>Record one faction's ledger; Net = supply − draw.</summary>
     public void SetLedger(int faction, int supply, int draw)

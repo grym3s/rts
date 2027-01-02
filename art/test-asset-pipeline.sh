@@ -22,11 +22,12 @@ pass() { echo "ok   - $1"; ok=$((ok+1)); }
 failc() { echo "FAIL - $1"; fail=$((fail+1)); }
 
 # Run the validator against a GLB and compare the exit code.
-#   $1 = label, $2 = expected exit code, $3 = glb path
+#   $1 = label, $2 = expected exit code, $3 = glb path, $4.. = extra validator flags
 expect() {
   local label="$1" want="$2" glb="$3"
+  shift 3
   local rc=0
-  python3 "$ROOT/art/validate_glb.py" "$glb" >/dev/null 2>&1 || rc=$?
+  python3 "$ROOT/art/validate_glb.py" "$@" "$glb" >/dev/null 2>&1 || rc=$?
   if [ "$rc" -eq "$want" ]; then
     pass "$label"
   else
@@ -305,8 +306,35 @@ expect "clips: output accessor extent exceeds bufferView" 1 "$TMPD/accextentout.
 expect "matrix: SCALAR type (not MAT4)" 1 "$TMPD/scalarmatrix.glb"
 expect "matrix: 17 MAT4 for 1 joint (count >= joints)" 0 "$TMPD/mat17.glb"
 
-# --- real GLB (positive control) and old blockout (negative control) ---
-expect "real GLB: rifleman" 0 "$REAL_GLB"
+# --- real GLBs (positive controls: all 15 active work + installed assets) and old blockout (negative control) ---
+ASSETS=(
+  adept
+  bastion-gunship
+  bulwark
+  coalition-construction-yard
+  coalition-guard-turret
+  coalition-refinery
+  collector
+  conscript
+  engineer
+  foundry-crawler
+  gunboat
+  lancer-mbt
+  mobile-command
+  rifleman
+  seed-core
+)
+for asset in "${ASSETS[@]}"; do
+  expect "work GLB ($asset): valid + tint slot" 0 "$ROOT/art/work/$asset/$asset.glb" --require-tint-slot
+  expect "installed GLB ($asset): valid + tint slot" 0 "$ROOT/game/assets/$asset/$asset.glb" --require-tint-slot
+done
+for glb in "$ROOT/game/assets"/*/*.glb; do
+  expect "installed discovery (${glb#$ROOT/}): valid + tint slot" 0 "$glb" --require-tint-slot
+done
+for combat in rifleman conscript adept bastion-gunship lancer-mbt bulwark coalition-guard-turret; do
+  expect "combat fire duration ($combat <= 0.55s)" 0 "$ROOT/game/assets/$combat/$combat.glb" --max-fire-seconds 0.55
+done
+expect "combat fire duration (gunboat <= 0.40s)" 0 "$ROOT/game/assets/gunboat/gunboat.glb" --max-fire-seconds 0.40
 expect "old blockout: negative control" 1 "$NEG_CONTROL"
 
 echo

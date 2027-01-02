@@ -9,3 +9,4 @@
 | [0005](0005-answers-not-holes.md) | accepted | 2026-08-30 | Answers, not holes: every faction can answer every strategy |
 | [0006](0006-engine-unreal-csharp-sim-bridge.md) | accepted | 2026-09-26 | Presentation engine: Unreal Engine 5 with an engine-independent .NET simulation |
 | [0007](0007-engine-godot4-primary.md) | accepted | 2026-11-30 | Presentation engine: Godot 4.7 .NET (primary), Unreal frozen as reference |
+| [0008](0008-no-base-means-loss.md) | proposed | 2026-12-27 | A side with no buildings, and nothing to build one with, loses |

@@ -1,4 +1,4 @@
-.PHONY: test check run scenario godot-test gen fmt host-test host-publish
+.PHONY: test check run scenario godot-test gen fmt host-test host-publish export export-linux export-windows
 
 DOTNET_HOME := $(HOME)/.dotnet
 ifneq ($(wildcard $(DOTNET_HOME)/dotnet),)
@@ -48,3 +48,23 @@ godot-test:
 	godot --path game --headless --import --quit
 	godot --path game --headless --quit
 	godot --path game --headless -- --smoke | grep -q "SMOKE PASS"
+
+# Release exports need 4.7.2.stable.mono templates and Drive-synced .glb assets first:
+#   rclone copy "gdrive:RTS Assets/game/assets" game/assets/
+# (docs/asset-storage.md — binaries live in Google Drive, not git)
+# content/ sits outside the game/ project, so it is never packed into the pck.
+# The exported binary chdirs to its own directory; ship content/ next to each
+# executable so ScenarioLoader's documented fallback finds scenarios, maps and catalogs.
+export: export-linux export-windows
+
+export-linux:
+	mkdir -p build/rts-linux
+	godot --path game --headless --export-release "Linux" ../build/rts-linux/rts.x86_64
+	rm -rf build/rts-linux/content
+	cp -r content build/rts-linux/content
+
+export-windows:
+	mkdir -p build/rts-windows
+	godot --path game --headless --export-release "Windows" ../build/rts-windows/rts.exe
+	rm -rf build/rts-windows/content
+	cp -r content build/rts-windows/content

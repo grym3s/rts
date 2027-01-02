@@ -7,11 +7,11 @@
   "role": "air-transport",
   "tier": 2,
   "builtFrom": "coalition-airbase",
-  "cost": 925,
+  "cost": 725,
   "buildTimeSeconds": 22,
   "armor": "air",
   "stats": {
-    "hp": 135,
+    "hp": 165,
     "speed": 6.0,
     "sight": 8.0
   },

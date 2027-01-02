@@ -44,8 +44,7 @@ def link(obj):
 
 def pbr(name, color, metallic=0.0, rough=0.75, emit=None, emit_strength=0.0):
     mat = bpy.data.materials.new(name)
-    mat.use_nodes = True
-    bsdf = mat.node_tree.nodes["Principled BSDF"]
+    bsdf = next(n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
     bsdf.inputs["Base Color"].default_value = (*color, 1.0)
     bsdf.inputs["Metallic"].default_value = metallic
     bsdf.inputs["Roughness"].default_value = rough
@@ -95,10 +94,10 @@ PARTS = [
     # 1x1 armored base slab + faceted side armour
     ("base", mat_dark, "box", (1.0, 1.0, 0.35), (0, 0, 0.17), None),
     ("base", mat_hull, "box", (0.8, 0.8, 0.30), (0, 0, 0.50), "bevel03"),
-    ("base", mat_plate, "box", (0.9, 0.16, 0.42), (0, -0.42, 0.62), None),
-    ("base", mat_plate, "box", (0.9, 0.16, 0.42), (0, 0.42, 0.62), None),
-    ("base", mat_plate, "box", (0.16, 0.8, 0.42), (0.42, 0, 0.62), None),
-    ("base", mat_plate, "box", (0.16, 0.8, 0.42), (-0.42, 0, 0.62), None),
+    ("base", mat_plate, "box", (0.9, 0.16, 0.42), (0, -0.40, 0.62), None),
+    ("base", mat_plate, "box", (0.9, 0.16, 0.42), (0, 0.40, 0.62), None),
+    ("base", mat_plate, "box", (0.16, 0.76, 0.38), (0.40, 0, 0.62), None),
+    ("base", mat_plate, "box", (0.16, 0.76, 0.38), (-0.40, 0, 0.62), None),
     # turret (faceted block on a stub)
     ("turret", mat_dark, "cyl", (0.22, 0.22, 10), (0, 0, 0.80), None),
     ("turret", mat_plate, "box", (0.62, 0.72, 0.48), (0, -0.08, 1.05), "bevel03"),
@@ -111,7 +110,7 @@ PARTS = [
     ("barrel", mat_gun, "cyl", (0.09, 0.18, 12, 90, 0, 0), (0, -0.32, 1.05), None),
     # team_accent slot (neutral, runtime-tinted): turret band
     ("turret", mat_accent, "box", (0.64, 0.10, 0.34), (0, -0.44, 1.02), None),
-    ("base", mat_accent, "box", (0.82, 0.10, 0.24), (0, -0.45, 0.48), None),
+    ("base", mat_accent, "box", (0.82, 0.10, 0.24), (0, -0.46, 0.48), None),
 ]
 
 
@@ -228,7 +227,7 @@ def pose_fire(p, t):
 actions = {
     "idle": bake("idle", 48, pose_idle),
     "move": bake("move", 24, pose_move),
-    "fire": bake("fire", 24, pose_fire),
+    "fire": bake("fire", 11, pose_fire),
 }
 scene.frame_start = 1
 scene.frame_end = 48

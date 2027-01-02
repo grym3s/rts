@@ -52,6 +52,14 @@ public sealed record RallyCommand(int Tick, int Faction, EntityId BuildingId, Fi
 /// Ignored for a dry or unknown vein and for units that are not your live harvesters.</summary>
 public sealed record HarvestCommand(int Tick, int Faction, EntityId[] Units, int Vein) : Command(Tick, Faction);
 
+/// <summary>Step-1 command: take down an own finished building for part of its price
+/// (`ProductionSystem.SellRefund`). It stops working at once and is gone after `SellTicks`; no way back.</summary>
+public sealed record SellCommand(int Tick, int Faction, EntityId Building) : Command(Tick, Faction);
+
+/// <summary>Step-1 command: switch an own finished building off or on. Off, it does nothing and neither
+/// draws nor supplies power.</summary>
+public sealed record SwitchCommand(int Tick, int Faction, EntityId Building, bool On) : Command(Tick, Faction);
+
 /// <summary>T29 Phase: phase-capable units go untargetable for 2 s (10 s cooldown after).</summary>
 public sealed record PhaseCommand(int Tick, int Faction, EntityId[] Units) : Command(Tick, Faction);
 
@@ -68,8 +76,8 @@ public sealed record CaptureCommand(int Tick, int Faction, EntityId[] Units, Ent
 public sealed record LoadCommand(int Tick, int Faction, EntityId[] Units, EntityId Holder) : Command(Tick, Faction);
 
 /// <summary>sim/transport: everyone in `Holder` gets out beside it (a tunnel: everyone in any of
-/// the side's tunnels gets out at this one).</summary>
-public sealed record UnloadCommand(int Tick, int Faction, EntityId Holder) : Command(Tick, Faction);
+/// the side's tunnels gets out at this one). When `Passenger` is set, only that one unit gets out.</summary>
+public sealed record UnloadCommand(int Tick, int Faction, EntityId Holder, EntityId? Passenger = null) : Command(Tick, Faction);
 
 /// <summary>sim/transport: units near any other own Teleport Node appear beside `Node`.</summary>
 public sealed record TeleportCommand(int Tick, int Faction, EntityId[] Units, EntityId Node) : Command(Tick, Faction);
@@ -77,5 +85,18 @@ public sealed record TeleportCommand(int Tick, int Faction, EntityId[] Units, En
 /// <summary>sim/superweapons: a charged superweapon strikes `Target` after its telegraph delay.</summary>
 public sealed record FireCommand(int Tick, int Faction, EntityId Building, FixVec2 Target) : Command(Tick, Faction);
 
+/// <summary>sim/combat RepairSystem: switch a Repair Tower to repairing (`On`) or back to shooting.</summary>
+public sealed record RepairModeCommand(int Tick, int Faction, EntityId Building, bool On) : Command(Tick, Faction);
+
+/// <summary>Step-1 command: toggle paid self-repair on an own finished damaged building (drains credits
+/// over time while restoring HP until full or toggled off).</summary>
+public sealed record RepairBuildingCommand(int Tick, int Faction, EntityId Building, bool On) : Command(Tick, Faction);
+
 /// <summary>T26: work on bridge `Bridge` (BridgeStore id): armed units attack it, engineers repair it.</summary>
 public sealed record BridgeCommand(int Tick, int Faction, EntityId[] Units, int Bridge) : Command(Tick, Faction);
+
+/// <summary>Set engagement stance (Guard / HoldPosition / Aggressive / HoldFire) for own mobile units.</summary>
+public sealed record StanceCommand(int Tick, int Faction, EntityId[] Units, Rts.Sim.World.UnitStance Stance) : Command(Tick, Faction);
+
+/// <summary>Set formation spacing (Tight / Normal / Spread) for own mobile units, reforming multi-unit groups in place.</summary>
+public sealed record SpacingCommand(int Tick, int Faction, EntityId[] Units, Rts.Sim.World.UnitSpacing Spacing) : Command(Tick, Faction);

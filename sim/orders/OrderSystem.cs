@@ -102,7 +102,7 @@ public static class OrderSystem
                         if (unitOf == null || unitOf(unit) is not { } u || u.Faction != cc.Faction) continue;
                         var repairJob = u.RepairsStructures && capTarget?.Faction == u.Faction;
                         var can = u.MindControl || u.Ability.Sabotages || u.Ability.Hijacks
-                            || (u.Engineer && (!u.CannotCapture || hutJob || repairJob));
+                            || repairJob || (u.Engineer && (!u.CannotCapture || hutJob));
                         if (!can || u.Hp.Raw <= 0) continue;
                         orders.Remove(unit);
                         Disengage(u);
@@ -126,15 +126,69 @@ public static class OrderSystem
                         if (unitOf != null && unitOf(unit) is { } u) Disengage(u);
                     }
                     break;
+                case StanceCommand st:
+                    foreach (var unit in st.Units)
+                    {
+                        if (unitOf == null || unitOf(unit) is not { } u) continue;
+                        if (u.Faction != st.Faction || u.Hp.Raw <= 0 || u.Building != null) continue;
+                        u.Stance = st.Stance;
+                        if (st.Stance == UnitStance.HoldPosition)
+                        {
+                            u.Guarding = false;
+                            u.Returning = false;
+                        }
+                        else if (st.Stance == UnitStance.HoldFire)
+                        {
+                            u.TargetId = EntityId.None;
+                            u.Guarding = false;
+                            u.Returning = false;
+                            u.AttackMoving = false;
+                        }
+                    }
+                    break;
+                case SpacingCommand sp:
+                    var valid = new List<Rts.Sim.World.Unit>(sp.Units.Length);
+                    foreach (var unit in sp.Units)
+                    {
+                        if (unitOf == null || unitOf(unit) is not { } u) continue;
+                        if (u.Faction != sp.Faction || u.Hp.Raw <= 0 || u.Building != null || u.Inside != EntityId.None) continue;
+                        u.Spacing = sp.Spacing;
+                        valid.Add(u);
+                    }
+                    if (valid.Count > 1 && map != null)
+                    {
+                        // Reform around their current centroid (or active move destination if moving together)
+                        var sumX = Fix64.Zero;
+                        var sumY = Fix64.Zero;
+                        foreach (var u in valid) { sumX += u.Position.X; sumY += u.Position.Y; }
+                        var inv = Fix64.One / Fix64.FromInt(valid.Count);
+                        var anchor = new FixVec2(sumX * inv, sumY * inv);
+                        var validIds = valid.Select(u => u.Id).ToArray();
+                        var reformTargets = FormationTargets(map, anchor, validIds, unitOf, sp.Spacing);
+                        for (var i = 0; i < valid.Count; i++)
+                        {
+                            orders[valid[i].Id] = new MoveOrder(reformTargets[i], new List<FixVec2>(), sp.Tick);
+                            Disengage(valid[i]);
+                        }
+                    }
+                    break;
             }
         }
     }
+
+    /// <summary>Grid cell spacing for a unit spacing preset: Tight = 1, Normal = 2, Spread = 4.</summary>
+    public static Fix64 SpacingCells(UnitSpacing spacing) => spacing switch
+    {
+        UnitSpacing.Tight => Fix64.One,
+        UnitSpacing.Spread => Fix64.FromInt(4),
+        _ => Fix64.FromInt(2),
+    };
 
     /// <summary>Per-unit destination slots for a multi-unit Move/AttackMove. Line/box grid
     /// oriented along the travel vector around the target; each slot is walkable for its unit's
     /// domain (nearest walkable cell wins). Deterministic: pure Fix64 math, no floats.</summary>
     private static List<FixVec2> FormationTargets(GameMap? map, FixVec2 target, EntityId[] unitIds,
-        Func<EntityId, Rts.Sim.World.Unit?>? unitOf)
+        Func<EntityId, Rts.Sim.World.Unit?>? unitOf, UnitSpacing? overrideSpacing = null)
     {
         var n = unitIds.Length;
         if (n <= 1 || map == null || unitOf == null)
@@ -158,7 +212,7 @@ public static class OrderSystem
         var cols = 1;
         while (cols * cols < n) cols++;
         var rows = (n + cols - 1) / cols;
-        var spacing = Fix64.FromInt(2);
+        var spacing = SpacingCells(overrideSpacing ?? units[0].Spacing);
         var slots = new List<FixVec2>(n);
         // GRY-924 review fix: reserve each chosen slot cell per movement layer (air vs surface)
         // so blocked slots expand outward to distinct reachable cells instead of collapsing

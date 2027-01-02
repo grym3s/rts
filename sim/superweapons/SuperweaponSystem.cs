@@ -10,7 +10,7 @@ public static class SuperweaponSystem
 {
     public static bool Ready(Unit b, int tick) =>
         b.Ability.IsSuperweapon && b.Hp.Raw > 0 && b.Building is { ConstructionRemaining: 0 }
-        && b.ChargeLeft == 0 && b.StrikeTick == 0 && !b.IsSabotaged(tick);
+        && b.ChargeLeft == 0 && b.StrikeTick == 0 && !b.IsDown(tick);
 
     public static void Step(UnitStore units, IReadOnlyList<Command> due, int tick, Func<int, bool>? lowPower = null, SimWorld? events = null)
     {
@@ -37,8 +37,8 @@ public static class SuperweaponSystem
                 b.ChargeLeft = b.Ability.ChargeTicks; // and it charges again
                 continue;
             }
-            // charging stops while its side is low on power or it is sabotaged (economy.md)
-            if (b.ChargeLeft > 0 && lowPower?.Invoke(b.Faction) != true && !b.IsSabotaged(tick)) b.ChargeLeft--;
+            // charging stops while its side is low on power or it is sabotaged or switched off (economy.md)
+            if (b.ChargeLeft > 0 && lowPower?.Invoke(b.Faction) != true && !b.IsDown(tick)) b.ChargeLeft--;
         }
     }
 
@@ -50,7 +50,7 @@ public static class SuperweaponSystem
         foreach (var e in units.Units)
         {
             if (e.Hp.Raw <= 0 || e.Faction == Factions.Neutral || e.Inside != EntityId.None || e.IsPhased(tick)) continue;
-            var reach = r + e.Radius + (e.Building != null ? Fix64.One : Fix64.Zero);
+            var reach = r + e.Radius + (e.Building is { } eb ? Fix64.Max(Fix64.One, eb.Extent) : Fix64.Zero);
             if ((e.Position - b.StrikeAt).LengthSquared > reach * reach) continue;
             var applied = b.Ability.StrikeDamage * DamageMatrix.Get(DamageType.Explosive, e.Armor);
             applied = Support.WithShield(applied, e);

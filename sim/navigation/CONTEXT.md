@@ -11,7 +11,7 @@ land on land and bridges, naval on water and under bridges, hover on both, air a
 the beach) is swapped for the nearest cell it can, like a footprint goal. Aircraft and surface
 units never push each other apart (separation is per layer). T28: structures (units with a `Building`) never move in separation; the other unit takes the whole push. Bridge huts mark no footprint and take no part in separation at all: units walk over them (paths run through their cell), and they never move.
 Reads: world grid (../world), unit positions (../world), orders (../orders).
-Writes: unit positions/velocities only. Never health, never orders (order removal on arrival/unreachable is the one exception, by contract).
+Writes: unit positions/velocities only. Never health, never orders (order removal on arrival/unreachable is the one exception, by contract). A unit on its last waypoint that a wall keeps from getting any nearer (its body does not fit there) has arrived.
 Runs at: tick step 3 (see ../CONTEXT.md). Plan budget: ≤25 A* runs/tick, spawn order.
 Tests: `../tests/NavigationTests.cs`, `../tests/FootprintTests.cs`, `../tests/TerrainDomainTests.cs`; golden replay `content/scenarios/chokepoint-30.json`.
 Do NOT touch from here: combat, presentation.

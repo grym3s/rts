@@ -8,13 +8,13 @@ art/references/armoured-infantry-reference.jpg: squat armoured infantry, domed
 helmet with green visor slit, backpack, short rifle. Original design.
 
 Coordinate contract:
-  - Blender Z-up, origin at feet, unit faces -Y.
-  - Bone convention: limbs point down (-Z); with roll -90 the local +Y axis is
-    the pitch/swing axis (positive = limb swings forward/-Y), local Z is twist.
-    Torso bones point up; local X pitches (positive = lean forward), local Z yaws.
-  - glTF export +Y up: Godot sees forward = -Z (unit's -Y Blender), feet at y=0.
+  - Blender Z-up, origin at feet. Parts are authored facing -Y, then rotated
+    180 deg about Z to face +Y before binding/baking.
+  - Bone convention: limbs point down (-Z); with roll -90 (rotated 180 Z)
+    pose animations preserve authored motion in +Y forward space.
+  - glTF export +Y up: Godot sees forward = -Z, feet at y=0.
   - Single skinned mesh 'Rifleman'; one vertex group per bone, whole-part weights.
-  - Actions: idle / move / fire (looping clips at 24 fps).
+  - Actions: idle / move (looping) and fire (11-frame one-shot) at 24 fps.
 """
 
 import bpy
@@ -41,8 +41,7 @@ def link(obj):
 # ---------------------------------------------------------------- materials
 def pbr(name, color, metallic=0.0, rough=0.75, emit=None, emit_strength=0.0):
     mat = bpy.data.materials.new(name)
-    mat.use_nodes = True
-    bsdf = mat.node_tree.nodes["Principled BSDF"]
+    bsdf = next(n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
     bsdf.inputs["Base Color"].default_value = (*color, 1.0)
     bsdf.inputs["Metallic"].default_value = metallic
     bsdf.inputs["Roughness"].default_value = rough
@@ -52,9 +51,9 @@ def pbr(name, color, metallic=0.0, rough=0.75, emit=None, emit_strength=0.0):
     return mat
 
 
-mat_armor = pbr("coalition_armor", (0.16, 0.32, 0.31), metallic=0.35, rough=0.55)
-mat_plate = pbr("coalition_plate", (0.22, 0.41, 0.38), metallic=0.45, rough=0.45)
-mat_fabric = pbr("coalition_fabric", (0.11, 0.15, 0.14), metallic=0.0, rough=0.92)
+mat_armor = pbr("coalition_armor", (0.36, 0.48, 0.46), metallic=0.35, rough=0.55)
+mat_plate = pbr("coalition_plate", (0.38, 0.50, 0.48), metallic=0.45, rough=0.45)
+mat_fabric = pbr("coalition_fabric", (0.14, 0.18, 0.17), metallic=0.0, rough=0.92)
 mat_dark = pbr("equipment_dark", (0.035, 0.04, 0.045), metallic=0.2, rough=0.6)
 mat_visior = pbr("visor_glow", (0.05, 0.08, 0.07), metallic=0.1, rough=0.15,
                  emit=(0.35, 1.0, 0.75), emit_strength=2.5)
@@ -107,10 +106,10 @@ bpy.ops.object.mode_set(mode='OBJECT')
 # (bone, material, primitive, args, world_centre, tag)
 # primitive: 'box'(dx,dy,dz) | 'cyl'(r, depth, verts) | 'ico'(r)
 PARTS = [
-    ("thigh_l", mat_plate, "box", (0.15, 0.17, 0.36), (0.11, 0, 0.78), None),
-    ("thigh_r", mat_plate, "box", (0.15, 0.17, 0.36), (-0.11, 0, 0.78), None),
-    ("shin_l", mat_fabric, "box", (0.13, 0.15, 0.34), (0.11, 0, 0.40), None),
-    ("shin_r", mat_fabric, "box", (0.13, 0.15, 0.34), (-0.11, 0, 0.40), None),
+    ("thigh_l", mat_plate, "box", (0.15, 0.17, 0.38), (0.11, 0, 0.78), None),
+    ("thigh_r", mat_plate, "box", (0.15, 0.17, 0.38), (-0.11, 0, 0.78), None),
+    ("shin_l", mat_fabric, "box", (0.13, 0.15, 0.44), (0.11, 0, 0.39), None),
+    ("shin_r", mat_fabric, "box", (0.13, 0.15, 0.44), (-0.11, 0, 0.39), None),
     ("foot_l", mat_dark, "box", (0.14, 0.26, 0.10), (0.11, -0.045, 0.05), None),
     ("foot_r", mat_dark, "box", (0.14, 0.26, 0.10), (-0.11, -0.045, 0.05), None),
     ("foot_l", mat_plate, "box", (0.145, 0.10, 0.13), (0.11, -0.115, 0.115), None),
@@ -119,7 +118,7 @@ PARTS = [
     ("chest", mat_armor, "box", (0.38, 0.25, 0.30), (0, 0.0, 1.40), "bevel04"),
     ("chest", mat_plate, "box", (0.34, 0.10, 0.24), (0, -0.135, 1.40), "bevel03"),
     ("hips", mat_dark, "box", (0.32, 0.22, 0.07), (0, 0.0, 0.965), None),
-    ("hips", mat_brass, "box", (0.07, 0.02, 0.06), (0, -0.125, 0.965), None),
+    ("hips", mat_brass, "box", (0.07, 0.02, 0.06), (0, -0.115, 0.965), None),
     ("chest", mat_dark, "box", (0.26, 0.16, 0.30), (0, 0.185, 1.43), "bevel03"),
     ("chest", mat_visior, "box", (0.18, 0.02, 0.025), (0, 0.268, 1.50), None),
     ("neck", mat_fabric, "cyl", (0.06, 0.09, 12), (0, 0.010, 1.65), None),
@@ -127,10 +126,10 @@ PARTS = [
     ("head", mat_plate, "ico", (0.135,), (0, 0.006, 1.82), "helm"),
     ("head", mat_brass, "box", (0.025, 0.20, 0.035), (0, -0.005, 1.945), None),
     ("head", mat_visior, "box", (0.16, 0.05, 0.055), (0, -0.108, 1.78), "visor"),
-    ("arm_l", mat_fabric, "box", (0.10, 0.11, 0.26), (SHOULDER_L + ELBOW_L) / 2, None),
-    ("arm_r", mat_fabric, "box", (0.10, 0.11, 0.26), (SHOULDER_R + ELBOW_R) / 2, None),
-    ("fore_l", mat_plate, "box", (0.095, 0.20, 0.10), (ELBOW_L + HAND_L) / 2, None),
-    ("fore_r", mat_plate, "box", (0.095, 0.20, 0.10), (ELBOW_R + HAND_R) / 2, None),
+    ("arm_l", mat_fabric, "box", (0.14, 0.11, 0.30), (SHOULDER_L + ELBOW_L) / 2, None),
+    ("arm_r", mat_fabric, "box", (0.14, 0.11, 0.30), (SHOULDER_R + ELBOW_R) / 2, None),
+    ("fore_l", mat_plate, "box", (0.095, 0.24, 0.14), (ELBOW_L + HAND_L) / 2, None),
+    ("fore_r", mat_plate, "box", (0.095, 0.24, 0.14), (ELBOW_R + HAND_R) / 2, None),
     ("rifle", mat_gun, "box", (0.05, 0.42, 0.075), RIFLE_ANCHOR, "rifle"),
     ("rifle", mat_gun, "box", (0.04, 0.09, 0.13), RIFLE_ANCHOR + Vector((0, 0.10, -0.10)), "rifle"),
     ("rifle", mat_dark, "box", (0.045, 0.14, 0.09), RIFLE_ANCHOR + Vector((0, 0.28, 0.01)), "rifle"),
@@ -180,6 +179,15 @@ bpy.ops.object.join()
 mesh_obj = bpy.context.active_object
 mesh_obj.name = "Rifleman"
 mesh_obj.data.name = "Rifleman"
+
+# Rotate rest pose 180 deg about Z so Blender +Y is forward -> glTF -Z (Godot forward).
+bpy.ops.object.select_all(action='DESELECT')
+rig.rotation_euler = (0, 0, math.pi)
+mesh_obj.rotation_euler = (0, 0, math.pi)
+mesh_obj.select_set(True)
+rig.select_set(True)
+bpy.context.view_layer.objects.active = rig
+bpy.ops.object.transform_apply(rotation=True)
 
 bpy.ops.object.select_all(action='DESELECT')
 mesh_obj.select_set(True)
@@ -254,7 +262,7 @@ def pose_fire(p, t):
 actions = {
     "idle": bake("idle", 48, pose_idle),
     "move": bake("move", 24, pose_move),
-    "fire": bake("fire", 24, pose_fire),
+    "fire": bake("fire", 11, pose_fire),
 }
 scene.frame_start = 1
 scene.frame_end = 48

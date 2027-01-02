@@ -4,12 +4,17 @@
   "faction": "Hegemony",
   "role": "heavy boxy dual-barrel tank",
   "scale": "Heavy tank ~4.05m long overall (rest-mesh bounds incl. barrels), ~2.94m wide, ~1.9m high (docs/readability.md).",
-  "blender": "5.0.1",
+  "blender": "5.3.0",
   "builder": "build_bulwark.py",
   "clips": [
     "idle",
     "move",
     "fire"
+  ],
+  "animations": [
+    { "name": "idle", "frames": 48, "fps": 24, "loop": true },
+    { "name": "move", "frames": 24, "fps": 24, "loop": true },
+    { "name": "fire", "frames": 11, "fps": 24, "loop": false }
   ],
   "teamAccentSlot": "team_accent",
   "validation": "art/validate_glb.py",
