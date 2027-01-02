@@ -333,7 +333,7 @@ public class ProtocolTests
     // T29 re-pin (Rifleman marks on hit), then GRY-924 re-pin (formation slots + review fixes): skirmish-10v10, tri-point-30, counters-6v4, guard-hold, match-end
     [InlineData("skirmish-10v10.json", "af8d0ef4f3ce61ab")] // re-pinned for T05 guard -> T29 mark -> GRY-924 formation slots & review fixes (was b379d768bf134db0); balance re-pin: 447548e13b4795ee -> af8d0ef4f3ce61ab (Coalition price, HP and range)
     [InlineData("tri-point-30.json", "8bf7c4e3c897803e")] // bigger building footprints (was 9bb071155a2d33ec); re-pinned for T34 fields -> T29 mark -> T28 derrick/huts/piers -> T39 2x -> Seam Radars -> GRY-924 formation slots & review fixes (was c824228e5f815702); balance re-pin: b65eebe44154217c -> 37047eb0167bb610 (Coalition price, HP and range) -> spotted fire; unit rules re-pin (attack-move end, arriving at a wall; was 31c781fc38201c87)
-    [InlineData("tri-point-skirmish.json", "887375e47c5ec8c4")] // bigger building footprints (was bfa027017c5ec8c4); T36 skirmish start (MCV deploy + reactor); T27 re-pin: Ascendant seated, 1v1v1; T28: oil derrick, bridge huts; T28 widened piers; T39 map at 2x; Seam Radars
+    [InlineData("tri-point-skirmish.json", "72af2adcf5d6eb96")] // bigger building footprints (was bfa027017c5ec8c4); T36 skirmish start (MCV deploy + reactor); T27 re-pin: Ascendant seated, 1v1v1; T28: oil derrick, bridge huts; T28 widened piers; T39 map at 2x; Seam Radars; expanded center harbor ring & wider bridge plazas re-pin: 887375e47c5ec8c4 -> 72af2adcf5d6eb96
     [InlineData("counters-6v4.json", "c1a5e2647a01085c")] // re-pinned for T05 guard -> T29 mark -> GRY-924 formation slots & review fixes (was d2343b13b00b679f); balance re-pin: 4606e8c4b1a70701 -> 6b201a769739e476 (Coalition price, HP and range); unit rules re-pin (attack-move end, arriving at a wall; was 6b201a769739e476)
     [InlineData("guard-hold.json", "7e651683b2b8b4db")] // T29 mark -> GRY-924 formation slots (was 26db13b0d757bcea); balance re-pin: 7db463f3eee66f16 -> 7e651683b2b8b4db (Coalition price, HP and range)
     [InlineData("match-end.json", "f39573f118ec4dd1")] // T29 mark -> GRY-924 formation slots (was 3c7502ae4d9d4698); balance re-pin: 4ed77e6e18ec4dd1 -> f39573f118ec4dd1 (Coalition price, HP and range)
@@ -791,7 +791,7 @@ public class ProtocolTests
         var rifle = last.State!.Units.Single(u => u.BuildingId == null && u.Faction == 0 && !u.Harvest);
         Assert.Equal((18, 18), ((int)(rifle.X >> 32), (int)(rifle.Y >> 32)));
 
-        // Switched off, the barracks draws no power; sold, it counts down and pays half its price.
+        // Switched off, the barracks draws no power; sold, it is gone and pays half its price the same tick.
         Assert.Null(last.State.Units.Single(u => u.Id == barracks.Id).Off);
         Step(t, $$"""[{"tick":{{t}},"faction":0,"type":"switch","building":{{barracks.Id}},"on":false}]""");
         t++;
@@ -801,11 +801,8 @@ public class ProtocolTests
         var credits = last.State.Factions[0].Credits;
         last = Step(t, $$"""[{"tick":{{t}},"faction":0,"type":"sell","building":{{barracks.Id}}}]""");
         t++;
-        Assert.InRange(last.State!.Units.Single(u => u.Id == barracks.Id).SellLeft!.Value, 50, 60);
-        var sold = false;
-        for (var i = 0; i < 70; i++) { last = Step(t++); sold |= last.Events!.Any(e => e.Kind == "sold" && e.Subject == barracks.Id); }
-        Assert.True(sold);
         Assert.DoesNotContain(last.State!.Units, u => u.Id == barracks.Id);
+        Assert.Contains(last.Events!, e => e.Kind == "sold" && e.Subject == barracks.Id);
         Assert.Equal(credits + 200, last.State.Factions![0].Credits);
     }
 
