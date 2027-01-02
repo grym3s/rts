@@ -142,7 +142,7 @@ def main():
         w, h = img.size
         if max(w, h) > args.max_texture:
             f = args.max_texture / max(w, h)
-            img.scale([max(1, round(w * f)), max(1, round(h * f))])
+            img.scale(max(1, round(w * f)), max(1, round(h * f)))
             if img.packed_file:
                 img.pack()  # re-embed the scaled buffer over the oversized original bytes
             print(f"scaled texture {img.name}: {w}x{h} -> {img.size[0]}x{img.size[1]}")

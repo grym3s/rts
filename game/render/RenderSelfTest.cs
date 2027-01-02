@@ -211,7 +211,8 @@ public partial class RenderSelfTest : Node3D
         {
             if (!harv.HasAnimation("harvest"))
             {
-                harv.AddAnimationLibrary("", new AnimationLibrary());
+                if (!harv.HasAnimationLibrary(""))
+                    harv.AddAnimationLibrary("", new AnimationLibrary());
                 harv.GetAnimationLibrary("").AddAnimation("harvest", new Animation { Length = 1.0 });
             }
             minerUnit.Load = 5;
