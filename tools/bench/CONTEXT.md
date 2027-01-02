@@ -3,7 +3,7 @@
 Owns: the default 500-unit × 1000-tick movement workload and its ms/tick report.
 Reads: sim core/world/orders/navigation/units (as libraries), content/units for speeds.
 Writes: stdout only. Runs: by hand or CI (not performance-gating yet — numbers feed `sim/navigation/CONTEXT.md` limits).
-Usage: `dotnet run --project tools/bench -- [units=500] [ticks=1000]` (at least one unit, nonnegative ticks).
+Usage: `dotnet run --project tools/bench -- [units] [ticks]` — positional integers, defaults 500 units / 1000 ticks (at least one unit, nonnegative ticks).
 Commands: groups of up to ten, delivered once at tick zero. Start/goal sampling keeps at least one cell for a single-unit control; larger workloads keep the existing scatter.
 Report: existing `units`, `ticks`, `ms/avg`, `arrived`, `hash` fields, followed by `commanded` (unit-command deliveries observed by the order system) and `moved` (units displaced from their initial position at report time).
 Arrival: a unit must have no remaining order AND be within 0.25 map units of its assigned target at report time. Missing orders alone are not arrivals. This is not a cumulative completion count: later separation can push a unit away.

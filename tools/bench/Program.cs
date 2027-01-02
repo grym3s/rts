@@ -6,7 +6,7 @@ using Rts.Sim.Units;
 using Rts.Sim.World;
 
 // Scale bench: N units crossing an open field with obstacles, M ticks. Reports ms/tick.
-// Usage: dotnet run --project tools/bench -- [units=500] [ticks=1000]
+// Usage: dotnet run --project tools/bench -- [units] [ticks]  (positional ints; defaults 500 / 1000)
 
 var n = args.Length > 0 ? int.Parse(args[0]) : 500;
 var ticks = args.Length > 1 ? int.Parse(args[1]) : 1000;
