@@ -62,14 +62,45 @@ def read_glb(path):
     return version, js, bin_size
 
 
+def check_manifest(path):
+    """Enforce the clip contract from docs/asset-pipeline.md on an asset manifest:
+    idle/move loop, fire is a one-shot (loop=false). Exits 0 when the manifest honours it."""
+    with open(path) as f:
+        manifest = json.load(f)
+    clips = {a.get("name"): a for a in manifest.get("animations", [])}
+    problems = []
+    for name in REQUIRED_CLIPS:
+        if name not in clips:
+            problems.append(f"{name} clip not declared")
+    if clips.get("fire", {}).get("loop") is not False:
+        problems.append("fire must be a one-shot (loop=false)")
+    for name in ("idle", "move"):
+        if clips.get(name, {}).get("loop") is not True:
+            problems.append(f"{name} must loop (loop=true)")
+    print(f"Manifest clip check: {path}")
+    if problems:
+        print(f"  {', '.join(problems)}")
+        print("RESULT: FAIL")
+        return 1
+    print("  clips: idle/move loop, fire one-shot (ok)")
+    print("RESULT: PASS")
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser(description="Validate a self-contained glTF 2.0 GLB asset.")
-    ap.add_argument("path", help="Path to .glb file")
+    ap.add_argument("path", nargs="?", help="Path to .glb file")
+    ap.add_argument("--manifest", help="Validate an asset manifest clip contract instead "
+                    "(idle/move loop=true, fire loop=false)")
     ap.add_argument("--require-tint-slot", action="store_true",
                     help="Require at least one faction-tint material slot (team_accent or coalition_*)")
     ap.add_argument("--max-fire-seconds", type=float, default=None,
                     help="Require 'fire' clip max timestamp <= N seconds")
     args = ap.parse_args()
+    if args.manifest:
+        return check_manifest(args.manifest)
+    if not args.path:
+        ap.error("a GLB path is required unless --manifest is given")
     path = args.path
     try:
         version, js, bin_size = read_glb(path)

@@ -177,6 +177,116 @@ public partial class RenderSelfTest : Node3D
             shooter.CooldownRemaining = 0;
         }
 
+        // TODO-04: idle <-> move switches with the 0.12 s crossfade, not a hard cut.
+        var turretBuilding = _units.Spawn(new EntityId(11), new FixVec2(Fix64.FromInt(8), Fix64.FromInt(4)),
+            Fix64.Zero, Fix64.FromDouble(0.8),
+            new UnitProfile(0, Fix64.FromInt(300), Fix64.FromInt(7), Fix64.FromInt(20), Fix64.FromInt(6), 8,
+                ArmorClass.Structure, Domain: MoveDomain.Land, TypeId: "coalition-guard-turret"));
+        turretBuilding.Building = new Rts.Sim.Production.BuildingState { Id = "coalition-guard-turret", ConstructionRemaining = 0 };
+        if (FindViewAnimator(1) is { } xfade)
+        {
+            var lib = xfade.GetAnimationLibrary("");
+            if (!lib.HasAnimation("move")) lib.AddAnimation("move", new Animation { Length = 0.5 });
+            xfade.Stop();
+            xfade.Play("idle");
+            shooter.Velocity = new FixVec2(Fix64.One, Fix64.Zero);
+            _renderer.CaptureSnapshot(20);
+            _renderer._Process(0.05);
+            Check(xfade.CurrentAnimation == "move", "moving unit crossfades to the move clip");
+            Check(xfade.CurrentAnimationPosition < 0.05f,
+                $"move restarts from its head and fades in over 0.12 s (position {xfade.CurrentAnimationPosition:F2})");
+            shooter.Velocity = FixVec2.Zero;
+            _renderer.CaptureSnapshot(21);
+            _renderer._Process(0.05);
+            Check(xfade.CurrentAnimation == "idle", "stopping crossfades back to idle");
+        }
+
+        // TODO-04: optional harvest clip wins over idle for a stationary harvester mid-dig.
+        var minerUnit = _units.Spawn(new EntityId(12), new FixVec2(Fix64.FromInt(6), Fix64.FromInt(8)),
+            Fix64.One, Fix64.FromDouble(0.4), new UnitProfile(0, Fix64.FromInt(100), Fix64.Zero, Fix64.Zero,
+                Fix64.Zero, 0, Harvest: true, TypeId: "rifleman"));
+        _renderer.CaptureSnapshot(22);
+        _renderer._Process(0.05);
+        if (_renderer.ViewForTest(12)?.Animator is { } harv)
+        {
+            if (!harv.HasAnimation("harvest"))
+            {
+                harv.AddAnimationLibrary("", new AnimationLibrary());
+                harv.GetAnimationLibrary("").AddAnimation("harvest", new Animation { Length = 1.0 });
+            }
+            minerUnit.Load = 5;
+            _renderer.CaptureSnapshot(23);
+            _renderer._Process(0.05);
+            Check(harv.CurrentAnimation == "harvest", "stationary harvester mid-dig plays the harvest clip");
+        }
+        else Check(false, "animated view exists for the harvester");
+
+        // TODO-04: a death with a death clip keeps the view and plays the one-shot.
+        var corpse = _units.Spawn(new EntityId(13), new FixVec2(Fix64.FromInt(7), Fix64.FromInt(8)),
+            Fix64.One, Fix64.FromDouble(0.4), new UnitProfile(0, Fix64.FromInt(100), Fix64.Zero, Fix64.Zero, Fix64.Zero, 0));
+        _renderer.CaptureSnapshot(24);
+        _renderer._Process(0.05);
+        if (_renderer.ViewForTest(13)?.Animator is { } dying)
+        {
+            if (!dying.HasAnimation("death"))
+                dying.GetAnimationLibrary("").AddAnimation("death", new Animation { Length = 0.9 });
+            corpse.Hp = Fix64.Zero;
+            _renderer.CaptureSnapshot(25); // renderer must see the corpse at 0 HP first, as in play
+            _renderer._Process(0.05);
+            _units.DespawnDead();
+            _renderer.CaptureSnapshot(26);
+            _renderer._Process(0.05);
+            Check(_renderer.ViewForTest(13) != null && dying.CurrentAnimation == "death",
+                "death clip plays on the kept view after despawn");
+            dying.Advance(1.2); // finish the one-shot
+            _renderer._Process(0.05);
+            Check(_renderer.ViewForTest(13) == null, "death view retires once the clip has finished");
+        }
+        else Check(false, "animated view exists for the dying unit");
+
+        // TODO-04: pooled building-collapse feedback: one per destroyed building, capped at 12.
+        var doomed = _units.Spawn(new EntityId(14), new FixVec2(Fix64.FromInt(9), Fix64.FromInt(9)),
+            Fix64.Zero, Fix64.FromDouble(1.5), new UnitProfile(0, Fix64.FromInt(300), Fix64.Zero, Fix64.Zero, Fix64.Zero, 0));
+        doomed.Building = new Rts.Sim.Production.BuildingState { Id = "unknown-fixture-building", ConstructionRemaining = 0 };
+        _renderer.CaptureSnapshot(26);
+        doomed.Hp = Fix64.Zero;
+        _units.DespawnDead();
+        _renderer.CaptureSnapshot(27);
+        _renderer._Process(0.05);
+        Check(_renderer.FxForTest.LiveCollapses == 1, "a destroyed building queues one collapse");
+        for (var i = 20; i < 40; i++)
+        {
+            var b = _units.Spawn(new EntityId(i), new FixVec2(Fix64.FromInt(3 + i % 30), Fix64.FromInt(3 + i % 20)),
+                Fix64.Zero, Fix64.FromDouble(1.5), new UnitProfile(0, Fix64.FromInt(300), Fix64.Zero, Fix64.Zero, Fix64.Zero, 0));
+            b.Building = new Rts.Sim.Production.BuildingState { Id = "unknown-fixture-building", ConstructionRemaining = 0 };
+            _renderer.CaptureSnapshot(30 + i);
+            b.Hp = Fix64.Zero;
+            _units.DespawnDead();
+        }
+        _renderer.CaptureSnapshot(60);
+        _renderer._Process(0.05);
+        Check(_renderer.FxForTest.LiveCollapses == 12, $"collapses cap at 12 live (got {_renderer.FxForTest.LiveCollapses})");
+        for (var i = 0; i < 40; i++) _renderer._Process(0.05); // 2 s > the 1.4 s lifetime
+        Check(_renderer.FxForTest.LiveCollapses == 0, "collapses retire after their ~1.4 s lifetime");
+
+        // TODO-04: procedural active-building hooks — Radar spins while working, stops when off.
+        if (_renderer.ViewForTest(11) is { } turretView)
+        {
+            var radar = new Node3D { Name = "Radar" };
+            turretView.Model.AddChild(radar);
+            turretView.ActiveSpin.Add(radar);
+            _renderer.CaptureSnapshot(70);
+            _renderer._Process(0.05);
+            _renderer._Process(0.05);
+            Check(radar.Rotation.Y > 0f, $"working building spins its Radar part (yaw {radar.Rotation.Y:F3})");
+            turretBuilding.Building.Off = true;
+            var held = radar.Rotation.Y;
+            _renderer._Process(0.05);
+            Check(Mathf.IsEqualApprox(radar.Rotation.Y, held), "a switched-off building stops its Radar spin");
+            turretBuilding.Building.Off = false;
+        }
+        else Check(false, "animated building view exists for the active-parts hook");
+
         // GRY-925: ModelRegistry — exact id, archetype fallback, negative cache, proxy null.
         Check(ModelRegistry.SceneFor("rifleman") != null, "ModelRegistry loads res://assets/rifleman/rifleman.glb");
         Check(ModelRegistry.Resolve("unknown-infantry-type") != null, "unknown infantry id falls back to rifleman archetype");
@@ -410,11 +520,6 @@ public partial class RenderSelfTest : Node3D
             Fix64.One, Fix64.FromDouble(0.3),
             new UnitProfile(1, Fix64.FromInt(200), Fix64.FromInt(6), Fix64.FromInt(15), Fix64.FromInt(5), 8,
                 ArmorClass.Air, Domain: MoveDomain.Air, TypeId: "bastion-gunship"));
-        var turretBuilding = _units.Spawn(new EntityId(11), new FixVec2(Fix64.FromInt(8), Fix64.FromInt(4)),
-            Fix64.Zero, Fix64.FromDouble(0.8),
-            new UnitProfile(0, Fix64.FromInt(300), Fix64.FromInt(7), Fix64.FromInt(20), Fix64.FromInt(6), 8,
-                ArmorClass.Structure, Domain: MoveDomain.Land, TypeId: "coalition-guard-turret"));
-        turretBuilding.Building = new Rts.Sim.Production.BuildingState { Id = "coalition-guard-turret", ConstructionRemaining = 0 };
 
         // switched off: a dark film over the model, gone again when it is on
         _renderer.CaptureSnapshot(13);
