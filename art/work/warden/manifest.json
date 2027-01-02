@@ -1,0 +1,77 @@
+{
+  "schemaVersion": 1,
+  "id": "warden",
+  "displayName": "Ascendant Warden",
+  "faction": "ascendant",
+  "role": "aa-cruiser",
+  "status": "animated-prototype",
+  "provenance": {
+    "sourceReferences": [],
+    "generatedBy": "Procedural Blender 5.0.1 authoring via blender --background (build_warden.py).",
+    "notes": "AA-cruiser hover ship: wide angular hull on twin side hover pods with phase-glow strips, central dome shield emitter (glowing core pulses on idle; countable cue: 1 dome), twin AA flak barrels joined into the Barrel part node under the Turret node (countable cue: 2 barrels), muzzle-flash glow mesh at the barrel tips fired as a 9-frame scale pop, twin aft thruster glow. Shields nearby ships (gameplay-side). Follows the glaive/lancer-mbt rig pattern (hull skinned mesh + Turret/Barrel part nodes). Fully procedural original geometry; no image-to-3D generation. Neutral 'team_accent' material slot reserved for runtime faction tinting."
+  },
+  "sourceFiles": {
+    "blender": "art/work/warden/warden.blend",
+    "intermediates": [
+      "art/work/warden/build_warden.py"
+    ]
+  },
+  "exports": {
+    "gltfBinary": "art/export/warden/warden.glb",
+    "gameCopy": "game/assets/warden/warden.glb"
+  },
+  "rig": {
+    "bones": 1,
+    "names": [
+      "hull"
+    ],
+    "partNodes": [
+      "Turret",
+      "Barrel"
+    ],
+    "convention": "Blender Z-up, origin at waterline/ground level, authored facing -Y then flipped to +Y; glTF export +Y up maps Blender +Y to glTF -Z: Godot forward = -Z, base y=0. Turret/Barrel are plain Node3D part nodes with their geometry parented under them; the renderer finds them by name for aim and recoil. The shield-emitter glow core is bone-parented to the hull bone; the muzzle-flash mesh is parented to the Barrel node."
+  },
+  "animations": [
+    {
+      "name": "idle",
+      "fps": 24,
+      "loop": true
+    },
+    {
+      "name": "move",
+      "fps": 24,
+      "loop": true
+    },
+    {
+      "name": "fire",
+      "fps": 24,
+      "loop": false,
+      "frames": 9,
+      "seconds": 0.375
+    }
+  ],
+  "mesh": {
+    "name": "Warden",
+    "vertices": 760,
+    "materials": [
+      "ascendant_gun",
+      "ascendant_hull",
+      "ascendant_plate",
+      "equipment_dark",
+      "phase_glow",
+      "team_accent"
+    ],
+    "skinning": "single skinned hull mesh (424 verts, whole-part vertex groups on the 'hull' bone); turret (82), barrel (200), shield core (42), and muzzle flash (12) are separate meshes parented under the part nodes / hull bone. 760 vertices total across all exported meshes (2466 POSITION entries in the GLB after per-material primitive splits)."
+  },
+  "review": {
+    "blenderOpened": true,
+    "godotImported": false,
+    "cameraScaleReviewed": false,
+    "notes": [
+      "validate_glb.py PASS on art/work/warden/warden.glb with --require-tint-slot --max-fire-seconds 0.40 (fire duration 0.375s <= 0.400s).",
+      "World bounds: 3.58 m wide x 5.88 m long (barrel tips to stern) x 1.91 m high; hull underside at z=0.20 (hover clearance), origin at ground/waterline.",
+      "Godot headless import pass pending.",
+      "Visual review at RTS camera scale pending."
+    ]
+  }
+}

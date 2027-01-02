@@ -1,0 +1,80 @@
+{
+  "schemaVersion": 1,
+  "id": "skimmer",
+  "displayName": "Ascendant Skimmer",
+  "faction": "ascendant",
+  "role": "scout",
+  "status": "animated-prototype",
+  "provenance": {
+    "sourceReferences": [],
+    "generatedBy": "Procedural Blender 5.0.1 authoring via blender --background (build_skimmer.py).",
+    "notes": "Hover scout (crosses water): small flat delta-wing skimmer riding on three dark hover pods with phase-glow undersides (countable cue: 3 pods), tall thin sensor mast (countable cue: 1 mast) topped by a rotating sensor dish on the 'Rotor' part node, and a tiny autocannon on a small 'Turret'+'Barrel' part-node pair with an 8-frame muzzle-flash cone. Fully procedural original geometry; no image-to-3D generation. Neutral 'team_accent' material slot reserved for runtime faction tinting."
+  },
+  "sourceFiles": {
+    "blender": "art/work/skimmer/skimmer.blend",
+    "intermediates": [
+      "art/work/skimmer/build_skimmer.py"
+    ]
+  },
+  "exports": {
+    "gltfBinary": "art/export/skimmer/skimmer.glb",
+    "gameCopy": "game/assets/skimmer/skimmer.glb"
+  },
+  "rig": {
+    "bones": 3,
+    "names": [
+      "hull",
+      "rotorSpin",
+      "flash"
+    ],
+    "partNodes": [
+      "Rotor",
+      "Turret",
+      "Barrel"
+    ],
+    "convention": "Blender Z-up, origin at ground level (hover pods float ~0.11 m above y=0), authored facing -Y then flipped to +Y; glTF export +Y up maps Blender +Y to glTF -Z: Godot forward = -Z, base y=0. Rotor/Turret/Barrel are plain Node3D part nodes with their geometry parented under them; the renderer finds them by name for spin, aim and recoil. 'rotorSpin' and 'flash' are animation-only bones: the Rotor part node is bone-parented to 'rotorSpin' (baked idle spins the dish 1 rev/48 f, move 2 rev/24 f) and the muzzle-flash cone is bone-parented to 'flash' (scale pop during fire). Only 'hull' carries skin weights."
+  },
+  "animations": [
+    {
+      "name": "idle",
+      "frames": 48,
+      "fps": 24,
+      "loop": true
+    },
+    {
+      "name": "move",
+      "frames": 24,
+      "fps": 24,
+      "loop": true
+    },
+    {
+      "name": "fire",
+      "frames": 8,
+      "fps": 24,
+      "loop": false
+    }
+  ],
+  "mesh": {
+    "name": "Skimmer",
+    "vertices": 1236,
+    "materials": [
+      "ascendant_gun",
+      "ascendant_hull",
+      "ascendant_plate",
+      "equipment_dark",
+      "phase_glow",
+      "team_accent"
+    ],
+    "skinning": "single skinned hull mesh, whole-part vertex groups; rotor/turret/barrel/flash geometry parented under part nodes (1884 vertices across all meshes)"
+  },
+  "review": {
+    "blenderOpened": true,
+    "godotImported": false,
+    "cameraScaleReviewed": false,
+    "notes": [
+      "validate_glb.py PASS with --require-tint-slot --max-fire-seconds 0.34 on art/work/skimmer/skimmer.glb (fire clip 0.333 s = 8 frames at 24 fps, loop false).",
+      "idle/move/fire are the only exported clips; rotor spin and muzzle flash are keyed inside those clips via the rotorSpin/flash bones.",
+      "Godot headless import pass and visual review at RTS camera scale pending."
+    ]
+  }
+}
