@@ -1,10 +1,19 @@
 # Current state
 
-As of 2026-12-27, branch `claude/fervent-shannon-6pebu9` (not merged into `main`). Update this page when something on it changes, and change the date.
+As of 2027-01-02, branch `main` (PR #66 and PR #67 merged). Update this page when something on it changes, and change the date.
+
+## Pull requests
+
+| PR | Branch | State |
+|---|---|---|
+| #66 | `playtest/bastion-ui-plus-perf65` | Merged into `main` (squash `7a3879b`, 2027-01-02) |
+| #67 | `docs/agent-todos-road-to-done` | Merged into `main` (squash `c8d24bc`, 2027-01-02) |
+| #65 | `perf/smooth-60fps-frame-pacing` | Closed, superseded by #66 |
+| #64 | `ascendant-animation-batch-wave1` | Open, awaiting `grym3s`; #66's HQ models supersede its prototypes |
 
 ## What works
 
-- **Simulation (`sim/`):** three sides, 86 units, 53 buildings (50 for the sides, 3 neutral). Harvesting, power, tech tiers, land, sea and air units, transports, tunnels and teleports, stealth and detection, captures, bridges that break, superweapons, repairs, selling and switching off, win and lose. All fixed-point, so a replay always gives the same result.
+- **Simulation (`sim/`):** three sides, 86 units, 56 buildings (53 for the sides, 3 neutral). Harvesting, power, tech tiers, land, sea and air units, transports, tunnels and teleports, stealth and detection, captures, bridges that break, superweapons, repairs, selling and switching off, win and lose. All fixed-point, so a replay always gives the same result.
 - **Godot game (`game/`):** main menu and skirmish setup (your side, who else plays and where, starting money, speed, oil rig on or off), build, train, fight one or two computer opponents, control groups, minimap, fog of war, sound, pause, result screen. The interface is the Bastion UI (`game/ui/bastion/`). Models are drawn at one scale, and a building is exactly as large as the ground it blocks.
 - **Computer players (`sim/ai`):** play in the Godot game, the headless runners and the host. Each match draws new plans.
 - **Test builds:** a Windows folder that fetches the full-size models from Google Drive (`tools/test-build/`).
@@ -15,7 +24,7 @@ As of 2026-12-27, branch `claude/fervent-shannon-6pebu9` (not merged into `main`
 - Campaign, Multiplayer, Unit Codex and Options on the main menu are not built.
 - **No person has tested the balance or the fun.** Every balance number here comes from computer players against each other. `t21-skirmish30-playtest.md` is still open.
 - **No build check on Windows by us.** Exports are made on Linux and only smoke-tested there.
-- 58 units and buildings have no model yet and show a stand-in or a box. 82 have one.
+- **Models:** the Drive kit (`tools/test-build/kit/models.json`) has full-size models for 81 of the 142 units and buildings (63 units, 18 buildings); 61 have none yet (23 units, 38 buildings). `missing.json` lists 58 and is stale by the three lookout towers #66 added. `neutral-oil-derrick` is drawn in code, so 60 Drive GLBs remain. A bare repo run shows a stand-in or a box for the uncovered ones; exported games and test builds load `models-local.pck` (102 assets: 84 interim multi-part PBR GLBs and 18 Tripo HQ), which draws every entity as a multi-part model until the HQ meshes land (Issues #75 and #76).
 - Not built: Coalition's Intel meter, oil rigs players build themselves, multiplayer, building-destruction animations.
 
 ## The computer players
@@ -66,11 +75,11 @@ Weakest now: the Hegemony turtle and Ascendant armour. Half the Coalition and He
 
 ## Open decisions
 
-- ADR 0008, a side with no base left loses (`../decisions/0008-no-base-means-loss.md`): built, marked proposed until this branch is merged.
+- ADR 0008, a side with no base left loses (`../decisions/0008-no-base-means-loss.md`): built and on `main` (merged with #66); the ADR file still reads `proposed` until a maintainer accepts it.
 - Does Hegemony keep the Field Repair vehicle beside the Repair Tower? (`factions/repair.md`)
 - May people push straight to `main`? `../CLAUDE.md` and `workflow.md` disagree.
 - If the full-size models run badly, what may be cut. Nothing has been shrunk.
 
 ## Checks
 
-`make check test host-test` and `make godot-test`; CI also runs the pinned replays. On 2026-12-27: 367 sim tests, 58 host tests and all 9 pinned replays pass.
+`make check test host-test` and `make godot-test`; CI also runs the 9 pinned replays. On 2027-01-02 at `main` (`c8d24bc`): structure checks pass, 382 of 382 sim tests pass, and CI is green on both `sim` and `godot`. Locally 56 of 58 host tests pass — two SimHost.Tests assertions are stale after #66 (a golden-hash pin not re-pinned, and a sell block that expects the old countdown) and are re-pinned on a follow-up card.
