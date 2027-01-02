@@ -66,6 +66,10 @@ public partial class UnitRenderer : Node3D
     private const float AirAltitude = 2.2f;
     private const float InfantryRadius = 0.6f;
     private const float RotorSpinRadPerSec = 14f;
+    /// <summary>TODO-04: crossfade seconds between locomotion-style clips (idle/move/harvest/work).</summary>
+    private const float ClipFadeSeconds = 0.12f;
+    /// <summary>TODO-04: hard ceiling for a lingering death view, even if its clip misbehaves.</summary>
+    private const float DeathViewMaxLife = 3f;
 
     private readonly Dictionary<int, Vector3>[] _snapshots = { new(), new() };
     private readonly Dictionary<int, UnitView> _views = new();
@@ -89,6 +93,10 @@ public partial class UnitRenderer : Node3D
     private readonly HashSet<int> _shotCued = new();
     private readonly HashSet<int> _shotTargets = new();
     private readonly HashSet<int> _deathCued = new();
+    private readonly HashSet<int> _deployPlayed = new();
+    private readonly HashSet<int> _deadIds = new();
+    private readonly HashSet<int> _wasDeadIds = new();
+    private readonly Dictionary<int, UnitView> _deadViews = new();
     private LineBatch _targetLines = null!, _channelBeams = null!, _waypointLines = null!;
     private Batch _hulls = null!, _rings = null!, _hpBack = null!, _hpFill = null!, _cargo = null!,
         _pips = null!, _phaseRings = null!, _cloakRings = null!, _buildings = null!, _footprints = null!, _waypointMarkers = null!;
@@ -104,7 +112,8 @@ public partial class UnitRenderer : Node3D
     public RenderVisibility Visibility => _fog;
     internal Batch HullsForTest => _hulls;
     internal Batch BuildingsForTest => _buildings;
-    internal UnitView? ViewForTest(int id) => _views.GetValueOrDefault(id);
+    internal CombatFeedback FxForTest => _fx;
+    internal UnitView? ViewForTest(int id) => _views.GetValueOrDefault(id) ?? _deadViews.GetValueOrDefault(id);
 
     private readonly record struct Look(float Radius, int Faction, bool Building, bool Air);
 
@@ -146,6 +155,10 @@ public partial class UnitRenderer : Node3D
         internal BoneHook? TurretBone { get; set; }
         internal BoneHook? BarrelBone { get; set; }
         internal List<BoneHook> RotorBones { get; } = new();
+        /// <summary>Procedural active-building parts: Radar / Dish nodes spin slowly on Y;
+        /// Core / Crystal nodes hover gently and spin (TODO-04).</summary>
+        internal List<Node3D> ActiveSpin { get; } = new();
+        internal List<Node3D> ActiveHover { get; } = new();
         public Vector3 BarrelRest { get; set; }
         /// <summary>Unit barrel-back direction (+bore reversed) in the barrel's PARENT frame,
         /// captured at creation. The barrel may be nested under the turret, so the recoil offset
@@ -164,6 +177,9 @@ public partial class UnitRenderer : Node3D
         internal float SmoothedSpeed { get; set; }
         public float Rise { get; set; } = 1f;
         public float BobPhase { get; set; }
+        /// <summary>Renderer _time when the unit died; the view lives on until the optional
+        /// one-shot death clip finishes (TODO-04). 0 = alive.</summary>
+        internal float DeathAt { get; set; }
     }
 
     public static Vector3 ToWorld(Fix64 mapX, Fix64 mapY) =>
@@ -308,11 +324,18 @@ public partial class UnitRenderer : Node3D
     private void IngestDiffs()
     {
         _liveIds.Clear();
+        _wasDeadIds.Clear(); // last tick's corpses, for spotting the ones that vanish this tick
+        foreach (var id in _deadIds) _wasDeadIds.Add(id);
+        _deadIds.Clear();
         foreach (var unit in Units.Units)
         {
             var id = unit.Id.Value;
             _liveIds.Add(id);
+            // TODO-04: finished construction disarms the deploy one-shot, so a recycled
+            // entity id (new match on a live renderer) can play it again when fresh.
+            if (unit.Building is { ConstructionRemaining: 0 }) _deployPlayed.Remove(id);
             var pos = _lastPos[id];
+            if (unit.Hp <= Fix64.Zero) _deadIds.Add(id); // death-clip candidate for the draw pass
 
             if (_lastHp.TryGetValue(id, out var oldHp))
             {
@@ -371,14 +394,20 @@ public partial class UnitRenderer : Node3D
             dict.Remove(_scratchIds[i]);
     }
 
-    /// <summary>Infantry fall; vehicles, buildings and superweapon strikes explode. Only plays
-    /// where the local faction could see the death; false when it could not.</summary>
+    /// <summary>Infantry fall; vehicles, buildings and superweapon strikes explode; a destroyed
+    /// building also sinks into rubble (TODO-04 BuildingCollapse). Only plays where the local
+    /// faction could see the death; false when it could not.</summary>
     private bool DeathCue(int id)
     {
         if (!_lastLook.TryGetValue(id, out var look) || !_lastPos.TryGetValue(id, out var pos)) return false;
         if (look.Faction != LocalFaction && !CanSee(pos)) return false;
         var vpos = look.Air ? pos + Vector3.Up * AirAltitude : pos;
-        if (look.Building || look.Radius >= InfantryRadius || look.Air)
+        if (look.Building)
+        {
+            _fx.Explosion(vpos + Vector3.Up * 0.3f, Mathf.Max(0.8f, look.Radius * 2.2f));
+            _fx.BuildingCollapse(vpos, Mathf.Max(1f, look.Radius * 2f));
+        }
+        else if (look.Radius >= InfantryRadius || look.Air)
             _fx.Explosion(vpos + Vector3.Up * 0.3f, Mathf.Max(0.8f, look.Radius * 2.2f));
         else
             _fx.DeathTopple(vpos, 0f, RenderPalette.Faction(look.Faction));
@@ -408,9 +437,33 @@ public partial class UnitRenderer : Node3D
         foreach (var id in _views.Keys)
         {
             var unit = Units.Find(new EntityId(id));
-            if (unit == null || !IsShown(unit)) _scratchIds.Add(id);
+            // TODO-04: a vanished unit with a death clip keeps its view for the death playback.
+            if (unit == null || !IsShown(unit))
+            {
+                if ((_deadIds.Contains(id) || _wasDeadIds.Contains(id))
+                    && _views[id].Animator?.HasAnimation("death") == true)
+                    _views[id].DeathAt = _time;
+                else
+                    _scratchIds.Add(id);
+            }
         }
         for (var i = 0; i < _scratchIds.Count; i++) RemoveView(_scratchIds[i]);
+
+        // TODO-04: retire death views once their one-shot death clip has finished.
+        if (_deadViews.Count > 0)
+        {
+            _scratchIds.Clear();
+            foreach (var (id, view) in _deadViews)
+                if (view.Animator is { } ap && (!ap.IsPlaying() || _time - view.DeathAt > DeathViewMaxLife))
+                    _scratchIds.Add(id);
+            foreach (var id in _scratchIds)
+            {
+                var dead = _deadViews[id];
+                _deadViews.Remove(id);
+                dead.DeathAt = 0f;
+                dead.Root.QueueFree();
+            }
+        }
 
         // Pass 1: single visibility + interpolation + SceneForUnit pass. Every visible building with
         // a resolved GLB always keeps its model (never evicted into a fallback cube by nearby units);
@@ -522,6 +575,8 @@ public partial class UnitRenderer : Node3D
                         view.Model.Scale = new Vector3(1f, Mathf.Max(0.05f, height / (size * 0.8f)), 1f);
                         UpdateView(view, unit, ground, 0f, false, dt);
                         UpdateAnimation(view.Animator, unit, false);
+                        // TODO-04: Radar/Dish spin and Core/Crystal hover run only while working.
+                        UpdateActiveParts(view, !unit.IsDown(_tick) && building.ConstructionRemaining == 0, dt);
                     }
                     else
                     {
@@ -534,12 +589,15 @@ public partial class UnitRenderer : Node3D
                             RenderPalette.PhaseRing with { A = 0.5f });
                 }
             }
-            else if (_animSet.Contains(id))
+            else if (_animSet.Contains(id) || _deadViews.ContainsKey(id))
             {
                 if (!_views.TryGetValue(id, out var view))
                 {
-                    view = AcquireView(unit, yaw, scene);
-                    _views.Add(id, view);
+                    if (!_deadViews.TryGetValue(id, out view))
+                    {
+                        view = AcquireView(unit, yaw, scene);
+                        _views.Add(id, view);
+                    }
                 }
                 view.Root.Position = position;
                 UpdateView(view, unit, position, yaw, moving, dt);
@@ -861,6 +919,20 @@ public partial class UnitRenderer : Node3D
                     new Quaternion(rb.UpInParent, view.RotorYaw) * rb.RestRotation);
     }
 
+    /// <summary>TODO-04: procedural life on active buildings — Radar/Dish nodes turn slowly on Y,
+    /// Core/Crystal nodes hover gently and spin. Idle buildings hold their rest pose.</summary>
+    private void UpdateActiveParts(UnitView view, bool active, float dt)
+    {
+        foreach (var part in view.ActiveSpin)
+            if (active) part.Rotation += new Vector3(0, 0.9f * dt, 0);
+        foreach (var part in view.ActiveHover)
+        {
+            if (!active) { part.Position = Vector3.Zero; continue; }
+            part.Position = new Vector3(0, 0.06f + 0.05f * Mathf.Sin(_time * 1.6f + view.BobPhase), 0);
+            part.Rotation += new Vector3(0, 0.5f * dt, 0);
+        }
+    }
+
     private static float WrapAngle(float angle)
     {
         angle += Mathf.Pi;
@@ -873,6 +945,15 @@ public partial class UnitRenderer : Node3D
         var view = _views[id];
         _views.Remove(id);
         _lastCooldown.Remove(id);
+
+        // TODO-04: a unit that died with a death clip keeps its view until the one-shot finishes.
+        if (view.DeathAt > 0f && view.Animator != null && view.Animator.HasAnimation("death")
+            && _deadViews.Count < AnimatedPoolCap)
+        {
+            _deadViews[id] = view;
+            return;
+        }
+        view.DeathAt = 0f;
 
         if (view.SourceScene != null && _recycledCount < AnimatedPoolCap)
         {
@@ -981,6 +1062,16 @@ public partial class UnitRenderer : Node3D
             foreach (var (skel, idx) in ModelRegistry.FindSkeletonBones(model, "rotor"))
                 view.RotorBones.Add(CreateBoneHook(skel, idx, model));
 
+        // TODO-04: procedural active-building parts, matched on the documented part-node names.
+        if (unit.Building != null)
+            foreach (var name in new[] { "Radar", "Dish", "Core", "Crystal" })
+            {
+                var part = ModelRegistry.FindPart(parts, name);
+                if (part == null) continue;
+                if (name is "Core" or "Crystal") view.ActiveHover.Add(part);
+                else view.ActiveSpin.Add(part);
+            }
+
         var skeletons = new HashSet<Skeleton3D>();
         if (view.TurretBone != null) skeletons.Add(view.TurretBone.Skeleton);
         if (view.BarrelBone != null) skeletons.Add(view.BarrelBone.Skeleton);
@@ -1033,23 +1124,60 @@ public partial class UnitRenderer : Node3D
             if (animator.CurrentAnimation != clip) animator.Play(clip);
             return;
         }
+        // TODO-04: a corpse whose view lingers plays its one-shot death clip and nothing else.
+        if (_deadIds.Contains(unit.Id.Value) && HasClip(animator, "death"))
+        {
+            if (animator.CurrentAnimation != "death") CrossFade(animator, "death");
+            return;
+        }
+        // TODO-04: a freshly deployed building plays its optional deploy clip exactly once.
+        // HashSet.Add gates the restart to the first frame the clip is available; the loop
+        // mode is forced to None at the single play site so imported or runtime-added clips
+        // are one-shots alike. ConstructionRemaining > 0 marks the freshly-deployed window.
+        if (unit.Building is { ConstructionRemaining: > 0 } && HasClip(animator, "deploy")
+            && _deployPlayed.Add(unit.Id.Value))
+        {
+            animator.Stop();
+            animator.GetAnimation("deploy").LoopMode = Animation.LoopModeEnum.None;
+            animator.Play("deploy", 0f);
+            return;
+        }
+        if (animator.IsPlaying() && animator.CurrentAnimation == "deploy") return;
         // Read the shot cue captured this tick; the cooldown edge is already consumed in IngestDiffs.
         var fired = _shotCued.Contains(unit.Id.Value) && HasClip(animator, "fire");
 
         if (fired)
         {
             // Consume the cue so the restart happens once per shot, not once per render frame.
-            // Stop() first: Play() on the already-active clip does not rewind it.
+            // Stop() first: Play() on the already-active clip does not rewind it. The zero
+            // crossfade keeps the shot crisp — no blend into or out of the fire rewind.
             _shotCued.Remove(unit.Id.Value);
             animator.Stop();
-            animator.Play("fire");
+            animator.Play("fire", 0f);
             return;
         }
         if (animator.IsPlaying() && animator.CurrentAnimation == "fire") return;
-        var locomotion = moving ? "move" : "idle";
-        if (HasClip(animator, locomotion) && (!animator.IsPlaying() || animator.CurrentAnimation != locomotion))
-            animator.Play(locomotion);
+        var locomotion = DesiredClip(animator, unit, moving);
+        if (locomotion.Length > 0 && animator.CurrentAnimation != locomotion)
+            CrossFade(animator, locomotion);
     }
+
+    /// <summary>The looping clip that fits what the unit is doing. Optional harvest / work clips
+    /// win over idle when the asset has them; assets without them keep plain idle (TODO-04).</summary>
+    private static string DesiredClip(AnimationPlayer animator, Unit unit, bool moving)
+    {
+        if (!moving && unit.Harvest && unit.Load > 0 && !unit.Carrying && HasClip(animator, "harvest"))
+            return "harvest";
+        if (!moving && unit.Repairing && HasClip(animator, "work")) return "work";
+        if (moving && HasClip(animator, "move")) return "move";
+        return HasClip(animator, "idle") ? "idle" : "";
+    }
+
+    /// <summary>Play the next clip with a short crossfade from whatever is running (TODO-04):
+    /// Play's customBlend ramps the outgoing clip to silence over ClipFadeSeconds while the new
+    /// clip fades in. fire and death stay crisp because they are played with blend 0.</summary>
+    private static void CrossFade(AnimationPlayer animator, string clip) =>
+        animator.Play(clip, ClipFadeSeconds);
 
     private static bool HasClip(AnimationPlayer player, string name) =>
         player.HasAnimation(name);

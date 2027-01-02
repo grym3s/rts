@@ -14,9 +14,11 @@ internal sealed class CombatFeedback
     private const double SparkLife = 0.16;
     private const double ExplosionLife = 1.1;
     private const double ToppleLife = 0.7;
+    private const double CollapseLife = 1.4;
     private const int MaxTracers = 256;
     private const int MaxExplosions = 24;
     private const int MaxTopples = 64;
+    private const int MaxCollapses = 12;
 
     private readonly List<(Vector3 From, Vector3 To, Color Tint, double Ttl)> _tracers = new();
     private readonly List<(Vector3 At, double Ttl)> _muzzles = new();
@@ -24,11 +26,15 @@ internal sealed class CombatFeedback
     private readonly List<(Vector3 At, double Ttl)> _sparks = new();
     private readonly List<(Vector3 At, float Radius, double Age)> _explosions = new();
     private readonly List<(Vector3 At, float Yaw, Color Tint, double Age)> _topples = new();
+    private readonly List<(Vector3 At, float Size, float Seed, double Age)> _collapses = new();
 
     private readonly LineBatch _lines; // tracers + muzzle stubs + hit sparks, one draw call
     private readonly Batch _fireballs;
     private readonly Batch _shockRings;
     private readonly Batch _toppleGhosts;
+    private readonly Batch _collapseSlabs;
+    private readonly Batch _collapseFire;
+    private readonly Batch _dustRings;
 
     public CombatFeedback(Node3D parent)
     {
@@ -36,6 +42,9 @@ internal sealed class CombatFeedback
         _fireballs = new Batch(parent, new SphereMesh { Radius = 1f, Height = 2f, RadialSegments = 10, Rings = 8 }, RenderMaterials.Tinted(true), MaxExplosions, shadows: false);
         _shockRings = new Batch(parent, new TorusMesh { InnerRadius = 0.92f, OuterRadius = 1.0f, Rings = 24, RingSegments = 6 }, RenderMaterials.Tinted(true), MaxExplosions, shadows: false);
         _toppleGhosts = new Batch(parent, new CapsuleMesh { Radius = 0.28f, Height = 1.35f }, RenderMaterials.Tinted(true), MaxTopples, shadows: false);
+        _collapseSlabs = new Batch(parent, new BoxMesh { Size = new Vector3(0.9f, 0.9f, 0.9f) }, RenderMaterials.Tinted(true), MaxCollapses * 5, shadows: false);
+        _collapseFire = new Batch(parent, new SphereMesh { Radius = 1f, Height = 2f, RadialSegments = 8, Rings = 6 }, RenderMaterials.Tinted(true), MaxCollapses * 4, shadows: false);
+        _dustRings = new Batch(parent, new TorusMesh { InnerRadius = 0.9f, OuterRadius = 1.0f, Rings = 20, RingSegments = 6 }, RenderMaterials.Tinted(true), MaxCollapses, shadows: false);
     }
 
     private int _tracerOverwrite;
@@ -85,6 +94,20 @@ internal sealed class CombatFeedback
         else { _topples[_toppleOverwrite++ % MaxTopples] = item; }
     }
 
+    private int _collapseOverwrite;
+
+    /// <summary>TODO-04: a destroyed building sinks into rubble over ~1.4 s: five slab fragments
+    /// settle, secondary fireballs pop in staggered order, and a dust ring expands outward.
+    /// Capped at MaxCollapses live collapses; the oldest slot is reused beyond that.</summary>
+    public void BuildingCollapse(Vector3 at, float size)
+    {
+        var item = (at, Mathf.Max(0.8f, size), (at.X * 7.13f + at.Z * 3.71f) % 1f, 0.0);
+        if (_collapses.Count < MaxCollapses) _collapses.Add(item);
+        else { _collapses[_collapseOverwrite++ % MaxCollapses] = item; }
+    }
+
+    internal int LiveCollapses => _collapses.Count;
+
     private static void SwapRemoveAt<T>(List<T> list, int index)
     {
         var last = list.Count - 1;
@@ -127,6 +150,13 @@ internal sealed class CombatFeedback
             t.Age += delta;
             if (t.Age >= ToppleLife) SwapRemoveAt(_topples, i);
             else _topples[i] = t;
+        }
+        for (var i = _collapses.Count - 1; i >= 0; i--)
+        {
+            var c = _collapses[i];
+            c.Age += delta;
+            if (c.Age >= CollapseLife) SwapRemoveAt(_collapses, i);
+            else _collapses[i] = c;
         }
 
         _lines.Begin();
@@ -176,5 +206,45 @@ internal sealed class CombatFeedback
                 topple.Tint with { A = 1f - Mathf.Max(0f, (t - 0.5f) * 2f) });
         }
         _toppleGhosts.End();
+
+        // TODO-04: building collapse — sinking silhouette slabs, staggered secondary fireballs,
+        // and one expanding dust ring per live collapse. Deterministic per-position seed, no RNG.
+        _collapseSlabs.Begin();
+        _collapseFire.Begin();
+        _dustRings.Begin();
+        foreach (var c in _collapses)
+        {
+            var t = (float)(c.Age / CollapseLife);
+            var sink = Mathf.SmoothStep(0f, 1f, t);
+            for (var s = 0; s < 5; s++)
+            {
+                var a = c.Seed * Mathf.Tau + s * 1.2566f;
+                var off = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a)) * c.Size * 0.34f;
+                var h = c.Size * (0.85f - 0.62f * sink) * (0.6f + 0.4f * ((s * 0.37f + c.Seed) % 1f));
+                var tilt = Basis.FromEuler(new Vector3((c.Seed + s * 0.31f) * 0.5f * sink, a, (c.Seed - s * 0.17f) * 0.4f * sink));
+                _collapseSlabs.Add(new Transform3D(tilt * Basis.FromScale(new Vector3(c.Size * 0.5f, Mathf.Max(0.06f, h), c.Size * 0.5f)),
+                        c.At + off + Vector3.Up * (h * 0.5f + 0.55f * (1f - sink))),
+                    new Color(0.42f, 0.40f, 0.38f, 1f - Mathf.Max(0f, (t - 0.75f) * 4f)));
+            }
+            for (var f = 0; f < 3; f++)
+            {
+                var start = 0.12f + 0.28f * f + c.Seed * 0.1f;
+                if (t < start) continue;
+                var ft = Mathf.Min(1f, (t - start) / 0.45f);
+                var a = c.Seed * Mathf.Tau + f * 2.09f;
+                var pos = c.At + new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a)) * c.Size * 0.3f
+                          + Vector3.Up * (c.Size * (0.35f + ft * 0.9f));
+                var size = c.Size * 0.22f * Mathf.Lerp(0.3f, 1f, Mathf.Min(1f, ft * 2.5f));
+                var hot = new Color(1f, 0.9f, 0.7f).Lerp(new Color(0.4f, 0.39f, 0.39f), ft);
+                _collapseFire.Add(new Transform3D(Basis.FromScale(Vector3.One * size), pos),
+                    hot with { A = 1f - ft });
+            }
+            var ring = c.Size * Mathf.Lerp(0.3f, 2.4f, Mathf.Min(1f, t * 1.4f));
+            _dustRings.Add(new Transform3D(Basis.FromScale(new Vector3(ring, 0.1f, ring)), c.At + Vector3.Up * 0.06f),
+                new Color(0.72f, 0.66f, 0.56f, 0.65f * (1f - t)));
+        }
+        _collapseSlabs.End();
+        _collapseFire.End();
+        _dustRings.End();
     }
 }
