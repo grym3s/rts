@@ -299,11 +299,15 @@ public partial class Main : Node3D
 
     // --- scripted screenshot capture (--shots): proves the live 3D presentation
     // renders the scenario terrain, veins and units, using the actual game loop.
+    // 04/05 frame the tri-point-30 battle site (both armies attack-move to the
+    // central Seam radar at 130,202 and clash around tick 1100).
     private static readonly (int Tick, string Name, Vector3 Target, float Distance)[] ShotList =
     {
         (5, "01_idle", new Vector3(130, 0, 30), 60f),
         (150, "02_march", new Vector3(130, 0, 120), 80f),
         (430, "03_engage", new Vector3(130, 0, 180), 90f),
+        (1100, "04_clash", new Vector3(130, 0, 202), 95f),
+        (2000, "05_late", new Vector3(130, 0, 202), 95f),
     };
 
     private SubViewport? _shotViewport;
