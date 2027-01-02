@@ -93,6 +93,7 @@ public partial class UnitRenderer : Node3D
     private readonly HashSet<int> _shotCued = new();
     private readonly HashSet<int> _shotTargets = new();
     private readonly HashSet<int> _deathCued = new();
+    private readonly HashSet<int> _deployPlayed = new();
     private readonly HashSet<int> _deadIds = new();
     private readonly HashSet<int> _wasDeadIds = new();
     private readonly Dictionary<int, UnitView> _deadViews = new();
@@ -330,6 +331,9 @@ public partial class UnitRenderer : Node3D
         {
             var id = unit.Id.Value;
             _liveIds.Add(id);
+            // TODO-04: finished construction disarms the deploy one-shot, so a recycled
+            // entity id (new match on a live renderer) can play it again when fresh.
+            if (unit.Building is { ConstructionRemaining: 0 }) _deployPlayed.Remove(id);
             var pos = _lastPos[id];
             if (unit.Hp <= Fix64.Zero) _deadIds.Add(id); // death-clip candidate for the draw pass
 
@@ -1126,6 +1130,19 @@ public partial class UnitRenderer : Node3D
             if (animator.CurrentAnimation != "death") CrossFade(animator, "death");
             return;
         }
+        // TODO-04: a freshly deployed building plays its optional deploy clip exactly once.
+        // HashSet.Add gates the restart to the first frame the clip is available; the loop
+        // mode is forced to None at the single play site so imported or runtime-added clips
+        // are one-shots alike. ConstructionRemaining > 0 marks the freshly-deployed window.
+        if (unit.Building is { ConstructionRemaining: > 0 } && HasClip(animator, "deploy")
+            && _deployPlayed.Add(unit.Id.Value))
+        {
+            animator.Stop();
+            animator.GetAnimation("deploy").LoopMode = Animation.LoopModeEnum.None;
+            animator.Play("deploy", 0f);
+            return;
+        }
+        if (animator.IsPlaying() && animator.CurrentAnimation == "deploy") return;
         // Read the shot cue captured this tick; the cooldown edge is already consumed in IngestDiffs.
         var fired = _shotCued.Contains(unit.Id.Value) && HasClip(animator, "fire");
 

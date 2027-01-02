@@ -134,11 +134,17 @@ def main():
     if tris > args.max_tris:
         problems.append(f"poly cap exceeded: {tris} > {args.max_tris}")
 
-    # Texture cap.
+    # Texture cap. GLB imports arrive as *packed* images and the glTF exporter exports the
+    # packed bytes verbatim, so the old `not img.packed_file` guard skipped exactly the
+    # textures a GLB carries. Scale the in-memory buffer AND repack it so the export
+    # carries the downscaled pixels. (Image.scale takes a target size, not a factor.)
     for img in bpy.data.images:
         w, h = img.size
-        if max(w, h) > args.max_texture and not img.packed_file:
-            img.scale([min(1.0, args.max_texture / max(w, h))] * 2)
+        if max(w, h) > args.max_texture:
+            f = args.max_texture / max(w, h)
+            img.scale([max(1, round(w * f)), max(1, round(h * f))])
+            if img.packed_file:
+                img.pack()  # re-embed the scaled buffer over the oversized original bytes
             print(f"scaled texture {img.name}: {w}x{h} -> {img.size[0]}x{img.size[1]}")
 
     # team_accent material slot (runtime faction tint target).

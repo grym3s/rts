@@ -244,6 +244,31 @@ public partial class RenderSelfTest : Node3D
         }
         else Check(false, "animated view exists for the dying unit");
 
+        // TODO-04: a freshly deployed building plays its optional deploy clip exactly once.
+        var deploySite = _units.Spawn(new EntityId(15), new FixVec2(Fix64.FromInt(10), Fix64.FromInt(6)),
+            Fix64.Zero, Fix64.FromDouble(0.5),
+            new UnitProfile(0, Fix64.FromInt(300), Fix64.Zero, Fix64.Zero, Fix64.Zero, 0,
+                ArmorClass.Structure, Domain: MoveDomain.Land, TypeId: "coalition-guard-turret"));
+        deploySite.Building = new Rts.Sim.Production.BuildingState { Id = "coalition-guard-turret", ConstructionRemaining = 40 };
+        _renderer.CaptureSnapshot(28);
+        _renderer._Process(0.05);
+        if (_renderer.ViewForTest(15)?.Animator is { } deployAp)
+        {
+            if (!deployAp.HasAnimation("deploy"))
+                deployAp.GetAnimationLibrary("").AddAnimation("deploy", new Animation { Length = 0.8 });
+            deployAp.GetAnimation("deploy").LoopMode = Animation.LoopModeEnum.Linear; // play must force one-shot
+            _renderer.CaptureSnapshot(29);
+            _renderer._Process(0.05);
+            Check(deployAp.CurrentAnimation == "deploy" && deployAp.IsPlaying(),
+                "freshly deployed building plays the deploy clip");
+            Check(deployAp.GetAnimation("deploy").LoopMode == Animation.LoopModeEnum.None,
+                "deploy clip is forced to one-shot loop mode at the play site");
+            deployAp.Advance(1.0); // finish the one-shot
+            _renderer._Process(0.05);
+            Check(deployAp.CurrentAnimation == "idle", "deploy one-shot does not replay; idle resumes");
+        }
+        else Check(false, "animated view exists for the deploying building");
+
         // TODO-04: pooled building-collapse feedback: one per destroyed building, capped at 12.
         var doomed = _units.Spawn(new EntityId(14), new FixVec2(Fix64.FromInt(9), Fix64.FromInt(9)),
             Fix64.Zero, Fix64.FromDouble(1.5), new UnitProfile(0, Fix64.FromInt(300), Fix64.Zero, Fix64.Zero, Fix64.Zero, 0));
