@@ -388,7 +388,9 @@ public static class ProductionSystem
             ? unitsCatalog.Get(b.Queue[0]).BuildTicks : b.QueueHeadRemaining;
     }
 
-    /// <summary>Selling a building is instant (0 delay ticks; kept as constant for back-compat).</summary>
+    /// <summary>Selling a building is instant (0 delay ticks). `Sell()` hardcodes the instant path
+    /// (`SellLeft = 1`, `Hp = 0`, same-tick `Sold` event) and never reads this. The constant stays as
+    /// the named knob `game/render/UnitRenderer.cs` (sell-sink progress) and `SellTests` reference.</summary>
     public const int SellTicks = 0;
     /// <summary>Share of the price paid back for an undamaged building.</summary>
     public const int SellPercent = 50;

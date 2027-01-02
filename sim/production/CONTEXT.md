@@ -20,7 +20,8 @@ Do NOT: decide power here (`../power` says when a side is short; training then r
 the order out, see Rally).
 Sell and switch (`SellCommand`, `SwitchCommand`; `CanSell`: your own finished building, never map furniture
 such as the oil rig): a sold building stops at once, returns its queue's money, lets its crew out
-(sim/transport) and after `SellTicks` (3 s) is gone with a `Sold` event and no death, paying `SellPercent`
+(sim/transport) and is gone the same tick with a `Sold` event and no death — selling is instant
+(`ProductionSystem.SellTicks` = 0), paying `SellPercent`
 (50%) of its price times its share of hit points left (`SellRefund`). Shot down first it pays nothing;
 captured first it works again for its new owner. Switched off, a building does nothing (`Unit.IsDown`,
 `BuildingState.Working`): no training, shooting, mending, charging, detecting, teleporting or ore, and
