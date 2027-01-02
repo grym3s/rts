@@ -9,4 +9,9 @@
   <ItemGroup>
     <ProjectReference Include="../sim/Sim.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- game/tests holds engine-free xunit projects (Net.Tests); they compile the game/net
+         sources themselves and reference sim directly, so they must not land in the Game assembly. -->
+    <Compile Remove="tests/**" />
+  </ItemGroup>
 </Project>
