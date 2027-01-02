@@ -140,10 +140,6 @@ public partial class Main : Node3D
             props.Build(_map, propExclusions);
         }
 
-        _terrain3d = new Terrain3DBuilder { Name = "Terrain3D" };
-        AddChild(_terrain3d);
-        _terrain3d.Build(_map);
-
         _veins = new VeinVisuals { Name = "Veins" };
         AddChild(_veins);
 
