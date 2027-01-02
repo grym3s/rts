@@ -2,7 +2,7 @@
 
 Tick step 4 (see `../CONTEXT.md`). `CombatSystem.Step(units, orders, tick)` per tick, in store order:
 1. skip units killed this tick;
-2. attack-movers without a live target auto-acquire the nearest enemy in sight (ties → lowest id); an attack-mover whose route has finished stops attack-moving and guards from there;
+2. attack-movers without a live target auto-acquire the nearest enemy in sight (ties → lowest id); an attack-mover whose route has finished stops attack-moving and guards from there, also when it already has a target in sight but out of reach (it used to stand there for good);
 3. guard (T05, armed units only) — hold, chase, return:
    - idle (no order, no target) → hold; nearest enemy in sight → `Guarding`, `GuardAnchor` = where it stood;
    - guarding past the leash (`1.5 × Sight` from the anchor), or nothing left in sight → `Returning` with a `MoveOrder` to the anchor; no acquiring on the way; arrival → idle again;
@@ -14,7 +14,7 @@ Tick step 4 (see `../CONTEXT.md`). `CombatSystem.Step(units, orders, tick)` per 
 
 Events (T09, when given the world): one `Shot` per hit (subject = shooter, target = victim, amount = damage applied) and one `Death` per kill (subject = dead unit, target = killer, faction = dead unit's).
 Step 6 cleanup: `UnitStore.DespawnDead()`. No RNG, no floats — fights are replays.
-Defense buildings fire too: a building with a `weapon` (content) gets it in its profile with sight = range; once built it shoots the nearest enemy in range, drops a target that leaves range, never moves and never guards/returns (`CombatSystem.Guard`, building branch). Test: `DeployTests.A_built_guard_turret_shoots_enemies_in_range_and_never_moves`.
+Defense buildings fire too: a building with a `weapon` (content) gets it in its profile with sight = range (coastal guns: `stats.sight` 16, range 42-45, so past 16 they hit only ships a friend sees, and let go when nobody does); once built it shoots the nearest enemy in range, drops a target that leaves range, never moves and never guards/returns (`CombatSystem.Guard`, building branch). Test: `DeployTests.A_built_guard_turret_shoots_enemies_in_range_and_never_moves`.
 
 Guard state is not in the state hash directly; it shows up through positions and HP. Scenario: `content/scenarios/guard-hold.json`.
 Weapon/HP/sight/faction/armor/damageType numbers come from `content/units/*.json` via `UnitProfile` (sim/units).
@@ -24,6 +24,10 @@ Targeting (T25): `CanHit` = the weapon's `targets` (unit file `weapon.targets`: 
 weapon without the field is ground-only) include the target's domain — air needs `air`, naval needs
 `sea`, hover is hit by `ground` or `sea`, land units and buildings need `ground`. Acquire skips what
 it can't hit; an explicit attack on one is dropped. Hand-built test profiles hit everything.
+Spotted fire: a weapon that shoots further than its owner sees also acquires what any friend sees, inside its
+range (`FiresOnSpotted`): mobile guns at anything, turrets only at ships. So artillery needs a scout to outrange a
+turret, and a coastal gun needs one to use its reach. On an attack-move such a gun halts while its target is in
+range (`../navigation` `StandsToFire`) instead of driving into the turrets it outranges.
 Bridges (T26, `BridgeSystem.Step`, right after CombatSystem in step 7): bridges live in
 `../world` `BridgeStore`, not the roster — no faction, never auto-acquired, never counted by the
 match. A unit with `BridgeTarget` (set by a `bridge` command) and no unit target works on it:
@@ -57,8 +61,12 @@ faction = new owner). Neutrals (`Factions.Neutral` = -1, the oil derrick) are ne
 A destroyed restorable building (the derrick, `BuildingState.Restorable`) is not removed: at the
 start of the capture step it becomes a wreck (`Wrecked`, 1 hp, neutral, queue cleared), so it is
 untargetable and pays nobody; capturing the wreck restores it to full hp for the engineer's side.
-Weaver (`RepairsStructures`): a `CaptureCommand` on its own side's damaged, finished building walks
-it beside the footprint and heals `RepairPerTick` (25 hp/s) until full; not consumed. Mindbender
+Weapons, blasts and superweapons reach a building at its footprint's edge, not its centre (`Unit.HitRadius`, `BuildingState.Extent`).
+Weaver and Fixer (`RepairsStructures`): a `CaptureCommand` on their own side's damaged, finished building
+or vehicle walks them beside it and heals its `MendPerTick` (`RepairPerTick`, 25 hp/s, when the data gives none) until full; not
+consumed. `RepairSystem` (after the capture step) runs what repairers do alone: a Fixer with no order mends the
+most hurt vehicle or building in `MendRadius`, one at a time, and drives off (`Flees`) when an armed enemy it sees
+can nearly shoot it; a Repair Tower does the same while `Repairing` (`RepairModeCommand`) and then never shoots. Mindbender
 (`MindControl`, not an engineer): a `CaptureCommand` on any live enemy or neutral unit or building
 (not a hut, a wreck or a phased unit) walks it to within `ChannelRange` (5: a unit's edge, a
 footprint's nearest cell), then it stands and channels (`ChannelTicks`, reset when out of range).
@@ -78,9 +86,10 @@ open cell nearest its centre, which can be an island: the Tri-Point derrick's br
 What ownership then allows lives in production (captured trees) and economy (the drip). Tests:
 `../tests/CaptureTests.cs`.
 Abilities (content `verbs`, `world/Abilities`; numbers are our tuning, canon names the verbs only):
-- Low power: a defense building holds fire while its side is at low power or it is sabotaged (`Step(..., lowPower)`).
-- `Support.Refresh` (start of combat, every tick, derived and unhashed): shields (Anchor, Warden on ships only: allies in `ShieldRadius` take `ShieldPercent` less, no stacking), Field Repair heals other allied units in `HealRadius`, cloaking (`Stealth` units; the Mindbender cloaks friends in `CloakRadius`), detection (`DetectRadius` units and buildings set `DetectedMask`). A building source must be finished, powered and not sabotaged. A cloaked unit that fires is revealed for `RevealTicks`. Acquiring skips what `Support.CanSee` says the side can't see, and passengers.
+- Low power: a defense building holds fire while its side is at low power, or it is sabotaged, switched off or being sold (`Unit.IsDown`; `Step(..., lowPower)`).
+- `Support.Refresh` (start of combat, every tick, derived and unhashed): shields (Anchor, Warden on ships only: allies in `ShieldRadius` take `ShieldPercent` less, no stacking), Field Repair heals other allied units in `HealRadius`, the Weaver infantry only (`HealsInfantryOnly`) and not while it has a repair job, cloaking (`Stealth` units, except while an enemy is inside their `RevealRadius`: the Marksman, 6; the Mindbender cloaks friends in `CloakRadius`), detection (`DetectRadius` units and buildings set `DetectedMask`). A building source must be finished, powered and not sabotaged. A cloaked unit that fires is revealed for `RevealTicks`. Acquiring skips what `Support.CanSee` says the side can't see, and passengers.
 - Phase Turret (`phasesBetweenShots`): phased for half its cooldown after each shot. Line damage (Rift Node / Lance / Hull): each shot also hits every enemy on the line to full range (`LineHalfWidth`).
+- Splash (`splashRadius`: Cannon Tower, Artillery Tower; `SplashHits`): each shot also hits the other enemies round the target, full damage at its centre falling evenly to half at the edge, each through the matrix. Never its own side. `minRange` (Artillery Tower): closer enemies are not acquired, and a target that comes inside is dropped. Shots land at once: shells have no flight time.
 - Garrisons: infantry inside a bunker fire out with `GarrisonRangeBonus`, measured from the bunker, and can't be shot.
 - `Carriers`: a carrier keeps `Wing` aircraft of type `Launches` alive (one rebuilt every `RebuildTicks`); they take its target or the nearest enemy within `LaunchRange` of it, fly home when idle and die with it.
 - `Control` (Tri-Point rigs, `holdCapture`): a strict majority of ground units within `HoldRadius` that isn't the owner takes it after `HoldTicks` (15 s); a contested rig freezes, otherwise progress decays. States: neutral / occupied / contested / held / fortified.

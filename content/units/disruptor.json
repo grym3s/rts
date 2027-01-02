@@ -7,7 +7,7 @@
   "role": "anti-armor",
   "tier": 2,
   "builtFrom": "ascendant-manifold",
-  "cost": 350,
+  "cost": 400,
   "buildTimeSeconds": 8,
   "armor": "infantry",
   "stats": {
@@ -17,7 +17,7 @@
   },
   "weapon": {
     "damageType": "energy",
-    "damage": 18,
+    "damage": 32,
     "range": 6.0,
     "cooldownTicks": 26,
     "targets": [

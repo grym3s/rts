@@ -49,10 +49,13 @@ public sealed class UnitStore
             if (u.BoardTarget != EntityId.None) h = (h ^ (ulong)(uint)u.BoardTarget.Value ^ 0xB0A7UL) * 1099511628211UL;
             if (u.SabotagedUntilTick != 0) h = (h ^ (ulong)(uint)u.SabotagedUntilTick ^ 0x5AB0UL) * 1099511628211UL;
             if (u.RevealedUntilTick != 0) h = (h ^ (ulong)(uint)u.RevealedUntilTick ^ 0x2E7EUL) * 1099511628211UL;
+            if (u.Repairing) h = (h ^ 0x2EFAUL) * 1099511628211UL;
             if (u.CarrierId != EntityId.None) h = (h ^ (ulong)(uint)u.CarrierId.Value ^ 0xCA22UL) * 1099511628211UL;
             if (u.RebuildLeft != 0) h = (h ^ (ulong)(uint)u.RebuildLeft ^ 0x2EB1UL) * 1099511628211UL;
             if (u.ChargeLeft != 0) h = (h ^ (ulong)(uint)u.ChargeLeft ^ 0xC4A2UL) * 1099511628211UL;
             if (u.HoldProgress != 0) h = (h ^ (ulong)(uint)u.HoldProgress ^ ((ulong)(uint)u.HoldFaction << 32) ^ 0x401DUL) * 1099511628211UL;
+            if (u.Stance != UnitStance.Guard) h = (h ^ (ulong)(byte)u.Stance ^ 0x57A4UL) * 1099511628211UL;
+            if (u.Spacing != UnitSpacing.Normal) h = (h ^ (ulong)(byte)u.Spacing ^ 0x5BACUL) * 1099511628211UL;
             if (u.StrikeTick != 0)
             {
                 h = (h ^ (ulong)(uint)u.StrikeTick ^ 0x5721UL) * 1099511628211UL;
@@ -76,6 +79,23 @@ public sealed record UnitProfile(int Faction, Fix64 Hp, Fix64 Sight,
     bool Conscriptable = false, bool Detonates = false, bool Phases = false, bool CannotCapture = false,
     bool MindControl = false, bool RepairsStructures = false, Abilities? Ability = null,
     Fix64? TurnRate = null);
+
+/// <summary>Per-unit engagement stance (default Guard matches T05 behavior).</summary>
+public enum UnitStance : byte
+{
+    Guard = 0,
+    HoldPosition = 1,
+    Aggressive = 2,
+    HoldFire = 3,
+}
+
+/// <summary>Formation grid spacing preset for multi-unit movement and reforming (default Normal = 2 cells).</summary>
+public enum UnitSpacing : byte
+{
+    Normal = 0,
+    Tight = 1,
+    Spread = 2,
+}
 
 /// <summary>T28: faction index of unowned map structures (the oil derrick). Nobody's enemy:
 /// never targeted, never counted by the match, captured by an engineer touch.</summary>
@@ -161,6 +181,10 @@ public sealed class Unit
     /// <summary>Operative sabotage: a building is offline while tick &lt; SabotagedUntilTick.</summary>
     public int SabotagedUntilTick { get; set; }
     public bool IsSabotaged(int tick) => tick < SabotagedUntilTick;
+    /// <summary>A building that does nothing right now: sabotaged, switched off or being sold.</summary>
+    public bool IsDown(int tick) => IsSabotaged(tick) || Building is { Off: true } or { SellLeft: > 0 };
+    /// <summary>Repair Tower: switched to repairing (RepairModeCommand); it doesn't shoot meanwhile.</summary>
+    public bool Repairing { get; set; }
     /// <summary>Stealth: a cloaked unit that fired is visible until this tick.</summary>
     public int RevealedUntilTick { get; set; }
     /// <summary>Carriers: a launched aircraft's carrier (None = not a carrier's), and on the
@@ -218,6 +242,8 @@ public sealed class Unit
     public int HomeVein { get; set; } = -1;
     // production (sim/production owns mutation): non-null = this unit is a building
     public Rts.Sim.Production.BuildingState? Building { get; set; }
+    /// <summary>Distance from its centre at which weapons reach it: its radius, plus the footprint of a building.</summary>
+    public Fix64 HitRadius => Radius + (Building?.Extent ?? Fix64.Zero);
     /// <summary>Unit being attacked (Attack order / auto-acquired). EntityId.None = no target.</summary>
     public EntityId TargetId { get; set; } = EntityId.None;
     /// <summary>True for units under an AttackMove order: auto-engage enemies along the route.</summary>
@@ -229,6 +255,10 @@ public sealed class Unit
     public bool Returning { get; set; }
     /// <summary>Where a guarding unit was standing when it engaged.</summary>
     public FixVec2 GuardAnchor { get; set; }
+    /// <summary>Engagement stance (Guard / HoldPosition / Aggressive / HoldFire).</summary>
+    public UnitStance Stance { get; set; } = UnitStance.Guard;
+    /// <summary>Formation spacing preset (Normal / Tight / Spread).</summary>
+    public UnitSpacing Spacing { get; set; } = UnitSpacing.Normal;
 
     public Unit(EntityId id, FixVec2 position, Fix64 speed, Fix64 radius, UnitProfile? profile = null)
     {

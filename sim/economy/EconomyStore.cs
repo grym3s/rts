@@ -17,7 +17,11 @@ public sealed class EconomyStore
     /// <summary>Factions with a balance: coalition 0, hegemony 1, ascendant 2 (T27).</summary>
     public const int FactionCount = 3;
 
-    private readonly int[] _credits = { StartingCredits, StartingCredits, StartingCredits };
+    private readonly int[] _credits;
+
+    /// <summary>`startingCredits` in a scenario overrides the usual amount, for every side alike.</summary>
+    public EconomyStore(int startingCredits = StartingCredits) =>
+        _credits = Enumerable.Repeat(startingCredits, FactionCount).ToArray();
 
     public int Credits(int faction) => _credits[faction];
 

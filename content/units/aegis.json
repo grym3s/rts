@@ -7,11 +7,11 @@
   "role": "aa-cruiser",
   "tier": 2,
   "builtFrom": "coalition-shipyard",
-  "cost": 1275,
+  "cost": 1000,
   "buildTimeSeconds": 38,
   "armor": "heavy-naval",
   "stats": {
-    "hp": 450,
+    "hp": 550,
     "speed": 3.0,
     "sight": 12.0
   },

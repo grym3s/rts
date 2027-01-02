@@ -63,6 +63,40 @@ public class CombatTests
     }
 
     [Fact]
+    public void A_long_gun_needs_a_spotter_to_fire_beyond_its_own_sight_and_a_turret_only_does_so_at_ships()
+    {
+        Fix64 Hurt(bool spotter, bool turret, MoveDomain target)
+        {
+            var (w, units, _) = World();
+            var gun = units.Spawn(w.Ids.Next(), new FixVec2(Fix64.FromInt(4), Fix64.FromInt(4)), Fix64.One, Fix64.Half,
+                Profile(0, range: 14, sight: 8) with { Targets = TargetMask.Ground | TargetMask.Sea });
+            if (turret) gun.Building = new Rts.Sim.Production.BuildingState { Id = "turret" };
+            var prey = units.Spawn(w.Ids.Next(), new FixVec2(Fix64.FromInt(16), Fix64.FromInt(4)), Fix64.Zero, Fix64.Half,
+                Profile(1, dmg: 0, sight: 0) with { Domain = target });
+            if (spotter) units.Spawn(w.Ids.Next(), new FixVec2(Fix64.FromInt(12), Fix64.FromInt(4)), Fix64.Zero, Fix64.Half, Profile(0, dmg: 0, sight: 6));
+            for (var i = 0; i < 5; i++) w.Step(Array.Empty<Command>());
+            return Fix64.FromInt(60) - prey.Hp;
+        }
+        Assert.Equal(Fix64.Zero, Hurt(spotter: false, turret: false, MoveDomain.Land));
+        Assert.True(Hurt(spotter: true, turret: false, MoveDomain.Land).Raw > 0);
+        Assert.Equal(Fix64.Zero, Hurt(spotter: true, turret: true, MoveDomain.Land)); // turrets keep to their own eyes ...
+        Assert.True(Hurt(spotter: true, turret: true, MoveDomain.Naval).Raw > 0);     // ... except against ships
+    }
+
+    [Fact]
+    public void A_long_gun_on_an_attack_move_stops_to_fire_instead_of_driving_in()
+    {
+        var (w, units, _) = World();
+        var gun = units.Spawn(w.Ids.Next(), new FixVec2(Fix64.FromInt(2), Fix64.FromInt(4)), Fix64.FromInt(2), Fix64.Half, Profile(0, range: 14, sight: 8));
+        var prey = units.Spawn(w.Ids.Next(), new FixVec2(Fix64.FromInt(20), Fix64.FromInt(4)), Fix64.Zero, Fix64.Half, Profile(1, hp: 500, dmg: 0, sight: 0));
+        units.Spawn(w.Ids.Next(), new FixVec2(Fix64.FromInt(16), Fix64.FromInt(4)), Fix64.Zero, Fix64.Half, Profile(0, dmg: 0, sight: 6));
+        w.Step(new Command[] { new AttackMoveCommand(w.Tick, 0, new[] { gun.Id }, prey.Position, false) });
+        for (var i = 0; i < 300; i++) w.Step(Array.Empty<Command>());
+        Assert.True(prey.Hp < Fix64.FromInt(500));
+        Assert.True((prey.Position - gun.Position).Length > Fix64.FromInt(12), $"drove in to {gun.Position}");
+    }
+
+    [Fact]
     public void IdleUnitHoldsWhenNothingInSight()
     {
         var (w, units, orders) = World();
@@ -162,6 +196,19 @@ public class CombatTests
     }
 
     [Fact]
+    public void An_attack_move_that_ends_with_an_enemy_in_sight_but_out_of_reach_goes_after_it()
+    {
+        var (w, units, _) = World();
+        // range 3, sight 8: the route ends 6 short of the enemy
+        var a = units.Spawn(w.Ids.Next(), new FixVec2(Fix64.FromInt(2), Fix64.FromInt(4)), Fix64.FromInt(2), Fix64.Half, Profile(0, range: 3, sight: 8));
+        var enemy = units.Spawn(w.Ids.Next(), new FixVec2(Fix64.FromInt(12), Fix64.FromInt(4)), Fix64.Zero, Fix64.Half, Profile(1, hp: 500, dmg: 0, sight: 0));
+        w.Step(new Command[] { new AttackMoveCommand(w.Tick, 0, new[] { a.Id }, new FixVec2(Fix64.FromInt(6), Fix64.FromInt(4)), false) });
+        for (var i = 0; i < 200; i++) w.Step(Array.Empty<Command>());
+        Assert.False(a.AttackMoving);
+        Assert.True(enemy.Hp < Fix64.FromInt(500), $"stood at {a.Position}");
+    }
+
+    [Fact]
     public void StopClearsTargetAndOrder()
     {
         var (w, units, orders) = World();
@@ -190,5 +237,75 @@ public class CombatTests
             return w.StateHash();
         }
         Assert.Equal(Run(), Run());
+    }
+
+    [Fact]
+    public void HoldPosition_fires_in_range_but_never_chases_and_HoldFire_stays_silent()
+    {
+        var (w, units, _) = World();
+        var start = new FixVec2(Fix64.FromInt(5), Fix64.FromInt(5));
+        var a = units.Spawn(w.Ids.Next(), start, Fix64.FromInt(2), Fix64.Half, Profile(0, range: 4, sight: 10));
+        var farEnemy = units.Spawn(w.Ids.Next(), new FixVec2(Fix64.FromInt(12), Fix64.FromInt(5)), Fix64.Zero, Fix64.Half, Profile(1, hp: 500, dmg: 0, sight: 0));
+        w.Step(new Command[] { new StanceCommand(w.Tick, 0, new[] { a.Id }, UnitStance.HoldPosition) });
+        for (var i = 0; i < 30; i++) w.Step(Array.Empty<Command>());
+        Assert.Equal(start, a.Position); // never chased
+        Assert.Equal(farEnemy.MaxHp, farEnemy.Hp);
+
+        // Move an enemy into weapon range: HoldPosition shoots without moving
+        var closeEnemy = units.Spawn(w.Ids.Next(), new FixVec2(Fix64.FromInt(8), Fix64.FromInt(5)), Fix64.Zero, Fix64.Half, Profile(1, hp: 500, dmg: 0, sight: 0));
+        for (var i = 0; i < 20; i++) w.Step(Array.Empty<Command>());
+        Assert.Equal(start, a.Position);
+        Assert.True(closeEnemy.Hp < closeEnemy.MaxHp);
+
+        // HoldFire stops firing even at close enemy
+        var hpAfterHoldPos = closeEnemy.Hp;
+        w.Step(new Command[] { new StanceCommand(w.Tick, 0, new[] { a.Id }, UnitStance.HoldFire) });
+        for (var i = 0; i < 30; i++) w.Step(Array.Empty<Command>());
+        Assert.Equal(hpAfterHoldPos, closeEnemy.Hp);
+    }
+
+    [Fact]
+    public void SpacingCommand_reforms_group_and_applies_spread_vs_tight_formation()
+    {
+        var a = new Arena();
+        var men = Enumerable.Range(0, 4).Select(i => a.Unit("conscript", 1, 20.5 + i * 0.6, 20.5)).ToArray();
+        a.Step(new SpacingCommand(a.W.Tick, 1, men.Select(m => m.Id).ToArray(), UnitSpacing.Spread));
+        Assert.All(men, m => Assert.Equal(UnitSpacing.Spread, m.Spacing));
+        a.Run(120);
+        var spreadSpan = men.Max(m => m.Position.X.ToDouble()) - men.Min(m => m.Position.X.ToDouble())
+            + men.Max(m => m.Position.Y.ToDouble()) - men.Min(m => m.Position.Y.ToDouble());
+
+        a.Step(new SpacingCommand(a.W.Tick, 1, men.Select(m => m.Id).ToArray(), UnitSpacing.Tight));
+        Assert.All(men, m => Assert.Equal(UnitSpacing.Tight, m.Spacing));
+        a.Run(120);
+        var tightSpan = men.Max(m => m.Position.X.ToDouble()) - men.Min(m => m.Position.X.ToDouble())
+            + men.Max(m => m.Position.Y.ToDouble()) - men.Min(m => m.Position.Y.ToDouble());
+
+        Assert.True(spreadSpan > tightSpan + 2.5, $"expected spread ({spreadSpan:F2}) noticeably wider than tight ({tightSpan:F2})");
+    }
+
+    [Fact]
+    public void Flak_cannon_fires_at_and_damages_enemy_aircraft()
+    {
+        var a = new Arena();
+        a.Building("hegemony-furnace", 1, 6, 6);
+        var flak = a.Building("hegemony-flak-cannon", 1, 20, 20);
+        var air = a.Unit("skylift", 0, 24.5, 20.5);
+        a.Run(40);
+        Assert.Contains(a.Seen, e => e.Kind == SimEventKind.Shot && e.Subject == flak.Id && e.Target == air.Id);
+        Assert.True(air.Hp < air.MaxHp);
+    }
+
+    [Fact]
+    public void Sniper_cannot_shoot_through_a_cliff_wall()
+    {
+        var row = "\"" + new string('.', 14) + "##" + new string('.', 14) + "\"";
+        var a = new Arena(map: """{"width":30,"height":20,"terrain":[""" + string.Join(",", Enumerable.Repeat(row, 20)) + "]}");
+        var sniper = a.Unit("marksman", 0, 10.5, 10.5);
+        var prey = a.Unit("conscript", 1, 20.5, 10.5); // 10 cells away (inside range 16), behind cliff wall
+        a.Step(new AttackCommand(a.W.Tick, 0, new[] { sniper.Id }, prey.Id, false));
+        a.Run(80);
+        Assert.Equal(prey.MaxHp, prey.Hp);
+        Assert.DoesNotContain(a.Seen, e => e.Kind == SimEventKind.Shot && e.Subject == sniper.Id);
     }
 }

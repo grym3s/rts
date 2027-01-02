@@ -12,12 +12,14 @@ public partial class RtsCamera : Camera3D
     private const float MinDistance = 18.0f;
     private const float MaxDistance = 112.0f;
     private const float ZoomStep = 1.12f;
-    private const float PanSpeed = 24.0f;
+    private const float PanSpeed = 40.0f;
+    private const float PanResponse = 22.0f;
     private const float Edge = 8.0f;
     // Exponential zoom damping (never linear): fraction of the remaining gap closed per second.
     private const float ZoomResponse = 14.0f;
 
     private Vector3 _target;
+    private Vector3 _panVelocity;
     private Vector2 _mapSize = new(48, 32);
     private float _distance = DefaultDistance;
     private float _targetDistance = DefaultDistance;
@@ -27,6 +29,7 @@ public partial class RtsCamera : Camera3D
     public void Configure(Vector3 target, Vector2 mapSize)
     {
         _target = new Vector3(target.X, 0, target.Z);
+        _panVelocity = Vector3.Zero;
         _mapSize = mapSize;
         Projection = ProjectionType.Perspective;
         Fov = 45.0f;
@@ -42,6 +45,7 @@ public partial class RtsCamera : Camera3D
     public void FocusOn(Vector3 world)
     {
         _target = new Vector3(world.X, 0, world.Z);
+        _panVelocity = Vector3.Zero;
         ClampTarget();
         PlaceCamera();
     }
@@ -63,18 +67,22 @@ public partial class RtsCamera : Camera3D
         }
     }
 
-    /// <summary>Returns the world position where a screen ray meets the simulation ground plane.</summary>
-    public Vector3? GroundPointAt(Vector2 screen)
+    /// <summary>Returns the world position where a screen ray meets the simulation ground plane (y=0).</summary>
+    public Vector3? GroundPointAt(Vector2 screen) => PlanePointAt(screen, 0f);
+
+    /// <summary>Returns the world position where a screen ray meets the horizontal plane y = planeY.</summary>
+    public Vector3? PlanePointAt(Vector2 screen, float planeY)
     {
         var origin = ProjectRayOrigin(screen);
         var direction = ProjectRayNormal(screen);
         if (Mathf.Abs(direction.Y) < 0.0001f) return null;
-        var distance = -origin.Y / direction.Y;
+        var distance = (planeY - origin.Y) / direction.Y;
         return distance < 0 ? null : origin + direction * distance;
     }
 
     public override void _Process(double delta)
     {
+        var dt = Mathf.Min((float)delta, 0.1f);
         var direction = Vector2.Zero;
         // Ctrl+A is select-all (game/orders); skip pan-A while Ctrl is held.
         if (Input.IsKeyPressed(Key.Left) || (Input.IsKeyPressed(Key.A) && !Input.IsKeyPressed(Key.Ctrl))) direction.X -= 1;
@@ -90,20 +98,28 @@ public partial class RtsCamera : Camera3D
         else if (mouse.Y > viewport.Y - Edge) direction.Y += 1;
 
         var moved = false;
-        if (direction != Vector2.Zero)
+        var scale = _distance / DefaultDistance;
+        var desiredVelocity = direction != Vector2.Zero
+            ? new Vector3(direction.X, 0, direction.Y).Normalized() * (PanSpeed * scale)
+            : Vector3.Zero;
+        var panAlpha = 1f - Mathf.Exp(-PanResponse * dt);
+        _panVelocity = _panVelocity.Lerp(desiredVelocity, panAlpha);
+        if (_panVelocity.LengthSquared() < 0.0025f && direction == Vector2.Zero)
+            _panVelocity = Vector3.Zero;
+
+        if (_panVelocity != Vector3.Zero)
         {
-            var scale = _distance / DefaultDistance;
-            _target += new Vector3(direction.X, 0, direction.Y).Normalized() * PanSpeed * scale * (float)delta;
+            _target += _panVelocity * dt;
             ClampTarget();
             moved = true;
         }
 
-        // Smooth zoom: close the gap exponentially; keep the anchor point pinned under the cursor.
+        // Smooth zoom: close the gap exponentially (framerate-independent); keep anchor pinned.
         if (!Mathf.IsEqualApprox(_distance, _targetDistance))
         {
             var anchorBefore = _zoomAnchored ? GroundPointAt(_zoomAnchorScreen) : null;
             var gap = _targetDistance - _distance;
-            var step = gap * Mathf.Min(1f, ZoomResponse * (float)delta);
+            var step = gap * (1f - Mathf.Exp(-ZoomResponse * dt));
             if (Mathf.Abs(gap - step) < 0.05f) step = gap; // settle exactly
             _distance += step;
             PlaceCamera();

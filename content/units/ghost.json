@@ -7,18 +7,18 @@
   "role": "commando",
   "tier": 3,
   "builtFrom": "coalition-barracks",
-  "cost": 1750,
+  "cost": 1375,
   "buildTimeSeconds": 45,
   "armor": "infantry",
   "stats": {
-    "hp": 162,
+    "hp": 198,
     "speed": 2.0,
     "sight": 9.0
   },
   "weapon": {
     "damageType": "small-arms",
     "damage": 30,
-    "range": 5.0,
+    "range": 7.0,
     "cooldownTicks": 30,
     "targets": [
       "ground"

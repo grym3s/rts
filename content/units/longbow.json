@@ -7,11 +7,11 @@
   "role": "bombardment",
   "tier": 3,
   "builtFrom": "coalition-shipyard",
-  "cost": 2075,
+  "cost": 1625,
   "buildTimeSeconds": 50,
   "armor": "heavy-naval",
   "stats": {
-    "hp": 405,
+    "hp": 495,
     "speed": 2.0,
     "sight": 10.0
   },

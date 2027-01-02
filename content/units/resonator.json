@@ -7,7 +7,7 @@
   "role": "aoe-infantry",
   "tier": 2,
   "builtFrom": "ascendant-manifold",
-  "cost": 425,
+  "cost": 500,
   "buildTimeSeconds": 9,
   "armor": "infantry",
   "stats": {
@@ -17,7 +17,7 @@
   },
   "weapon": {
     "damageType": "explosive",
-    "damage": 14,
+    "damage": 25,
     "range": 5.0,
     "cooldownTicks": 30,
     "targets": [

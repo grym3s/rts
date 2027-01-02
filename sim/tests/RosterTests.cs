@@ -40,23 +40,23 @@ public class RosterTests
         Assert.Equal(Fix64.FromDouble(121.55), UnitsCat.Get("wraith").Hp); // canon: 143 -> -15%
     }
 
-    /// <summary>canon: Phase reduces declared damage by 15% — Glaive 18 -> 15.3, Oracle 30 ->
-    /// 25.5, Seer 50 -> 42.5. A dps tax touches only damage: HP stays declared.</summary>
+    /// <summary>canon: Phase reduces declared damage by 15% — Glaive 32 -> 27.2, Oracle 54 ->
+    /// 45.9, Seer 90 -> 76.5. A dps tax touches only damage: HP stays declared.</summary>
     [Fact]
     public void PhaseUnit_phaseDpsTax_appliedAtCatalogLoad()
     {
         Assert.True(UnitsCat.Get("glaive").Phases);
-        Assert.Equal(Fix64.FromDouble(15.3), UnitsCat.Get("glaive").Damage);
+        Assert.Equal(Fix64.FromDouble(27.2), UnitsCat.Get("glaive").Damage);
         Assert.Equal(Fix64.FromInt(110), UnitsCat.Get("glaive").Hp);
-        Assert.Equal(Fix64.FromDouble(25.5), UnitsCat.Get("oracle").Damage);
-        Assert.Equal(Fix64.FromDouble(42.5), UnitsCat.Get("seer").Damage);
+        Assert.Equal(Fix64.FromDouble(45.9), UnitsCat.Get("oracle").Damage);
+        Assert.Equal(Fix64.FromDouble(76.5), UnitsCat.Get("seer").Damage);
     }
 
     /// <summary>canon: Phase Turret — 500 HP, pays the same 15% as the units -> 425.</summary>
     [Fact]
     public void PhaseBuilding_phaseHpTax_appliedAtCatalogLoad()
     {
-        Assert.Equal(Fix64.FromDouble(425), BuildingsCat.Get("ascendant-phase-turret").Hp);
+        Assert.Equal(Fix64.FromDouble(340), BuildingsCat.Get("ascendant-phase-turret").Hp);
     }
 
     /// <summary>The tax is per-unit, not faction-wide: a non-Phase unit keeps its declared
@@ -65,7 +65,7 @@ public class RosterTests
     public void NonPhaseUnit_keepsDeclaredStats()
     {
         Assert.False(UnitsCat.Get("rifleman").Phases);
-        Assert.Equal(Fix64.FromInt(60), UnitsCat.Get("rifleman").Hp);
+        Assert.Equal(Fix64.FromInt(73), UnitsCat.Get("rifleman").Hp);
     }
 
     /// <summary>Roster coverage for the Phase tax. Presence and value range are checked
@@ -286,7 +286,7 @@ public class RosterTests
 
             a.RunUntil(() =>
                 a.M.Units.Units.Any(u => u.CarrierId == carrier.Id && u.Hp.Raw > 0)
-                && enemy.Hp < hpBefore, 400);
+                && enemy.Hp < hpBefore, carrier.Ability.RebuildTicks + 300);
 
             var craft = a.M.Units.Units.FirstOrDefault(u => u.CarrierId == carrier.Id && u.Hp.Raw > 0);
             Assert.NotNull(craft);
@@ -296,28 +296,28 @@ public class RosterTests
         }
     }
 
-    /// <summary>T29 roster completeness: content/units has all 85 canon units (82 buildable +
-    /// 3 carrier-launched) and content/buildings has all 51 buildings (48 faction + 3 neutral).</summary>
+    /// <summary>T29 roster completeness: content/units has all 86 units (83 buildable +
+    /// 3 carrier-launched) and content/buildings has all 56 buildings (53 faction + 3 neutral).</summary>
     [Fact]
-    public void RosterCount_matchesCanon85UnitsAnd51Buildings()
+    public void RosterCount_matches86UnitsAnd56Buildings()
     {
         var units = UnitsCat.All.ToList();
         var buildings = BuildingsCat.All.ToList();
-        Assert.Equal(85, units.Count);
-        Assert.Equal(51, buildings.Count);
+        Assert.Equal(86, units.Count);
+        Assert.Equal(56, buildings.Count);
 
         var buildable = units.Where(p => Exists(BuildingsCat, p.BuiltFrom)).ToList();
         var carrierCraft = units.Where(p => !Exists(BuildingsCat, p.BuiltFrom)).ToList();
-        Assert.Equal(82, buildable.Count);
+        Assert.Equal(83, buildable.Count);
         Assert.Equal(3, carrierCraft.Count);
         Assert.All(carrierCraft, c => Assert.True(UnitsCat.Get(c.BuiltFrom).Ability is { IsCarrier: true }));
 
         var factionBuildings = buildings.Where(b => b.Faction != Factions.Neutral).ToList();
         var neutralBuildings = buildings.Where(b => b.Faction == Factions.Neutral).ToList();
-        Assert.Equal(48, factionBuildings.Count);
-        Assert.Equal(15, factionBuildings.Count(b => b.Faction == 0));
-        Assert.Equal(17, factionBuildings.Count(b => b.Faction == 1));
-        Assert.Equal(16, factionBuildings.Count(b => b.Faction == 2));
+        Assert.Equal(53, factionBuildings.Count);
+        Assert.Equal(16, factionBuildings.Count(b => b.Faction == 0));
+        Assert.Equal(20, factionBuildings.Count(b => b.Faction == 1));
+        Assert.Equal(17, factionBuildings.Count(b => b.Faction == 2));
         Assert.Equal(3, neutralBuildings.Count);
     }
 
@@ -494,7 +494,7 @@ public class RosterTests
     /// <summary>T29 full construction tree: each faction's MCV deploys into its construction yard
     /// and finishes construction; then every faction building in BuildingCatalog with valid prereqs
     /// is placed via PlaceBuildingCommand and constructed to completion. Also verifies neutral
-    /// map structures spawn cleanly, accounting for all 51 buildings.</summary>
+    /// map structures spawn cleanly, accounting for all 53 buildings.</summary>
     [Theory]
     [InlineData(0)] // Coalition
     [InlineData(1)] // Hegemony
@@ -508,17 +508,17 @@ public class RosterTests
             .ToList();
         Assert.NotEmpty(factionBuildings);
 
-        // 36x36 map: x=0..19 land, x=20..35 water. Yard deploys at (14,18) -> 13..15, 17..19.
-        const int width = 36;
-        const int height = 36;
-        const int landCols = 20;
+        // 45x54 map: x=0..26 land, x=27..44 water. Yard deploys at (18,30) -> 16..20, 28..32.
+        const int width = 45;
+        const int height = 54;
+        const int landCols = 27;
         var rowStr = new string('.', landCols) + new string('~', width - landCols);
         var rows = Enumerable.Range(0, height).Select(_ => rowStr).ToArray();
         var mapJson = JsonSerializer.Serialize(new { width, height, terrain = rows });
         var a = new Arena(map: mapJson);
         a.M.Econ.Deposit(faction, 200_000);
 
-        var mcv = a.Unit(mcvProto.Id, faction, 14.5, 18.5);
+        var mcv = a.Unit(mcvProto.Id, faction, 18.5, 30.5);
         a.Step(new DeployCommand(a.W.Tick, faction, mcv.Id));
         Assert.Null(a.M.Units.Find(mcv.Id));
         var yard = a.M.Units.Units.Single(u => u.Faction == faction && u.Building?.Id == mcvProto.DeploysTo);
@@ -529,15 +529,16 @@ public class RosterTests
         var constructed = new HashSet<string> { mcvProto.DeploysTo! };
         var remaining = factionBuildings.Where(b => b.Id != mcvProto.DeploysTo).ToList();
 
-        // Non-overlapping slots within BuildRadius (12) of yard (13..15, 17..19).
+        // Non-overlapping slots within BuildRadius (12) of yard (16..20, 28..32).
         var landSlots = new (int x, int y)[]
         {
-            (5, 8), (9, 8), (13, 8), (17, 8),
-            (5, 13), (9, 13), (13, 13), (17, 13),
-            (5, 23), (9, 23), (13, 23), (17, 23),
-            (5, 28), (9, 28), (13, 28), (17, 28),
+            (4, 18), (10, 18), (16, 18), (22, 18),
+            (4, 24), (10, 24), (16, 24), (22, 24),
+            (4, 30), (10, 30),
+            (4, 36), (10, 36), (16, 36), (22, 36),
+            (4, 42), (10, 42), (16, 42), (22, 42),
         };
-        var shoreLandSlots = new (int x, int y)[] { (19, 10), (19, 15), (19, 20), (19, 25) };
+        var shoreLandSlots = new (int x, int y)[] { (26, 18), (26, 23), (26, 36), (26, 41) };
         var navalIdx = 0;
         var landIdx = 0;
         var shoreIdx = 0;
@@ -553,8 +554,8 @@ public class RosterTests
                 (int cx, int cy) cell;
                 if (bp.OnWater)
                 {
-                    // 3x3 at (21, 14) -> x=20..22; 2x2 at (21, 20) -> x=20..21; both touch land at x=19.
-                    cell = navalIdx++ == 0 ? (21, 14) : (21, 20);
+                    // the west edge on x=27, touching land at x=26
+                    cell = (27 + bp.FootprintW / 2, navalIdx++ == 0 ? 22 : 32);
                 }
                 else if (bp.RequiresShore)
                 {
@@ -563,12 +564,12 @@ public class RosterTests
                 else if (UnitsCat.HarvesterFor(bp.Id) != null)
                 {
                     // Put refinery in the far corner so its auto-spawned harvester stays clear of other slots.
-                    cell = (5, 28);
+                    cell = (4, 42);
                 }
                 else
                 {
                     cell = landSlots[landIdx++];
-                    if (cell == (5, 28)) cell = landSlots[landIdx++];
+                    if (cell == (4, 42)) cell = landSlots[landIdx++];
                 }
 
                 var target = new FixVec2(Fix64.FromInt(cell.cx), Fix64.FromInt(cell.cy));

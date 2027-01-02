@@ -7,18 +7,18 @@
   "role": "carrier",
   "tier": 3,
   "builtFrom": "coalition-shipyard",
-  "cost": 2550,
+  "cost": 2000,
   "buildTimeSeconds": 70,
   "armor": "heavy-naval",
   "stats": {
-    "hp": 810,
+    "hp": 990,
     "speed": 2.0,
     "sight": 12.0
   },
   "verbs": {
     "launches": "vanguard-jet",
     "wing": 4,
-    "rebuildSeconds": 6,
-    "launchRange": 22
+    "rebuildSeconds": 25,
+    "launchRange": 36
   }
 }

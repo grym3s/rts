@@ -5,7 +5,7 @@
   "description": "Trains infantry; conscription site",
   "faction": "hegemony",
   "category": "production",
-  "footprint": [2, 2],
+  "footprint": [3, 3],
   "tier": 1,
   "prereq": "hegemony-construction-yard",
   "cost": 400,

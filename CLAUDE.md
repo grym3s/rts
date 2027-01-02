@@ -31,6 +31,8 @@ Built on ICM: folders carry architecture, each working folder has a `CONTEXT.md`
 | answer "what does changing X hit" | `map/effects/CONTEXT.md` | open the named contracts/cards |
 | create a new sim system or presentation area | `_templates/folder-CONTEXT.md`, the parent `CONTEXT.md` | copy the template, fill every line, `make check` |
 | record a decision | `decisions/CONTEXT.md` | new ADR by PR |
+| make a Windows test build | `tools/test-build/CONTEXT.md` | `tools/test-build/build.sh` |
+| know what works today and the balance numbers | `docs/current-state.md` | — |
 | status of a task | GitHub Issues / PRs; the road to the demo is `docs/superpowers/plans/2026-11-23-road-to-skirmish-30.md` | not stored in this tree otherwise |
 | understand why things are this way | `decisions/2026-08-17-foundation-ultra-review.md` | read only the section you need |
 

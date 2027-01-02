@@ -1,10 +1,10 @@
-# game/ui/bastion — Bastion UI prototype (GDScript, unwired)
+# game/ui/bastion — the Bastion UI (GDScript): menu, skirmish setup, match HUD
 
-Owns: a GDScript port of the "Bastion UI" design canvas: main menu, skirmish setup and an in-game HUD, plus a demo scene that fakes credits and a build queue so the HUD can be clicked through. Style kit in `ui_style.gd`; skirmish choices in `match_config.gd` (static state, no autoloads).
-Reads: its own `art/` images and optional `fonts/`. Nothing in `sim/`, `content/`, `Main.cs` or the C# HUD.
-Writes: nothing outside this folder. `skirmish_setup` saves a preset to `user://skirmish_preset.cfg`.
-Runs at: not in the game. Open `main_menu/main_menu.tscn` in the editor and press F6 (Run Current Scene). `main.tscn` and `project.godot` are untouched.
-Tests: none yet. `make godot-test` must still pass (these scripts are imported but never loaded by `main.tscn`).
-Do NOT: wire this into `Main.cs` or replace `ui/HudRoot.cs` from here; reference `SimWorld`; add autoloads to `project.godot`. If the look is adopted, port it to C# on `HudRoot` / `HudViewModel` in its own PR.
-Change impact: `map/effects/CONTEXT.md` (none: presentation only, unwired)
-Known limits (2026-12-07): the four `art/` images are listed in `art/README.md` but not yet committed (LFS upload pending), screens run without them; prototype for comparison against the C# HUD; demo costs/build times are fake; Campaign, Multiplayer, Unit Codex and Options show "not built yet"; uses Bahnschrift/Segoe UI until the Chakra Petch and Inter font files are added to `fonts/`; not yet opened in the editor on this branch.
+Owns: the look and layout of the main menu, the skirmish screen, the in-match HUD, and the pause and result screens. Style kit in `ui_style.gd`; the skirmish choices in `match_config.gd` (static state, no autoloads).
+Reads: its own `art/` images and optional `fonts/`. Nothing in `sim/` or `content/`: the match pushes everything in through `hud.gd`'s `set_*` functions.
+Writes: HUD signals (what the player clicked). `skirmish_setup` saves a preset to `user://skirmish_preset.cfg`.
+Runs at: `boot.tscn` opens `main_menu/main_menu.tscn`; Deploy opens `main.tscn`. `../BastionHud.cs` runs the HUD there and `game/world/MatchSetup.cs` reads `match_config.gd`. `demo/` is the old click-through with made-up numbers (F6 in the editor), not in the game.
+Tests: `make godot-test` (`--smoke` plays a match with this HUD and checks the build menus of all three sides).
+Do NOT: reference `SimWorld` or keep game rules, costs or unit lists here (`BUILD_TABS` and `COMMANDS` in `hud.gd` are replaced by `BastionHud` in a match; `BastionHud` borrows their icons by name, so keep those names); add autoloads.
+Change impact: `map/effects/CONTEXT.md` (none: presentation only). Renaming a signal, a `set_*` function or a `match_config.gd` field breaks `BastionHud.cs` / `MatchSetup.cs` at run time, not at build time.
+Known limits (2026-12-27): shown but not in the game yet, so greyed out: Easy and Hard computers, teams, and turning bridges, naval units or superweapons off (`LIVE_RULES`). Colours follow the faction. One side per faction. Campaign, Multiplayer, Unit Codex and Options show "not built yet". No unit portraits. Uses Bahnschrift/Segoe UI until the Chakra Petch and Inter font files are added to `fonts/`.

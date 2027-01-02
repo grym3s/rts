@@ -72,7 +72,12 @@ internal sealed class Batch
     {
         _mesh = mesh;
         _material = material;
-        _node = new MultiMeshInstance3D { Name = name, CastShadow = shadows ? GeometryInstance3D.ShadowCastingSetting.On : GeometryInstance3D.ShadowCastingSetting.Off };
+        _node = new MultiMeshInstance3D
+        {
+            Name = name,
+            MaterialOverride = material,
+            CastShadow = shadows ? GeometryInstance3D.ShadowCastingSetting.On : GeometryInstance3D.ShadowCastingSetting.Off,
+        };
         parent.AddChild(_node);
         Alloc(capacity);
     }

@@ -42,13 +42,13 @@ public static class OwnedVerbs
         Span<bool> gate = stackalloc bool[8];
         var any = false;
         foreach (var s in units.Units)
-            if (s.MarkRadius.Raw > 0 && s.Building is { ConstructionRemaining: 0 } && s.Hp.Raw > 0 && (uint)s.Faction < 8)
+            if (s.MarkRadius.Raw > 0 && s.Building is { Working: true } && s.Hp.Raw > 0 && (uint)s.Faction < 8)
                 gate[s.Faction] = any = true;
         if (!any) return;
         foreach (var s in units.Units)
         {
             if (s.MarkRadius.Raw <= 0 || s.Hp.Raw <= 0 || (uint)s.Faction >= 8 || !gate[s.Faction]) continue;
-            if (s.Building is { ConstructionRemaining: > 0 }) continue;
+            if (s.Building is { Working: false }) continue;
             var r2 = s.MarkRadius * s.MarkRadius;
             foreach (var e in units.Units)
             {

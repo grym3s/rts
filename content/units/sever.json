@@ -7,7 +7,7 @@
   "role": "destroyer",
   "tier": 2,
   "builtFrom": "ascendant-tidal-forge",
-  "cost": 1450,
+  "cost": 1675,
   "buildTimeSeconds": 34,
   "armor": "light-naval",
   "domain": "hover",
@@ -18,7 +18,7 @@
   },
   "weapon": {
     "damageType": "naval-gun",
-    "damage": 30,
+    "damage": 54,
     "range": 12.0,
     "cooldownTicks": 40,
     "targets": [

@@ -70,7 +70,7 @@ public class PowerTests
 
     private Rts.Sim.World.Unit BarracksUp(W x)
     {
-        x.Step(new[] { new PlaceBuildingCommand(x.Sim.Tick, 0, "coalition-barracks", At(8, 5)) });
+        x.Step(new[] { new PlaceBuildingCommand(x.Sim.Tick, 0, "coalition-barracks", At(9, 5)) });
         for (var i = 0; i < 400; i++) x.Step(); // 20s construction done
         return x.Units.Units.Single(u => u.Building?.Id == "coalition-barracks");
     }
@@ -90,7 +90,7 @@ public class PowerTests
         var x = World();
         YardUp(x);
         x.Step(new[] { new PlaceBuildingCommand(x.Sim.Tick, 0, "coalition-reactor", At(12, 5)) });
-        x.Step(new[] { new PlaceBuildingCommand(x.Sim.Tick, 0, "coalition-barracks", At(8, 5)) });
+        x.Step(new[] { new PlaceBuildingCommand(x.Sim.Tick, 0, "coalition-barracks", At(9, 5)) });
         for (var i = 0; i < 500; i++) x.Step(); // both construction-complete
         // Net power = 100 (reactor) - 20 (barracks) = 80.
         Assert.Equal(80, x.Power.Net(0));
@@ -107,7 +107,7 @@ public class PowerTests
     {
         var x = World();
         YardUp(x);
-        x.Step(new[] { new PlaceBuildingCommand(x.Sim.Tick, 0, "coalition-barracks", At(8, 5)) });
+        x.Step(new[] { new PlaceBuildingCommand(x.Sim.Tick, 0, "coalition-barracks", At(9, 5)) });
         x.Step();
         // Barracks is still building: it neither draws nor shows in the ledger yet.
         Assert.Equal(0, x.Power.Draw(0));
@@ -133,7 +133,7 @@ public class PowerTests
         YardUp(x);
         // Place a barracks (power -20) without a reactor. While under construction it is
         // excluded from net power, so net power = 0 and IsLowPower = false (full rate).
-        x.Step(new[] { new PlaceBuildingCommand(x.Sim.Tick, 0, "coalition-barracks", At(8, 5)) });
+        x.Step(new[] { new PlaceBuildingCommand(x.Sim.Tick, 0, "coalition-barracks", At(9, 5)) });
         // The barracks buildTimeSeconds is 20 → 400 ticks (full rate). Under construction
         // it is excluded from net power, so it builds at full rate (400 ticks), not 800.
         // Step 399 ticks (construction complete at tick 400).
@@ -257,8 +257,8 @@ public class PowerTests
         var x = World();
         YardUp(x);
         // Place two barracks (power -20 each) without a reactor. Net power = -40 < 0.
-        x.Step(new[] { new PlaceBuildingCommand(x.Sim.Tick, 0, "coalition-barracks", At(8, 5)) });
-        x.Step(new[] { new PlaceBuildingCommand(x.Sim.Tick, 0, "coalition-barracks", At(10, 5)) });
+        x.Step(new[] { new PlaceBuildingCommand(x.Sim.Tick, 0, "coalition-barracks", At(9, 5)) });
+        x.Step(new[] { new PlaceBuildingCommand(x.Sim.Tick, 0, "coalition-barracks", At(12, 5)) });
         // Both are under construction. Net power = 0 (excluded).
         Assert.Equal(0, x.Power.Net(0));
         // Step 400 ticks (both construction-complete).
@@ -266,8 +266,8 @@ public class PowerTests
         // Now net power = -40 < 0 (low power).
         Assert.True(x.Power.IsLowPower(0));
         // Train a rifleman on each barracks (same tick, same parity).
-        var b1 = x.Units.Units.Single(u => u.Building?.Id == "coalition-barracks" && u.Position.X == Fix64.FromInt(8));
-        var b2 = x.Units.Units.Single(u => u.Building?.Id == "coalition-barracks" && u.Position.X == Fix64.FromInt(10));
+        var b1 = x.Units.Units.Single(u => u.Building?.Id == "coalition-barracks" && u.Position.X == Fix64.Ratio(19, 2));
+        var b2 = x.Units.Units.Single(u => u.Building?.Id == "coalition-barracks" && u.Position.X == Fix64.Ratio(25, 2));
         var before = x.Units.Units.Count;
         x.Step(new[] { new TrainCommand(x.Sim.Tick, 0, b1.Id, "rifleman"), new TrainCommand(x.Sim.Tick, 0, b2.Id, "rifleman") });
         // b1 (id 1, odd): gate open on even ticks. b2 (id 2, even): gate open on odd ticks.

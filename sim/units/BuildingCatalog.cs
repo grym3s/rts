@@ -12,11 +12,25 @@ public sealed class BuildingCatalog
     public record PlacementParams(string Id, int Faction, string Category, int Cost, int BuildTicks, Fix64 Hp, string? Prereq, int Power,
         int FootprintW = 1, int FootprintH = 1, string Name = "", bool RequiresShore = false,
         Fix64 MarkRadius = default, bool ConscriptionHall = false, int OilIncome = 0, bool Restorable = false,
-        string Description = "", Weapon? Gun = null, Rts.Sim.World.Abilities? Ability = null)
+        string Description = "", Weapon? Gun = null, Rts.Sim.World.Abilities? Ability = null, Fix64? OwnSight = null)
     {
+        /// <summary>A defense sees as far as it shoots unless `stats.sight` says otherwise (coastal guns see less);
+        /// unarmed buildings still provide baseline line of sight around their footprint.</summary>
+        public Fix64 Sight => OwnSight ?? Gun?.Range ?? DefaultSight(Category);
         /// <summary>T25: naval and offshore buildings stand on water (shipyards, sea platforms).</summary>
         public bool OnWater => Category is "naval" or "offshore";
     }
+
+    /// <summary>Baseline fog-of-war sight radius (cells) for buildings that declare neither `stats.sight`
+    /// nor a weapon range.</summary>
+    public static Fix64 DefaultSight(string category) => Fix64.FromInt(category switch
+    {
+        "construction-yard" => 12,
+        "tech" => 11,
+        "production" or "air" or "naval" or "superweapon" => 10,
+        "economy" or "offshore" => 9,
+        _ => 8,
+    });
 
     /// <summary>A defense's gun (content `weapon`, same shape as a unit's). Buildings without
     /// one never fire.</summary>
@@ -27,9 +41,9 @@ public sealed class BuildingCatalog
     /// (canon gives no sizes): big production/economy 3x3, support 2x2, defences 1x1.</summary>
     public static (int W, int H) DefaultFootprint(string category) => category switch
     {
-        "construction-yard" or "production" or "economy" or "naval" or "air" or "superweapon" => (3, 3),
-        "power" or "tech" or "logistics" or "offshore" => (2, 2),
-        _ => (1, 1), // defense and anything new
+        "construction-yard" or "production" or "economy" or "naval" or "air" or "superweapon" => (5, 5),
+        "power" or "tech" or "logistics" or "offshore" => (3, 3),
+        _ => (2, 2), // defense and anything new
     };
 
     /// <summary>Bottom-left cell of a w x h footprint placed at `at`: the footprint is centred
@@ -80,7 +94,8 @@ public sealed class BuildingCatalog
                         wp.TryGetProperty("targets", out var tg) ? Rts.Sim.World.Domains.ParseTargets(tg) : Rts.Sim.World.TargetMask.Ground,
                         UnitCatalog.Verb(root, "marksOnHit"))
                     : null,
-                UnitCatalog.ParseAbilities(root));
+                UnitCatalog.ParseAbilities(root),
+                root.GetProperty("stats").TryGetProperty("sight", out var st) ? Fix64.FromDouble(st.GetDouble()) : null);
         }
         return cat;
     }

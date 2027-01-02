@@ -1,14 +1,13 @@
 # Bastion UI
 
-GDScript prototype of the "Bastion UI" design canvas: main menu, skirmish setup and in-game HUD.
-It sits beside the live C# HUD (`game/ui/HudRoot.cs`) for comparison and is not wired into the game.
+The "Bastion UI" design canvas in GDScript: main menu, skirmish setup and in-game HUD. This is the game's interface since 2026-12-27.
+The older C# HUD (`game/ui/HudRoot.cs`) is still used for scripted runs and scenarios (`RTS_SCENARIO`).
 Everything builds its nodes in code, so each `.tscn` is just a root node plus a script.
 
 ## Try it
 
-Open `game/` in Godot, open `ui/bastion/main_menu/main_menu.tscn` and press **F6** (Run Current Scene).
-Main menu → Skirmish → `skirmish/skirmish_setup.tscn` → Deploy → `demo/skirmish_game.tscn` (HUD over a placeholder world).
-Esc in the match opens a pause menu with "Leave match". `main.tscn` and `project.godot` are untouched.
+Run the game (`godot --path game`, or **F5** in the editor): main menu → Skirmish → Deploy → a real match.
+Esc in the match opens the pause menu. To see the HUD with made-up numbers, open `demo/skirmish_game.tscn` and press **F6**.
 
 ## Files
 
@@ -19,6 +18,7 @@ Esc in the match opens a pause menu with "Leave match". `main.tscn` and `project
 | `main_menu/` | Main menu |
 | `skirmish/` | Skirmish setup (map preview, player slots, rules, save preset to `user://skirmish_preset.cfg`) |
 | `hud/` | In-game HUD (`CanvasLayer`) |
+| `match/` | Pause menu and result screen over a real match |
 | `demo/` | Demo match: fakes credits and a build queue so the HUD can be clicked through |
 | `art/` | Images from the design (menu backdrop, Tri-Point map, minimap, world placeholder) |
 | `fonts/` | Drop font files here (see below) |
@@ -62,8 +62,11 @@ hud.build_cancelled.connect(func(item): ...)    # right-click
 hud.command_selected.connect(func(cmd): ...)    # Move, Stop, Attack move... (M, S, A... keys)
 hud.control_group_selected.connect(func(n): ...) # 1–6
 hud.minimap_clicked.connect(func(pos): ...)     # normalised 0..1, also fires while dragging
+hud.minimap_ordered.connect(func(pos): ...)     # right-click
 hud.menu_pressed.connect(...)                   # also Esc
 ```
+
+The match itself (`../BastionHud.cs`) uses the batch versions, once per update: `set_items(...)`, `set_disabled_commands(...)`, `set_status(...)`, `set_minimap_live(texture, map_rect)`.
 
 Hotkeys: F1–F9 build items, Tab / Shift+Tab switch build tabs, 1–6 control groups, command letters as shown on the buttons.
 
@@ -72,9 +75,10 @@ The HUD's faction colour comes from `MatchConfig.local_faction()` (`match_config
 ## Still placeholder
 
 - Campaign, Multiplayer, Unit Codex and Options show a "not built yet" message.
-- Unit portraits, costs and build times show `[UNIT PORTRAIT]`, `[COST]`, `[TIME]` until game data feeds them.
+- Unit portraits: the selection panel shows the unit's icon.
+- Easy and Hard computers, teams, and three of the rule switches are greyed out until the game has them.
 - The demo scene's 1000-credit / 6-second builds are fake values just to make the queue move.
 
-## Relation to the C# HUD
+## How it is connected
 
-The live HUD is `HudRoot` fed by `HudViewModel` snapshots through `HudBridge`. This prototype's API (signals + `set_*`) maps closely onto that contract: credits/power, build options and queue progress, minimap units and camera rect, cancel and minimap pan intents. If the look is adopted, the plan is to restyle `HudRoot` in C# against the existing view model rather than wire this GDScript in.
+`BastionHud.cs` (C#) subscribes to the same `HudViewModel` snapshots and intents as `HudRoot`, calls the `set_*` functions above and turns the signals into intents and orders. The first plan was to rebuild this look in C# on `HudRoot`. Connecting the GDScript instead keeps the design exactly as drawn, in one copy.

@@ -11,7 +11,7 @@ namespace Rts.Game;
 /// an id with no GLB at all resolves to null so the renderer keeps its batched proxy mesh.
 /// Also owns faction tinting of neutral assets: materials named team_accent or
 /// coalition_plate / coalition_armor / coalition_fabric get a per-instance albedo override; a
-/// model with no tint slots falls back to tinting every surface (legacy rifleman proxy).
+/// textured model with no tint slots keeps its texture, and an untextured one is tinted all over.
 /// Part detection (Turret / Barrel / Rotor nodes) lives here so the renderer stays motion-only.</summary>
 internal static class ModelRegistry
 {
@@ -186,12 +186,23 @@ internal static class ModelRegistry
     }
 
     /// <summary>Faction colour on an instantiated model. Tints only the neutral-authored slots
-    /// (team_accent / coalition_*); if the model has none of those slots, every surface is tinted
-    /// so primitive proxies still show team colour. Returns true when named slots were tinted.</summary>
+    /// (team_accent / coalition_*); a textured model without slots keeps its own paint; any other
+    /// model has every surface tinted so primitive proxies still show team colour. Returns true when named slots were tinted.</summary>
     public static bool ApplyFactionTint(Node model, Color tint)
     {
         if (TintNamedSlots(model, tint)) return true;
+        if (HasTexture(model)) return false; // painted model: a flat colour would hide its texture
         TintAll(model, tint);
+        return false;
+    }
+
+    private static bool HasTexture(Node node)
+    {
+        if (node is MeshInstance3D { Mesh: not null } mesh)
+            for (var i = 0; i < mesh.Mesh.GetSurfaceCount(); i++)
+                if (mesh.GetActiveMaterial(i) is BaseMaterial3D { AlbedoTexture: not null }) return true;
+        foreach (var child in node.GetChildren())
+            if (HasTexture(child)) return true;
         return false;
     }
 

@@ -7,7 +7,7 @@
   "role": "scout",
   "tier": 1,
   "builtFrom": "ascendant-forge",
-  "cost": 600,
+  "cost": 700,
   "buildTimeSeconds": 10,
   "armor": "light",
   "domain": "hover",
@@ -18,7 +18,7 @@
   },
   "weapon": {
     "damageType": "autocannon",
-    "damage": 6,
+    "damage": 11,
     "range": 5.0,
     "cooldownTicks": 10,
     "targets": [

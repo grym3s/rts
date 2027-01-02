@@ -124,4 +124,68 @@ public class TransportTests
         Assert.True((adept.Position - far.Position).Length < Fix64.FromInt(4));
         Assert.Equal(GameMap.CellCenter(25, 25), stray.Position);
     }
+
+    [Fact]
+    public void Bunker_unloads_one_passenger_at_a_time_or_all_at_once()
+    {
+        var a = new Arena();
+        var bunker = a.Building("hegemony-bunker", 1, 20, 20);
+        var men = Enumerable.Range(0, 3).Select(i => a.Unit("conscript", 1, 17.5, 19.5 + i)).ToArray();
+        a.Step(Load(a, bunker, men));
+        a.RunUntil(() => men.All(m => m.Inside == bunker.Id), 200);
+        Assert.Equal(3, Rts.Sim.Transport.TransportSystem.Used(bunker, a.M.Units));
+        Assert.Equal(3, Rts.Sim.Transport.TransportSystem.Passengers(bunker, a.M.Units).Count);
+
+        // Unload just the middle conscript
+        a.Step(new UnloadCommand(a.W.Tick, 1, bunker.Id, men[1].Id));
+        Assert.Equal(bunker.Id, men[0].Inside);
+        Assert.Equal(EntityId.None, men[1].Inside);
+        Assert.Equal(bunker.Id, men[2].Inside);
+        Assert.Equal(2, Rts.Sim.Transport.TransportSystem.Used(bunker, a.M.Units));
+
+        // Unload the rest together
+        a.Step(new UnloadCommand(a.W.Tick, 1, bunker.Id));
+        Assert.All(men, m => Assert.Equal(EntityId.None, m.Inside));
+        Assert.Equal(0, Rts.Sim.Transport.TransportSystem.Used(bunker, a.M.Units));
+    }
+
+    [Fact]
+    public void Every_faction_building_provides_line_of_sight()
+    {
+        var a = new Arena();
+        foreach (var bp in a.M.BuildingsCatalog.All)
+        {
+            if (bp.Id == "neutral-bridge-hut") continue;
+            Assert.True(bp.Sight > Fix64.Zero, $"{bp.Id} has zero sight");
+        }
+        var furnace = a.Building("hegemony-furnace", 1, 10, 10);
+        var tunnel = a.Building("hegemony-tunnel-network", 1, 20, 10);
+        Assert.True(furnace.Sight >= Fix64.FromInt(8));
+        Assert.True(tunnel.Sight >= Fix64.FromInt(8));
+    }
+
+    [Fact]
+    public void Bunker_fires_with_garrison_protects_passengers_and_ejects_them_when_destroyed()
+    {
+        var a = new Arena();
+        a.Building("hegemony-furnace", 1, 6, 6);
+        var bunker = a.Building("hegemony-bunker", 1, 20, 20);
+        var man = a.Unit("conscript", 1, 18.5, 20.5);
+        a.Step(Load(a, bunker, man));
+        a.RunUntil(() => man.Inside == bunker.Id, 150);
+
+        // Both the bunker's own weapon AND the garrisoned conscript shoot at an enemy within bunker range (6)
+        var enemy = a.Unit("rifleman", 0, 24.5, 20.5);
+        enemy.Hp = Fix64.FromInt(10000);
+        a.Run(60);
+        Assert.Contains(a.Seen, e => e.Kind == SimEventKind.Shot && e.Subject == bunker.Id && e.Target == enemy.Id);
+        Assert.Contains(a.Seen, e => e.Kind == SimEventKind.Shot && e.Subject == man.Id && e.Target == enemy.Id);
+        Assert.Equal(man.MaxHp, man.Hp); // unhurt while bunker stands
+
+        // Destroying the bunker ejects garrisoned infantry alive onto the ground (now exposed to enemy fire)
+        bunker.Hp = Fix64.Zero;
+        a.Step();
+        Assert.Equal(EntityId.None, man.Inside);
+        Assert.True(man.Hp.Raw > 0);
+    }
 }
