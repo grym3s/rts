@@ -153,6 +153,10 @@ public partial class BastionHud : Node
         else _hud.Call("add_event", text, kind);
     }
 
+    /// <summary>Public hook for Main to push a HUD event-feed banner — e.g. the multiplayer desync
+    /// warning. Routes to the GDScript HUD's add_event toast.</summary>
+    public void Notify(string text, string kind = "info") => Say(text, kind);
+
     // --- every frame ---
 
     public override void _Process(double delta)

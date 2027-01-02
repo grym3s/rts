@@ -49,3 +49,20 @@ jobs:
       - run: dotnet build game/Game.csproj
       # make godot-test = headless import + boot + the SMOKE PASS gate (one source of truth).
       - run: make godot-test
+
+  determinism-windows:
+    name: cross-OS determinism (windows-latest)
+    # TODO-05 / issue #73: confirms SimWorld.StateHash() is Windows <-> Linux stable for the two
+    # pinned scenarios. Runs tools/verify-determinism.sh --check against the ubuntu-generated pins
+    # in tools/determinism-hashes.txt. The sim is fixed-point (ADR 0003, no float), so identical
+    # hashes are expected; a mismatch means a float or OS-dependent value leaked into the sim.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { lfs: true }
+      - uses: actions/setup-dotnet@v4
+        with: { global-json-file: global.json }
+      - run: dotnet restore tools/scenario/Scenario.csproj
+      - name: StateHash parity with the Linux pins
+        shell: bash
+        run: bash tools/verify-determinism.sh --check

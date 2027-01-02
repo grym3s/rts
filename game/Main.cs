@@ -312,6 +312,7 @@ public partial class Main : Node3D
             case LockstepEventKind.Desync:
                 GD.PrintErr($"DESYNC tick {e.Tick}: {e.Detail}");
                 WriteDesyncDump(e);
+                _bastion?.Notify($"⚠ DESYNC at tick {e.Tick} — peers disagree on the state hash (user://desync_{e.Tick}.json)", "danger");
                 break;
             case LockstepEventKind.PeerDropped when _driver is LockstepSession ls:
                 // The dropped peer's timeout expired: hand its side to the computer player.
