@@ -53,7 +53,8 @@ public sealed record RallyCommand(int Tick, int Faction, EntityId BuildingId, Fi
 public sealed record HarvestCommand(int Tick, int Faction, EntityId[] Units, int Vein) : Command(Tick, Faction);
 
 /// <summary>Step-1 command: take down an own finished building for part of its price
-/// (`ProductionSystem.SellRefund`). It stops working at once and is gone after `SellTicks`; no way back.</summary>
+/// (`ProductionSystem.SellRefund`). It stops working at once and is gone the same tick
+/// (`ProductionSystem.SellTicks` = 0); no way back.</summary>
 public sealed record SellCommand(int Tick, int Faction, EntityId Building) : Command(Tick, Faction);
 
 /// <summary>Step-1 command: switch an own finished building off or on. Off, it does nothing and neither
