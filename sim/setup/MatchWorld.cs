@@ -54,7 +54,7 @@ public sealed class MatchWorld
         var roster = units.Units.Select(u => u.Id).ToArray();
 
         var orders = new Dictionary<EntityId, MoveOrder>();
-        var econ = new EconomyStore();
+        var econ = new EconomyStore(scenario.TryGetProperty("startingCredits", out var sc) ? sc.GetInt32() : EconomyStore.StartingCredits);
         if (scenario.TryGetProperty("veins", out var veinsEl))
             foreach (var v in veinsEl.EnumerateArray())
             {
@@ -97,7 +97,7 @@ public sealed class MatchWorld
 
     /// <summary>The canonical tick order (sim/CONTEXT.md): AI commands join the step's input;
     /// Power; Income + oil drip; Orders; Production; Transport; Navigation; Deposit; Combat,
-    /// Bridges, Captures, Carriers, Superweapons; Despawn; Match. Economy is split so harvest is
+    /// Bridges, Captures, Repairs, Carriers, Superweapons; Despawn; Match. Economy is split so harvest is
     /// credited before spending and deposits read post-move positions.</summary>
     private void Wire()
     {
@@ -113,14 +113,15 @@ public sealed class MatchWorld
         World.Systems.Add((w, due) => Transport.TransportSystem.Step(units, orders, map, due, w.Tick, w));
         World.Systems.Add((w, due) => NavigationSystem.Step(map, units, orders));
         World.Systems.Add((w, due) => EconomySystem.DepositStep(econ, units, orders, w.Tick, map, catalog.IsRefinery));
-        World.Systems.Add((w, due) => CombatSystem.Step(units, orders, w.Tick, w, power.IsLowPower));
+        World.Systems.Add((w, due) => CombatSystem.Step(units, orders, w.Tick, w, power.IsLowPower, map));
         World.Systems.Add((w, due) => BridgeSystem.Step(bridges, map, units, orders, w.Tick, w)); // T26
         World.Systems.Add((w, due) => CaptureSystem.Step(map, units, orders, w.Tick, w, (f, id) => econ.Deposit(f, catalog.Get(id).Cost), bridges)); // T28
+        World.Systems.Add((w, due) => RepairSystem.Step(map, units, orders, due, w.Tick, power.IsLowPower));
         World.Systems.Add((w, due) => Control.Step(units, orders, w.Tick, w)); // Tri-Point rig hold-to-capture
         World.Systems.Add((w, due) => Carriers.Step(units, orders, catalog, map, w.Ids, w.Tick, w));
         World.Systems.Add((w, due) => Superweapons.SuperweaponSystem.Step(units, due, w.Tick, power.IsLowPower, w));
         World.Systems.Add((w, due) => units.DespawnDead());
-        World.Systems.Add((w, due) => Rts.Sim.Match.MatchSystem.Step(w, units, this.Match));
+        World.Systems.Add((w, due) => Rts.Sim.Match.MatchSystem.Step(w, units, this.Match, catalog, bcat, map));
         World.HashMixers.Add(units.Hash);
         World.HashMixers.Add(econ.Hash);
         World.HashMixers.Add(h => Production.ProductionStore.Hash(units, h));

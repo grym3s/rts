@@ -209,7 +209,7 @@ public class OwnedVerbsTests
         var x = World();
         var sapper = Spawn(x, "sapper", 1, 20, 20);
         var close = Spawn(x, "rifleman", 0, 22, 20);
-        var away = Spawn(x, "rifleman", 0, 26, 20);
+        var away = Spawn(x, "rifleman", 0, 29, 20); // out of the blast, and too far to shoot the conscript
         var friend = Spawn(x, "conscript", 1, 21, 20);
         var credits = x.Econ.Credits(1);
         var (closeHp, awayHp, friendHp) = (close.Hp, away.Hp, friend.Hp);

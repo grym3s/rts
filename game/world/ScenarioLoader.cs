@@ -52,6 +52,15 @@ public static class ScenarioLoader
         return new LoadedScenario(Path.GetFileNameWithoutExtension(path), path, doc.RootElement.Clone(), repoRoot);
     }
 
+    /// <summary>The same scenario with another seed. The computer players draw their plans from it, so a
+    /// skirmish needs a new one each match or every side plays the same plan every time.</summary>
+    public static LoadedScenario WithSeed(LoadedScenario loaded, ulong seed)
+    {
+        var root = System.Text.Json.Nodes.JsonNode.Parse(loaded.Scenario.GetRawText())!.AsObject();
+        root["seed"] = seed;
+        return loaded with { Scenario = JsonDocument.Parse(root.ToJsonString()).RootElement.Clone() };
+    }
+
     /// <summary>Typed map data from content/maps/<mapId>.json: width, height, rows of '.~#='.</summary>
     public sealed record MapData(int Width, int Height, string[] Rows);
 

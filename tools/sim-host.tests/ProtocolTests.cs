@@ -329,16 +329,16 @@ public class ProtocolTests
     /// Hashes pinned from CI (.github/workflows/ci.yml) and confirmed against a live
     /// scenario-runner run.</summary>
     [Theory]
-    [InlineData("chokepoint-30.json", "339a084b65dabed5")] // GRY-924 re-pin: multi-unit move arrives in formation slots + distance-aware arrival cap + closing-rate separation damping + per-layer slot reservation (was 1727e6d2adb5efb8)
+    [InlineData("chokepoint-30.json", "9dc94f5d65dabed5")] // GRY-924 re-pin: multi-unit move arrives in formation slots + distance-aware arrival cap + closing-rate separation damping + per-layer slot reservation (was 1727e6d2adb5efb8); balance re-pin: 339a084b65dabed5 -> 9dc94f5d65dabed5 (Coalition price, HP and range)
     // T29 re-pin (Rifleman marks on hit), then GRY-924 re-pin (formation slots + review fixes): skirmish-10v10, tri-point-30, counters-6v4, guard-hold, match-end
-    [InlineData("skirmish-10v10.json", "447548e13b4795ee")] // re-pinned for T05 guard -> T29 mark -> GRY-924 formation slots & review fixes (was b379d768bf134db0)
-    [InlineData("tri-point-30.json", "b65eebe44154217c")] // re-pinned for T34 fields -> T29 mark -> T28 derrick/huts/piers -> T39 2x -> Seam Radars -> GRY-924 formation slots & review fixes (was c824228e5f815702)
-    [InlineData("tri-point-skirmish.json", "be1b2938e81c256c")] // T36 skirmish start (MCV deploy + reactor); T27 re-pin: Ascendant seated, 1v1v1; T28: oil derrick, bridge huts; T28 widened piers; T39 map at 2x; Seam Radars
-    [InlineData("counters-6v4.json", "4606e8c4b1a70701")] // re-pinned for T05 guard -> T29 mark -> GRY-924 formation slots & review fixes (was d2343b13b00b679f)
-    [InlineData("guard-hold.json", "7db463f3eee66f16")] // T29 mark -> GRY-924 formation slots (was 26db13b0d757bcea)
-    [InlineData("match-end.json", "4ed77e6e18ec4dd1")] // T29 mark -> GRY-924 formation slots (was 3c7502ae4d9d4698)
-    [InlineData("economy-2h.json", "05829563b6901d19")]
-    [InlineData("produce-1t1.json", "5752e0ece297f09b")] // re-pinned for T33: 2cb5e49325482ab9 -> 5752e0ece297f09b (refinery building ships a harvester; spawns at cell centres)
+    [InlineData("skirmish-10v10.json", "af8d0ef4f3ce61ab")] // re-pinned for T05 guard -> T29 mark -> GRY-924 formation slots & review fixes (was b379d768bf134db0); balance re-pin: 447548e13b4795ee -> af8d0ef4f3ce61ab (Coalition price, HP and range)
+    [InlineData("tri-point-30.json", "8bf7c4e3c897803e")] // bigger building footprints (was 9bb071155a2d33ec); re-pinned for T34 fields -> T29 mark -> T28 derrick/huts/piers -> T39 2x -> Seam Radars -> GRY-924 formation slots & review fixes (was c824228e5f815702); balance re-pin: b65eebe44154217c -> 37047eb0167bb610 (Coalition price, HP and range) -> spotted fire; unit rules re-pin (attack-move end, arriving at a wall; was 31c781fc38201c87)
+    [InlineData("tri-point-skirmish.json", "887375e47c5ec8c4")] // bigger building footprints (was bfa027017c5ec8c4); T36 skirmish start (MCV deploy + reactor); T27 re-pin: Ascendant seated, 1v1v1; T28: oil derrick, bridge huts; T28 widened piers; T39 map at 2x; Seam Radars
+    [InlineData("counters-6v4.json", "c1a5e2647a01085c")] // re-pinned for T05 guard -> T29 mark -> GRY-924 formation slots & review fixes (was d2343b13b00b679f); balance re-pin: 4606e8c4b1a70701 -> 6b201a769739e476 (Coalition price, HP and range); unit rules re-pin (attack-move end, arriving at a wall; was 6b201a769739e476)
+    [InlineData("guard-hold.json", "7e651683b2b8b4db")] // T29 mark -> GRY-924 formation slots (was 26db13b0d757bcea); balance re-pin: 7db463f3eee66f16 -> 7e651683b2b8b4db (Coalition price, HP and range)
+    [InlineData("match-end.json", "f39573f118ec4dd1")] // T29 mark -> GRY-924 formation slots (was 3c7502ae4d9d4698); balance re-pin: 4ed77e6e18ec4dd1 -> f39573f118ec4dd1 (Coalition price, HP and range)
+    [InlineData("economy-2h.json", "851e84e5b6901d19")] // balance re-pin: 05829563b6901d19 -> 851e84e5b6901d19 (Coalition price, HP and range)
+    [InlineData("produce-1t1.json", "60f6cad7dc97e9c4")] // bigger building footprints (was 48ab0680c06805a4); re-pinned for T33: 2cb5e49325482ab9 -> 5752e0ece297f09b (refinery building ships a harvester; spawns at cell centres); balance re-pin: 5752e0ece297f09b -> 48ab0680c06805a4 (Coalition price, HP and range)
     public void Host_replay_matches_scenario_runner_golden_hash(string scenarioFile, string expectedHex)
     {
         Assert.Equal(expectedHex, ReplayThroughHost(scenarioFile).ToString("x16"));
@@ -426,7 +426,7 @@ public class ProtocolTests
         Assert.True(init.Ok, init.Error);
         var yard = init.Catalog!.Buildings.Single(b => b.Id == "coalition-construction-yard");
         Assert.Equal("Construction Yard", yard.Name);
-        Assert.Equal((3, 3), (yard.FootprintW, yard.FootprintH));
+        Assert.Equal((5, 5), (yard.FootprintW, yard.FootprintH));
         Assert.Null(yard.Prereq);
         var barracks = init.Catalog.Buildings.Single(b => b.Id == "coalition-barracks");
         Assert.Equal("coalition-construction-yard", barracks.Prereq);
@@ -460,7 +460,7 @@ public class ProtocolTests
         Assert.Equal("prereq", Ask("coalition-reactor", 9, 5).Reason);
         var yardQ = Ask("coalition-construction-yard", 5, 5);
         Assert.True(yardQ.Allowed);
-        Assert.Equal((4, 4, 3, 3), (yardQ.X, yardQ.Y, yardQ.W, yardQ.H));
+        Assert.Equal((3, 3, 5, 5), (yardQ.X, yardQ.Y, yardQ.W, yardQ.H));
         Assert.Equal("wrong_faction", Ask("hegemony-construction-yard", 5, 5).Reason);
         Assert.Equal("wrong_faction", Ask("ascendant-construction-yard", 5, 5).Reason); // was "ok": ascendant read as coalition
 
@@ -487,7 +487,7 @@ public class ProtocolTests
         // 24 x 12: land x < 12, sea x >= 12.
         var rows = string.Join(",", Enumerable.Range(0, 12).Select(_ => "\"" + new string('.', 12) + new string('~', 12) + "\""));
         var s = new SimHostSession(RepoRoot());
-        var init = Resp(s.Handle($$$"""{"protocolVersion":1,"kind":"init","scenario":{"schemaVersion":2,"seed":1,"map":{"width":24,"height":12,"terrain":[{{{rows}}}]},"units":[{"unit":"rifleman","at":[3.5,3.5]},{"unit":"cutter","at":[18.5,3.5]},{"unit":"falcon","at":[6.5,8.5]},{"unit":"skimmer","at":[4.5,9.5]}]}}"""));
+        var init = Resp(s.Handle($$$"""{"protocolVersion":1,"kind":"init","scenario":{"schemaVersion":2,"seed":1,"map":{"width":24,"height":12,"terrain":[{{{rows}}}]},"units":[{"unit":"rifleman","at":[3.5,3.5]},{"unit":"cutter","at":[18.5,3.5]},{"unit":"falcon","at":[2.5,8.5]},{"unit":"skimmer","at":[4.5,9.5]}]}}"""));
         Assert.True(init.Ok, init.Error);
         Assert.Equal(new string?[] { null, "naval", "air", "hover" }, init.State!.Units.Select(u => u.Domain).ToArray());
         Assert.Equal("naval", init.Catalog!.Units.Single(u => u.Id == "cutter").Domain);
@@ -501,8 +501,8 @@ public class ProtocolTests
         }
         Assert.True(Resp(s.Handle("""{"protocolVersion":1,"kind":"step","tick":0,"commands":[{"tick":0,"faction":0,"type":"place","building":"coalition-construction-yard","at":[8,6]}]}""")).Ok);
         Assert.Equal("water", Ask("coalition-shipyard", 5, 2).Reason);
-        Assert.Equal("shore", Ask("coalition-shipyard", 16, 6).Reason);
-        Assert.True(Ask("coalition-shipyard", 13, 6).Allowed);
+        Assert.Equal("shore", Ask("coalition-shipyard", 17, 6).Reason);
+        Assert.True(Ask("coalition-shipyard", 14, 6).Allowed);
     }
 
     // ---------- destructible bridges (T26) ----------
@@ -720,7 +720,7 @@ public class ProtocolTests
         var yard = Assert.Single(r.State!.Units); // the MCV left the roster in the same tick
         Assert.Equal("coalition-construction-yard", yard.BuildingId);
         Assert.Null(yard.DeploysTo);
-        Assert.Equal((3, 3), (yard.FootprintW, yard.FootprintH));
+        Assert.Equal((5, 5), (yard.FootprintW, yard.FootprintH));
         Assert.Equal(8.5, yard.X / 4294967296.0);
         Assert.Equal(5000, r.State.Factions![0].Credits); // deploying is free
         Assert.DoesNotContain(r.Events ?? [], e => e.Kind == "death");
@@ -790,6 +790,23 @@ public class ProtocolTests
         for (var i = 0; i < 500; i++) last = Step(t++);
         var rifle = last.State!.Units.Single(u => u.BuildingId == null && u.Faction == 0 && !u.Harvest);
         Assert.Equal((18, 18), ((int)(rifle.X >> 32), (int)(rifle.Y >> 32)));
+
+        // Switched off, the barracks draws no power; sold, it counts down and pays half its price.
+        Assert.Null(last.State.Units.Single(u => u.Id == barracks.Id).Off);
+        Step(t, $$"""[{"tick":{{t}},"faction":0,"type":"switch","building":{{barracks.Id}},"on":false}]""");
+        t++;
+        last = Step(t++);
+        Assert.True(last.State!.Units.Single(u => u.Id == barracks.Id).Off);
+        Assert.Equal(0, last.State.Factions![0].PowerDraw);
+        var credits = last.State.Factions[0].Credits;
+        last = Step(t, $$"""[{"tick":{{t}},"faction":0,"type":"sell","building":{{barracks.Id}}}]""");
+        t++;
+        Assert.InRange(last.State!.Units.Single(u => u.Id == barracks.Id).SellLeft!.Value, 50, 60);
+        var sold = false;
+        for (var i = 0; i < 70; i++) { last = Step(t++); sold |= last.Events!.Any(e => e.Kind == "sold" && e.Subject == barracks.Id); }
+        Assert.True(sold);
+        Assert.DoesNotContain(last.State!.Units, u => u.Id == barracks.Id);
+        Assert.Equal(credits + 200, last.State.Factions![0].Credits);
     }
 
     // ---------- harvest command (T38) ----------

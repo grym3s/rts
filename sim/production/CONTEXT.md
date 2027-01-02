@@ -6,8 +6,8 @@ Reads: `content/buildings` (BuildingCatalog: cost, buildTicks, prereq, category)
 (UnitCatalog: cost, buildTicks, builtFrom — THE production-graph link), map walkability, UnitStore.
 Writes: building Units (`Unit.Building` state, Structure armor, speed 0, raidable), spawned units,
 money via the spend/refund callbacks it is given. Nothing else — never touches EconomyStore directly.
-Runs at: tick step 2, after economy harvest in the same slot (`../CONTEXT.md`). Commands it consumes:
-PlaceBuilding / Train / CancelProduction / Deploy / Rally / Conscript (delivered via the due list alongside OrderSystem).
+Runs at: tick step 4 (`../CONTEXT.md`). Commands it consumes:
+PlaceBuilding / Train / CancelProduction / Deploy / Rally / Conscript / Sell / Switch (delivered via the due list alongside OrderSystem).
 Conscription (T29, Hegemony, `docs/factions/owned-verbs.md`): `ConscriptCommand` cashes in own,
 living, conscriptable units (they leave the roster at cleanup): `OwnedVerbs.Refund` = floor(cost ×
 50%) within 10 of the faction's own finished building flagged `conscriptionHall`, else 30%. A unit
@@ -16,8 +16,15 @@ within 3 (Shot / Death events), no refund. Tests: `sim/tests/OwnedVerbsTests.cs`
 Tests: `sim/tests/ProductionTests.cs`, `make test`.
 Numbers: canon lives in `docs/factions/CONTEXT.md` (timing ladders) + `docs/factions/economy.md`;
 this folder cites, never restates. Queue cap 5 is our tuning const (canon silent).
-Do NOT: add power gating (slice 2b), rally-point paths (ring scan only until the game layer
-demands otherwise) or refund-on-sell (no sell command exists).
+Do NOT: decide power here (`../power` says when a side is short; training then runs at half speed); path units (rally hands
+the order out, see Rally).
+Sell and switch (`SellCommand`, `SwitchCommand`; `CanSell`: your own finished building, never map furniture
+such as the oil rig): a sold building stops at once, returns its queue's money, lets its crew out
+(sim/transport) and after `SellTicks` (3 s) is gone with a `Sold` event and no death, paying `SellPercent`
+(50%) of its price times its share of hit points left (`SellRefund`). Shot down first it pays nothing;
+captured first it works again for its new owner. Switched off, a building does nothing (`Unit.IsDown`,
+`BuildingState.Working`): no training, shooting, mending, charging, detecting, teleporting or ore, and
+neither draws nor supplies power. It still counts as a prereq and for the build radius. Tests: `sim/tests/SellTests.cs`.
 Change impact: `map/effects/CONTEXT.md` (production row).
 Footprints (T31): each building covers `footprint: [w,h]` cells (default by category, see
 `content/CONTEXT.md`) centred on the placement cell (origin = at − w/2); placement refuses unless
@@ -26,7 +33,7 @@ at the footprint centre; a destroyed building's cells are freed at the start of 
 production step (`GameMap.ReleaseStructures`). Tests: `sim/tests/FootprintTests.cs`.
 Deploy and build radius (T32): `DeployCommand` turns a unit with `DeploysTo` (content `deploysTo`,
 the MCVs: mobile-command / foundry-crawler / seed-core) into that yard where it stands, free, the
-3x3 centred on its cell (clear but for the MCV itself; no radius); the MCV leaves the roster at
+5x5 centred on its cell (clear but for the MCV itself; no radius); the MCV leaves the roster at
 cleanup with no death event and the yard builds for its BuildTicks. `place` of anything but a
 construction yard must come within `ProductionSystem.BuildRadius` = 12 cells (6 before T39 doubled Tri-Point; naval, offshore and defense buildings reach `ForwardBuildRadius` = 18, `ReachFor(category)`) (Chebyshev, 1 =
 touching; our tuning, canon gives no number) of a footprint of the faction's own live
@@ -50,6 +57,6 @@ that deploys into one (captured, or deployed from a captured MCV); its prereq ch
 your buildings of that tree. `Trees` lists them (own first) for the host. A captured MCV deploys
 into its own tree's yard for you. `SpawnStructure` places a scenario `structures` entry (unowned map
 furniture: finished, no terrain or radius checks, must fit on the map), after the units.
-Known limits (2026-11-25): scenarios still bootstrap yards by `place` (and a player could too, for
+Known limits (2026-12-27): scenarios still bootstrap yards by `place` (and a player could too, for
 its cost); one queue per
 building; construction is not interruptible.

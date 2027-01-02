@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "id": "hegemony-watchtower",
+  "name": "Watchtower",
+  "description": "Cheap lookout tower: wide radar vision",
+  "faction": "hegemony",
+  "category": "recon",
+  "tier": 1,
+  "prereq": "hegemony-construction-yard",
+  "cost": 150,
+  "buildTimeSeconds": 6,
+  "power": -5,
+  "footprint": [
+    2,
+    2
+  ],
+  "produces": [
+    "recon"
+  ],
+  "verbs": {
+    "radarRadius": 22,
+    "lowPriority": true
+  },
+  "stats": {
+    "hp": 300,
+    "sight": 22.0
+  }
+}

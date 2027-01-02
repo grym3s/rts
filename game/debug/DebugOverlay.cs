@@ -16,6 +16,8 @@ public partial class DebugOverlay : CanvasLayer
     private readonly Label _label = new();
     private readonly Label _stats = new();
     public bool Enabled { get; private set; }
+    /// <summary>The Bastion HUD builds with F1 to F9, so the overlays move to Ctrl+F1 and Ctrl+F4.</summary>
+    public bool NeedsCtrl { get; set; }
     public bool StatsEnabled { get; private set; }
 
     public override void _Ready()
@@ -33,7 +35,7 @@ public partial class DebugOverlay : CanvasLayer
 
     public override void _UnhandledKeyInput(Godot.InputEvent @event)
     {
-        if (@event is not InputEventKey { Pressed: true, Echo: false } key) return;
+        if (@event is not InputEventKey { Pressed: true, Echo: false } key || (NeedsCtrl && !key.CtrlPressed)) return;
         if (key.Keycode == Key.F1)
         {
             Enabled = !Enabled;

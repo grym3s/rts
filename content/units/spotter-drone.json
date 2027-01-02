@@ -7,11 +7,11 @@
   "role": "scout",
   "tier": 2,
   "builtFrom": "coalition-airbase",
-  "cost": 450,
+  "cost": 350,
   "buildTimeSeconds": 15,
   "armor": "air",
   "stats": {
-    "hp": 68,
+    "hp": 83,
     "speed": 7.0,
     "sight": 13.0
   },

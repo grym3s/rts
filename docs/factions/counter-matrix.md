@@ -32,14 +32,14 @@ ADR `0005-answers-not-holes` targets ~even matchups with no capability gaps, whi
 
 | Type | Owns (strong) | Soft against | Carried by (examples) |
 |---|---|---|---|
-| **Small arms** | Infantry | Heavy, Structure, Air (—) | Rifleman, Conscript |
+| **Small arms** | Infantry | Heavy, Structure, Air (—) | Rifleman, Conscript, Guard Turret |
 | **Autocannon** | Light, Air | Heavy | Flak, Skimmer, gatling defenses |
-| **AP** | Heavy, Light | Infantry, Air (—) | MBTs, Bulwark, Guard Turret |
-| **Explosive** | Infantry, Structure | Heavy, Air (—) | artillery, grenadiers, bombers |
+| **AP** | Heavy, Light | Infantry, Air (—) | MBTs, Bulwark, Cannon Tower, Precision Turret |
+| **Explosive** | Infantry, Structure | Heavy, Air (—) | artillery, grenadiers, bombers, Artillery Tower |
 | **Missile** | Air, Heavy | Infantry | AT/AA infantry, SAM Rover, gunships |
 | **Energy** | *nothing — flat* | Structure | Ascendant (Glaive, Adept, Rift) |
 
-**Energy is the exotic flat profile (ADR 0005 identity, not a hole).** It ignores armor class — never a bonus, never a penalty (except weak siege) — so the Ascendant's damage is *reliable* where everyone else's is *situational*. It pays for that reliability in HP and cost (the Ascendant global −20% HP, ×1.2 cost) and in never landing the 1.5–1.75 spike a specialist gets. This is why the Disruptor "drains vehicles" and the Anchor "shields" rather than out-damaging: the Ascendant's edge is utility and mobility, not the multiplier.
+**Energy is the exotic flat profile (ADR 0005 identity, not a hole).** It ignores armor class — never a bonus, never a penalty (except weak siege) — so the Ascendant's damage is *reliable* where everyone else's is *situational*. It pays for that reliability in HP and cost (the Ascendant global −20% HP, ×1.4 cost) and in never landing the 1.5–1.75 spike a specialist gets. This is why the Disruptor "drains vehicles" and the Anchor "shields" rather than out-damaging: the Ascendant's edge is utility and mobility, not the multiplier.
 
 ## The matrix
 
@@ -76,9 +76,9 @@ Both reference-Part-4 rules must hold for every unit; the matrix is what makes t
 
 **Marking** (Coalition's owned verb) stacks **on top** of this matrix: a marked target takes a flat bonus multiplier from *all* Coalition sources, applied after the armor/damage cell. Precise magnitude, radius, and duration are specified in the owned-verb rules (`owned-verbs.md`, when written). The matrix is the base; Marking is a modifier on the base, and it is deniable (it stops when the target breaks the sensor's line of sight).
 
-## Post-slice extension — naval
+## Naval extension
 
-Naval adds three armor classes and two damage types (reference Part 6.6). Shown for completeness; **not yet tuning canon** — build it with the naval slice.
+Naval adds three armor classes and two damage types (reference Part 6.6). Built with the naval units; the numbers have had only computer-against-computer tuning.
 
 | Damage \ Armor | Light naval | Heavy naval | Submerged |
 |---|---|---|---|

@@ -1,6 +1,6 @@
 # sim/superweapons — Orbital Lance, Siege Cannon, Rift
 
-Owns: `SuperweaponSystem` — charging (`Unit.ChargeLeft`, from `Abilities.ChargeTicks` when the building finishes; paused while its side is low on power or the building is sabotaged), the `fire` command (only when charged: sets `StrikeAt` / `StrikeTick`, a telegraphed delay), and the strike: `StrikeDamage` to every non-neutral unit and building within `StrikeRadius`, `StrikePulses` times `PulseGapTicks` apart, through the counter matrix as Explosive. Then it charges again.
+Owns: `SuperweaponSystem` — charging (`Unit.ChargeLeft`, from `Abilities.ChargeTicks` when the building finishes; paused while its side is low on power or the building is sabotaged or switched off), the `fire` command (only when charged: sets `StrikeAt` / `StrikeTick`, a telegraphed delay), and the strike: `StrikeDamage` to every non-neutral unit and building within `StrikeRadius`, `StrikePulses` times `PulseGapTicks` apart, through the counter matrix as Explosive. Then it charges again.
 Reads: `Unit.Ability`, power (`lowPower`).
 Writes: hp of whatever the strike hits; `ChargeLeft`, `StrikeAt`, `StrikeTick`, `PulsesLeft`; events `SuperweaponFired` (subject = building, amount = delay ticks) and `Shot` / `Death` for each hit.
 Runs at: tick step 7, after captures and carriers.

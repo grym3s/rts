@@ -59,6 +59,12 @@ public partial class RenderSelfTest : Node3D
         _renderer.CaptureSnapshot(1);
         Check(_renderer.Visibility.CellVisible(5, 5), "friendly cell visible");
         Check(!_renderer.Visibility.CellVisible(40, 5), "far enemy cell not visible");
+        var visW = _renderer.Visibility.Width;
+        Check(_renderer.Visibility.LevelsBuffer[5 * visW + 5] == 255, "packed fog byte is 255 for visible cell");
+        Check(_renderer.Visibility.LevelsBuffer[5 * visW + 40] == 0, "packed fog byte is 0 for unseen cell");
+        var verBefore = _renderer.Visibility.Version;
+        _renderer.Visibility.Rebuild(_units);
+        Check(_renderer.Visibility.Version == verBefore, "fog Version stays unchanged when visibility did not change");
         Check(_renderer.Fog.FogEnabled, "fog starts enabled");
         Check(!_renderer.Visibility.IsUnitVisible(passenger, 1), "loaded friendly passenger hidden");
         // Review regression (GRY-910): alpha must be clear for visible (0.0), dim for explored
@@ -78,6 +84,7 @@ public partial class RenderSelfTest : Node3D
         _renderer.CaptureSnapshot(2);
         _renderer._Process(0.05);
         Check(_renderer.Visibility.CellVisible(8, 5), "enemy cell inside sight is visible");
+        Check(_renderer.NoticedEvents.Count == 1, "a shot in sight is noticed");
 
         // Tick 3: the enemy dies and disappears; the death cue must not throw.
         _events.Clear();
@@ -90,9 +97,12 @@ public partial class RenderSelfTest : Node3D
         // Tick 4: cloaked enemy inside sight stays hidden; marked far enemy is visible.
         _events.Clear();
         cloaked.RevealedUntilTick = 0;
+        _events.Add(new SimEvent(4, SimEventKind.Shot, new EntityId(4), new EntityId(4), Fix64.One, 1)); // far off in the fog
         _renderer.CaptureSnapshot(4);
         Check(!_renderer.Visibility.IsUnitVisible(cloaked, 4), "cloaked enemy hidden without detector");
         Check(_renderer.Visibility.IsUnitVisible(marked, 4), "marked enemy visible through fog");
+        Check(_renderer.NoticedEvents.Count == 0, "a shot in the fog is neither drawn nor heard");
+        _events.Clear();
         _renderer._Process(0.05);
 
         // Low frame with real hulls: vehicle-radius units are batched, not animated.
@@ -344,9 +354,11 @@ public partial class RenderSelfTest : Node3D
             "hegemony-refinery resolves to an installed GLB via the refinery fallback");
         Check(ModelRegistry.ResolveBuilding("neutral-oil-derrick") != null,
             "neutral-oil-derrick resolves to an installed GLB via the derrick/oil fallback");
-        Check(ModelRegistry.Resolve("miner") == ModelRegistry.SceneFor("collector") &&
-              ModelRegistry.Resolve("cultivator") == ModelRegistry.SceneFor("collector"),
-            "miner and cultivator resolve to the collector harvester GLB");
+        // a unit uses its own GLB once Drive has one, else its stand-in
+        static bool OwnOr(string id, string standIn) =>
+            ModelRegistry.Resolve(id) == (ModelRegistry.SceneFor(id) ?? ModelRegistry.SceneFor(standIn));
+        Check(OwnOr("miner", "collector") && OwnOr("cultivator", "collector"),
+            "miner and cultivator resolve to their own GLB or the collector harvester");
 
         // Regression: naval siege-barge resolves to gunboat (not lancer-mbt); lancer infantry
         // resolves to rifleman (not lancer-mbt); engineer/sapper/weaver resolve cleanly;
@@ -359,12 +371,10 @@ public partial class RenderSelfTest : Node3D
             "siege-barge resolves to gunboat, not lancer-mbt");
         Check(ModelRegistry.Resolve("lancer-mbt") == lancerTankScene,
             "lancer-mbt resolves to lancer-mbt");
-        Check(ModelRegistry.Resolve("lancer") == riflemanScene,
-            "coalition lancer infantry resolves to rifleman, not tank");
-        Check(ModelRegistry.Resolve("engineer") == ModelRegistry.SceneFor("engineer") &&
-              ModelRegistry.Resolve("sapper") == ModelRegistry.SceneFor("conscript") &&
-              ModelRegistry.Resolve("weaver") == ModelRegistry.SceneFor("adept"),
-            "engineer/sapper/weaver resolve to faction engineer/infantry GLBs");
+        Check(OwnOr("lancer", "rifleman") && ModelRegistry.Resolve("lancer") != lancerTankScene,
+            "coalition lancer infantry resolves to its own GLB or rifleman, not tank");
+        Check(OwnOr("engineer", "rifleman") && OwnOr("sapper", "conscript") && OwnOr("weaver", "adept"),
+            "engineer/sapper/weaver resolve to their own or faction engineer/infantry GLBs");
         foreach (var bid in new[] { "coalition-shipyard", "hegemony-shipyard", "hegemony-helipad", "hegemony-siege-cannon" })
         {
             var bScene = ModelRegistry.ResolveBuilding(bid);
@@ -386,7 +396,7 @@ public partial class RenderSelfTest : Node3D
             new UnitProfile(0, Fix64.FromInt(150), Fix64.FromInt(6), Fix64.Zero, Fix64.Zero, 0,
                 ArmorClass.Light, Domain: MoveDomain.Land, TypeId: "ifv"));
         Check(UnitRenderer.SceneForUnit(navalUnit) != riflemanScene, "naval ship never falls back to rifleman");
-        Check(UnitRenderer.SceneForUnit(subUnit) == null, "submarine resolves to batched hull proxy, not rifleman");
+        Check(UnitRenderer.SceneForUnit(subUnit) == ModelRegistry.SceneFor("silent"), "submarine resolves to its own GLB or the hull proxy, not rifleman");
         Check(UnitRenderer.SceneForUnit(hoverUnit) != riflemanScene, "hovercraft never falls back to rifleman");
         Check(UnitRenderer.SceneForUnit(lightVehicle) != riflemanScene, "light vehicle never falls back to rifleman");
 
@@ -405,6 +415,19 @@ public partial class RenderSelfTest : Node3D
             new UnitProfile(0, Fix64.FromInt(300), Fix64.FromInt(7), Fix64.FromInt(20), Fix64.FromInt(6), 8,
                 ArmorClass.Structure, Domain: MoveDomain.Land, TypeId: "coalition-guard-turret"));
         turretBuilding.Building = new Rts.Sim.Production.BuildingState { Id = "coalition-guard-turret", ConstructionRemaining = 0 };
+
+        // switched off: a dark film over the model, gone again when it is on
+        _renderer.CaptureSnapshot(13);
+        _renderer._Process(0.05);
+        bool Filmed() => _renderer.ViewForTest(11) is { } v
+            && v.Model.FindChildren("*", nameof(GeometryInstance3D), true, false).Any(n => n is GeometryInstance3D { MaterialOverlay: not null });
+        Check(!Filmed(), "a working building has no dark film");
+        turretBuilding.Building.Off = true;
+        _renderer._Process(0.05);
+        Check(Filmed(), "a building that is switched off is drawn dark");
+        turretBuilding.Building.Off = false;
+        _renderer._Process(0.05);
+        Check(!Filmed(), "and bright again once it is on");
 
         lancerTank.TargetId = new EntityId(4); // marked enemy far east at (40, 5)
         lancerTank.CooldownRemaining = 5;

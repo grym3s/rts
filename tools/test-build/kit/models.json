@@ -1,0 +1,494 @@
+[
+{
+"id": "adept",
+"drive": "1QBp3u0qjC1TnKy96Ibo2P6GA8agmgd5T",
+"path": "game/assets/adept/adept.glb",
+"size": 119908
+},
+{
+"id": "bastion-gunship",
+"drive": "1tFgAyjrlpz-FGwhd28bwec7zjsQWuOe0",
+"path": "game/assets/bastion-gunship/bastion-gunship.glb",
+"size": 105304
+},
+{
+"id": "bulwark",
+"drive": "1nxEkIzFLCEJdChN5T8jt48SR2DFsFiYw",
+"path": "game/assets/bulwark/bulwark.glb",
+"size": 97384
+},
+{
+"id": "coalition-construction-yard",
+"drive": "1WO0UiqqkxFsIR-sIXZ7RNPZZcuk2saj9",
+"path": "game/assets/coalition-construction-yard/coalition-construction-yard.glb",
+"size": 43708
+},
+{
+"id": "coalition-guard-turret",
+"drive": "1mPtNphJ4bZOkhWjle4FNzr6Gt6eT84Kv",
+"path": "game/assets/coalition-guard-turret/coalition-guard-turret.glb",
+"size": 64908
+},
+{
+"id": "coalition-refinery",
+"drive": "1KBBBkKmI5_f3UXdrOnrXZApinjDKOaEe",
+"path": "game/assets/coalition-refinery/coalition-refinery.glb",
+"size": 75684
+},
+{
+"id": "collector",
+"drive": "1Pb5AaktCfqBCMb0B_pe_IYo6umvrFIsB",
+"path": "game/assets/collector/collector.glb",
+"size": 47744
+},
+{
+"id": "conscript",
+"drive": "1ruUgXTaJW0nzgVyYv-Q4PCxYtBULeIU0",
+"path": "game/assets/conscript/conscript.glb",
+"size": 163740
+},
+{
+"id": "engineer",
+"drive": "17yYKTBH84kK-ofiZJLQ8CqCOfuQZgdXw",
+"path": "game/assets/engineer/engineer.glb",
+"size": 144780
+},
+{
+"id": "flak-track",
+"drive": "1nRyAdA415Xc6ICethjbQtiVdjM_47ED3",
+"path": "game/assets/flak-track/flak-track.glb",
+"size": 75632
+},
+{
+"id": "foundry-crawler",
+"drive": "140yEtnWvWfS46Oo2FTT3KSLzf0WyN_zZ",
+"path": "game/assets/foundry-crawler/foundry-crawler.glb",
+"size": 117216
+},
+{
+"id": "ghost",
+"drive": "1rWgy2ple8dClbo5JPkd-TJ-2rKU3g0SP",
+"path": "game/assets/ghost/ghost.glb",
+"size": 161476
+},
+{
+"id": "glaive",
+"drive": "1HyIjm7CWgXN_Vsg985t4dTf5jwqkyHNw",
+"path": "art/export/ASCENDANT/VEHICLES/glaive/the glaive 3d model-animated.glb",
+"size": 133892112
+},
+{
+"id": "grenadier",
+"drive": "1Lf5JW9YUfHpiMHilmyT1JhU4v_2RP7lm",
+"path": "game/assets/grenadier/grenadier.glb",
+"size": 139288
+},
+{
+"id": "gunboat",
+"drive": "1ZL1MAaUEqw4irgDFSQppkIDkQ6p4W9jh",
+"path": "game/assets/gunboat/gunboat.glb",
+"size": 112896
+},
+{
+"id": "ifv",
+"drive": "1rZrZHWnPQxyA_XTpKhVhVluPLEvCEu2m",
+"path": "game/assets/ifv/ifv.glb",
+"size": 105404
+},
+{
+"id": "lancer-mbt",
+"drive": "1wIZ_qA5oCPgxzKJt2UQ6B5ycYoSGA1ig",
+"path": "game/assets/lancer-mbt/lancer-mbt.glb",
+"size": 64916
+},
+{
+"id": "marksman",
+"drive": "1HXtJ4FljZs9s0rGZAC_njX0d1stKh2pY",
+"path": "game/assets/marksman/marksman.glb",
+"size": 136584
+},
+{
+"id": "mobile-command",
+"drive": "1HdZkm8jtkWHrjFMX2W04VouggPUyBGtl",
+"path": "game/assets/mobile-command/mobile-command.glb",
+"size": 82376
+},
+{
+"id": "rifleman",
+"drive": "1lGeARPOAdkNfJysZKRV1WQhcI7FpGUpb",
+"path": "game/assets/rifleman/rifleman.glb",
+"size": 135368
+},
+{
+"id": "rocket-barrage",
+"drive": "1oM6bBK621h9n4iVLT0CQH8p0xJRDWXWI",
+"path": "game/assets/rocket-barrage/rocket-barrage.glb",
+"size": 107232
+},
+{
+"id": "seed-core",
+"drive": "1neN-Xr1Ug4df69VK5LCtq7cxtqe0Z5WJ",
+"path": "game/assets/seed-core/seed-core.glb",
+"size": 127348
+},
+{
+"id": "sentinel",
+"drive": "1XtpewHBCoxW6oT8sm30wn3Kc4BFqtPOB",
+"path": "game/assets/sentinel/sentinel.glb",
+"size": 140308
+},
+{
+"id": "shock-trooper",
+"drive": "1hchF2VmNg7BG14W8IB_o_PLArrA_llM6",
+"path": "game/assets/shock-trooper/shock-trooper.glb",
+"size": 150504
+},
+{
+"id": "vanguard",
+"drive": "1M5U2BoGJzW7J68nfwh6oUCrfj_zijhJX",
+"path": "game/assets/vanguard/vanguard.glb",
+"size": 73968
+},
+{
+"id": "vanguard-jet",
+"drive": "1yf0oCjKtVSOcyullZXbu_HZw9-SqgzPP",
+"path": "game/assets/vanguard-jet/vanguard-jet.glb",
+"size": 128696
+},
+{
+"id": "wraith",
+"drive": "1YGdpnwrAlh63xZORPZp9_wENbX_S1BmA",
+"path": "art/export/ASCENDANT/AIR FORCE/wraith/Wraith gunship-animated.glb",
+"size": 107671104
+},
+{
+"id": "aegis",
+"drive": "1u8rwyZmcVoNMW0af-SqCmm9c-iPqkkEt",
+"path": "art/export/aegis/aegis.glb",
+"size": 112932
+},
+{
+"id": "breacher",
+"drive": "10NKqGkL0e2GmAWHxYSSzqtcrKSIniKeI",
+"path": "art/export/breacher/breacher.glb",
+"size": 145564
+},
+{
+"id": "comms-rig",
+"drive": "1OIG2unGOFUbVsj8r3V_dlMBNE8IvIKF4",
+"path": "art/export/comms-rig/comms-rig.glb",
+"size": 89508
+},
+{
+"id": "cutter",
+"drive": "18kYijia7Nj9Rf7Kt49Jv17R5UYX_GqC-",
+"path": "art/export/cutter/cutter.glb",
+"size": 107132
+},
+{
+"id": "falcon",
+"drive": "1xqlENDhwsV0oZG6-1xpp4K-o-GL7799A",
+"path": "art/export/falcon/falcon.glb",
+"size": 68968
+},
+{
+"id": "hawk",
+"drive": "12urfAFYbyc0UQrB1EZAxYclKFe_AftH_",
+"path": "art/export/hawk/hawk.glb",
+"size": 105020
+},
+{
+"id": "lancer",
+"drive": "1IScy1aFnAnvvipm6Tx0xeVQ4hdj8GpFH",
+"path": "art/export/lancer/lancer.glb",
+"size": 136528
+},
+{
+"id": "landing-ship",
+"drive": "1O_j3_4_H04Ws6fXeuYWJ3vo0qJ-NigdA",
+"path": "art/export/landing-ship/landing-ship.glb",
+"size": 125448
+},
+{
+"id": "longbow",
+"drive": "10DzB38gtLOTUTUfH7PrCPxfJz01aAdvh",
+"path": "art/export/longbow/longbow.glb",
+"size": 140360
+},
+{
+"id": "missile-rover",
+"drive": "14H4TuEB8_6fCTsJjyy2a0Yp-g_MRght4",
+"path": "art/export/missile-rover/missile-rover.glb",
+"size": 106412
+},
+{
+"id": "operative",
+"drive": "18WEuStWKmObV193dC-1shfIvgRgreKK6",
+"path": "art/export/operative/operative.glb",
+"size": 138196
+},
+{
+"id": "precision-battery",
+"drive": "1wIhaALhVNOugaM6FEznySbOyQOLO9687",
+"path": "art/export/precision-battery/precision-battery.glb",
+"size": 110676
+},
+{
+"id": "recon-buggy",
+"drive": "1ZU5Qtx2Z3lRm3Sn2oShfLKTghBdph63B",
+"path": "art/export/recon-buggy/recon-buggy.glb",
+"size": 83696
+},
+{
+"id": "resonator",
+"drive": "1zQa70F8tycgCSRLUqsZYjoFoXYWcDubs",
+"path": "art/export/resonator/resonator.glb",
+"size": 161060
+},
+{
+"id": "rifleman-v2",
+"drive": "1x3wArwBaicLIffQGa6dBv6_bs2VbC2S-",
+"path": "art/export/rifleman-v2/rifleman_v2.glb",
+"size": 2151684
+},
+{
+"id": "sam-rover",
+"drive": "1v6UXACnQT2-WpyBcPN6DnX1Qx5dxcer4",
+"path": "art/export/sam-rover/sam-rover.glb",
+"size": 66724
+},
+{
+"id": "seer",
+"drive": "1AnA6g0GT2iZv4CQ8sA60D7Np2Bx0WtHe",
+"path": "art/export/ASCENDANT/INFANTRY/seer/Ascendant sniper-animated.glb",
+"size": 25212148
+},
+{
+"id": "sever",
+"drive": "1okY7AQkt92xnUBAZqczmZxc111JJhuzs",
+"path": "art/export/ASCENDANT/NAVY/sever/Sever destroyer -  textured-animated.glb",
+"size": 137298728
+},
+{
+"id": "silent",
+"drive": "1jqhC1ZVlHLSOc4E6mok3lSosl9gHmuQq",
+"path": "art/export/silent/silent.glb",
+"size": 71880
+},
+{
+"id": "skimmer",
+"drive": "1kGz0haK0ENqcJtXtp7lqmxO20G9LD9H0",
+"path": "art/export/skimmer/skimmer.glb",
+"size": 113344
+},
+{
+"id": "vulture",
+"drive": "19WMaBQX8Q1nx0ZlWdrh2p4Te5JZsBTTI",
+"path": "art/export/vulture/vulture.glb",
+"size": 57620
+},
+{
+"id": "warden",
+"drive": "1XVQp2HsHFKwY8907VmV1Mc0q45txtEOe",
+"path": "art/export/ASCENDANT/NAVY/warden/Anti air - textured - warden-animated.glb",
+"size": 141616232
+},
+{
+"id": "eye",
+"drive": "19bmW7kJifm_9qVW4bH1B6hmPsv6yz-5c",
+"path": "art/export/ASCENDANT/AIR FORCE/eye/Scout eye-animated.glb",
+"size": 110774680
+},
+{
+"id": "singularity",
+"drive": "1xP1xpq1OMtacLEdr2XsoaAgSEl5NMFFi",
+"path": "art/export/ASCENDANT/AIR FORCE/singularity/Singularity-animated.glb",
+"size": 103923444
+},
+{
+"id": "disruptor",
+"drive": "1qh8KUquBrvBo5yZBCfCJe6obLfwQw8DG",
+"path": "art/export/ASCENDANT/INFANTRY/disruptor/Disrupt our 1-animated.glb",
+"size": 160118504
+},
+{
+"id": "mindbender",
+"drive": "1FLGi-TytjByDB1r-BNYVv_zjCxAQxbyJ",
+"path": "art/export/ASCENDANT/INFANTRY/mindbender/Mind Bender (2)-animated.glb",
+"size": 20415292
+},
+{
+"id": "oracle",
+"drive": "1josWkn2RUaL7a8-nEFjUG7FWOFTVYZTQ",
+"path": "art/export/ASCENDANT/INFANTRY/oracle/Ascedant comando-animated.glb",
+"size": 25991024
+},
+{
+"id": "skyward",
+"drive": "1PODKPHOg-teSmrdoIXa4DjVZC5a9xN7E",
+"path": "art/export/ASCENDANT/INFANTRY/skyward/Ascendant AA-animated.glb",
+"size": 21090256
+},
+{
+"id": "weaver",
+"drive": "16qNDYGxg5bU2LFSl9dANl449CH53UfN8",
+"path": "art/export/ASCENDANT/INFANTRY/weaver/Weaver (1)-animated.glb",
+"size": 17584032
+},
+{
+"id": "nest",
+"drive": "1pm8d5qUpxRod_O0jukffj0tz11akFM9y",
+"path": "art/export/ASCENDANT/NAVY/nest/Nest carrier - textured-animated.glb",
+"size": 142894940
+},
+{
+"id": "rift-hull",
+"drive": "1oNorngI0V7Qv55raiLa6T2EUq6Ko8M9b",
+"path": "art/export/ASCENDANT/NAVY/rift-hull/Rifthull artillery - textured-animated.glb",
+"size": 144149468
+},
+{
+"id": "ripple",
+"drive": "1-mLo7HgdwnfAfgProOYUj3K2MThVezcr",
+"path": "art/export/ASCENDANT/NAVY/ripple/Ripple - textured-animated.glb",
+"size": 142379488
+},
+{
+"id": "anchor",
+"drive": "1RkjG7736gzmvjT9T9iaOuPjhGPbMjyMK",
+"path": "art/export/ASCENDANT/VEHICLES/anchor/Anchor-animated.glb",
+"size": 125785936
+},
+{
+"id": "lance-platform",
+"drive": "1gOxfBGrNcSuikvVveVNr4r6BxVW8ZlzY",
+"path": "art/export/ASCENDANT/VEHICLES/lance-platform/ANti-tank-animated.glb",
+"size": 20124448
+},
+{
+"id": "rift-lance",
+"drive": "1Uq-OP5QpXyihP7pDqL1PGrnc2jHH55WZ",
+"path": "art/export/ASCENDANT/VEHICLES/rift-lance/rift lance 3d model (1)-animated.glb",
+"size": 128806684
+},
+{
+"id": "incendiary",
+"drive": "1YEVmkUyoxcGJJozHO5SrSet7dabYQo5V",
+"path": "art/export/HEGEMONY/INFANTRY/incendiary/incendiary.glb",
+"size": 155412
+},
+{
+"id": "sapper",
+"drive": "1zgLn8AIdfQOm_UzLex1thM3mRAUBCNVa",
+"path": "art/export/HEGEMONY/INFANTRY/sapper/sapper.glb",
+"size": 181332
+},
+{
+"id": "sharpshooter-team",
+"drive": "1G-zKNjNPMVkl6YLMSC3WYS8EZdg7Dys4",
+"path": "art/export/HEGEMONY/INFANTRY/sharpshooter-team/sharpshooter-team.glb",
+"size": 197328
+},
+{
+"id": "miner",
+"drive": "1y9dXrxz8QLUCSKQgZT-PxQaaVmPdHAnC",
+"path": "art/export/HEGEMONY/VEHICLES/miner/miner.glb",
+"size": 129052
+},
+{
+"id": "scout-halftrack",
+"drive": "1GYqoPwcpYLwXOVKCqVsw02rvrMeA0Ubc",
+"path": "art/export/HEGEMONY/VEHICLES/scout-halftrack/scout-halftrack.glb",
+"size": 110316
+},
+{
+"id": "hegemony-bunker",
+"drive": "1DJqBiQ2WrQLZLXcw35vb5NV5aVp-b7oL",
+"path": "art/export/HEGEMONY/BUILDINGS/bunker defensive structure 3d model.glb",
+"size": 197744304
+},
+{
+"id": "hegemony-conscription-hall",
+"drive": "1eGJi6yXEyj8-6C46RqSDpfdtOOUoCI8w",
+"path": "art/export/HEGEMONY/BUILDINGS/conscription hall 3d model.glb",
+"size": 193764076
+},
+{
+"id": "hegemony-construction-yard",
+"drive": "1DLsi6Bslh8cGPvIJnH5gD36cmkhFiKlR",
+"path": "art/export/HEGEMONY/BUILDINGS/construction yard 3d model (1).glb",
+"size": 195258060
+},
+{
+"id": "hegemony-flak-cannon",
+"drive": "12fi0_E1JHbzxtXCvQxE4ZIf601OCqb2o",
+"path": "art/export/HEGEMONY/BUILDINGS/flak cannon 3d model (1).glb",
+"size": 192594092
+},
+{
+"id": "hegemony-furnace",
+"drive": "12XEZlYVEBfxovsMui_1H6Ib4M4QbTzC6",
+"path": "art/export/HEGEMONY/BUILDINGS/furnace power generator 3d model.glb",
+"size": 193652732
+},
+{
+"id": "hegemony-shipyard",
+"drive": "1O6e44udY5tWi9ZWOd9RbmKM0JhzvT-vR",
+"path": "art/export/HEGEMONY/BUILDINGS/shipyard production 3d model.glb",
+"size": 196243568
+},
+{
+"id": "hegemony-shore-gun",
+"drive": "1EPI4GcsLwFS-seMwSgPQLbyC1wQB1alp",
+"path": "art/export/HEGEMONY/BUILDINGS/shore gun 3d model.glb",
+"size": 190089368
+},
+{
+"id": "hegemony-tunnel-network",
+"drive": "1IGZW0WOTnh89xck07HUrc0t7VbsitxC7",
+"path": "art/export/HEGEMONY/BUILDINGS/tunnel network 3d model.glb",
+"size": 195467664
+},
+{
+"id": "hegemony-cannon-tower",
+"drive": "1mhtQONppNG7LdHFwF0nksMJJqNBgRSyk",
+"path": "art/export/HEGEMONY/cannon tower 3d model.glb",
+"size": 192113080
+},
+{
+"id": "hegemony-helipad",
+"drive": "1LvmgVD1Kr-pfe3E9wHGL4pF6SqYOKU7I",
+"path": "art/export/HEGEMONY/helipad production facility 3d model.glb",
+"size": 196845452
+},
+{
+"id": "hegemony-refinery",
+"drive": "1KDKYG6eLa_TKwy0H_sW-FBII9OGSMTHI",
+"path": "art/export/HEGEMONY/refinery industrial 3d model.glb",
+"size": 204107676
+},
+{
+"id": "hegemony-sea-platform",
+"drive": "12R91B5NhjmRJdSIFtdhdAMtBWwuMTr6Q",
+"path": "art/export/HEGEMONY/sea platform 3d model.glb",
+"size": 196671624
+},
+{
+"id": "hegemony-siege-cannon",
+"drive": "1kgSHE4o6iGT6r0ri5NJJ-aRGCEYcwabu",
+"path": "art/export/HEGEMONY/siege cannon 3d model.glb",
+"size": 187909480
+},
+{
+"id": "hegemony-spotlight-bunker",
+"drive": "1afsdBorFMqeGfzThho8gjECi6NHyk1C-",
+"path": "art/export/HEGEMONY/spotlight bunker 3d model.glb",
+"size": 190329532
+},
+{
+"id": "hegemony-war-academy",
+"drive": "1j5uJ_0H2mvO_xUfIp98O-hJpKII5756q",
+"path": "art/export/HEGEMONY/war academy 3d model.glb",
+"size": 193597788
+}
+]

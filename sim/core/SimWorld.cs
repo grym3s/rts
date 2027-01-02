@@ -24,6 +24,8 @@ public enum SimEventKind
     SuperweaponFired,
     /// <summary>Unit Subject teleported, or left a tunnel, at holder / node Target.</summary>
     Teleported,
+    /// <summary>Building Subject was sold and is gone (no Death event); its owner Faction got Amount credits.</summary>
+    Sold,
 }
 
 /// <summary>Something that happened during a tick, for the presentation layer / replay consumers.

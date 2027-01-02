@@ -31,7 +31,7 @@ Tasks marked **[blocks others]** hold up later work. Tasks tagged *.NET only* ca
 Each task gets a scenario in `content/scenarios/`. New behaviour gets its replay hash pinned in CI.
 
 - [x] **T05 [blocks others] Enemy behaviour: hold, chase, return.** Enemies hold position, chase anything that comes in range, then return to their spot. *Done on `feat/t05-guard-behaviour`: leash 1.5 × sight, applies to both sides, scenario `guard-hold`.*
-- [x] **T06 [blocks others] Win and lose condition.** Win when every enemy is dead, lose when all your units are. Needs a new sim event that the host passes on. *Done on `feat/t06-t09-match-events`: `sim/match/`, host `state.match` and a `match_end` event; Unreal shows a placeholder VICTORY / DEFEAT message until T19.*
+- [x] **T06 [blocks others] Win and lose condition.** Win when every enemy is dead, lose when all your units are (since 27 December 2026 a side that has had a base loses when it has no building and nothing to build one with, ADR 0008). Needs a new sim event that the host passes on. *Done on `feat/t06-t09-match-events`: `sim/match/`, host `state.match` and a `match_end` event; Unreal shows a placeholder VICTORY / DEFEAT message until T19.*
 - [x] **T07 Restart a match.** The host refuses a second `init` (`already_initialized`). Either add a reset or have Unreal relaunch the host cleanly. *Done on `feat/t07-restart-match`: host `reset` request, Ctrl+R in Unreal (relaunches the host if it died).*
 - [x] **T08 [blocks others] Demo map and 30v30 scenario.** One hand-made map with blocked cells and chokepoints, plus a 30v30 scenario file. Pin its replay hash in CI. *Done 2026-11-24 on `feat/tri-point-map`: Tri-Point, water version, 30v30 T1 combined arms.*
 - [x] **T09 [blocks others] Richer sim events.** Events only carry (tick, subject, target). Health bars and effects need damage amounts and deaths, so this is a sim contract change first, then the host protocol. *Done on `feat/t06-t09-match-events`: `shot` (damage amount) and `death` (killer, faction) events through the host.*
@@ -113,8 +113,14 @@ Our rifleman (1.8 cells/s) and 0.3-cell unit radius are close to SC2's own scale
 
 ## After the demo (not in scope)
 
-- Economy and production polish beyond T30–T38 (sell, repair, superweapons, tech tiers).
-- Power, the other factions and fog of war.
+> **2026-12-27:** most of this list got built early: selling, repairs, superweapons, tech tiers, power, all three factions, and fog of war (drawn by the game; the sim has none). Computer opponents play in the Godot game since the same day. What is still missing for the demo itself: T21 (a human play-test), T22's second machine and T24 on real Windows. Current picture: `docs/current-state.md`.
+
+- [x] Economy and production polish beyond T30–T38 (sell, repair, superweapons, tech tiers).
+- **Sell and switch off buildings** (asked for 2026-12-26):
+  - [x] **Sell:** `SellCommand`, HUD button and Delete. Gone after 3 seconds for half its price, less if damaged.
+  - [x] **Switch off / on:** `SwitchCommand`, HUD button and P. An off building does nothing, uses no power and is drawn dark.
+  - [x] **The computer's turtle sells turrets for its last push** (after Sell): once it can tell the enemy has no money and no army left, some walls are worth more as tanks. It keeps enough to stop a raid (3 turrets). Rules in `sim/ai/CONTEXT.md`.
+- [x] Power, the other factions and fog of war.
 - **Multiplayer (lockstep).** Nothing to build now: the tick-stamped, faction-tagged Commands, fixed-point maths and pinned replay hashes keep it possible. Two things will need changing when it starts:
   - Unreal assumes the player is faction 0 and stamps each order with the current tick, but lockstep needs orders stamped a few ticks ahead (input delay).
   - Cross-OS determinism (Windows vs Linux) has never been checked. Run one scenario on both machines and compare hashes.

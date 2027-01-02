@@ -7,7 +7,7 @@
   "role": "basic-infantry",
   "tier": 1,
   "builtFrom": "ascendant-manifold",
-  "cost": 125,
+  "cost": 150,
   "buildTimeSeconds": 5,
   "armor": "infantry",
   "stats": {
@@ -17,7 +17,7 @@
   },
   "weapon": {
     "damageType": "energy",
-    "damage": 8,
+    "damage": 14,
     "range": 3.0,
     "cooldownTicks": 12,
     "targets": [

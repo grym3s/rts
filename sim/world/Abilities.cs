@@ -16,9 +16,18 @@ public sealed record Abilities
     /// <summary>Rift Node / Lance / Hull: each shot also hits every enemy on the line out to full range.</summary>
     public bool LineDamage { get; init; }
 
+    /// <summary>Shell weapons (Cannon Tower, Artillery Tower): each shot also hurts enemies within this
+    /// many cells of the target, full at the centre down to half at the edge.</summary>
+    public Fix64 SplashRadius { get; init; }
+    /// <summary>Artillery Tower: can't fire at anything closer than this.</summary>
+    public Fix64 MinRange { get; init; }
+
     // ---- economy (sim/economy) ----
     /// <summary>Cultivator (Wellspring): what it harvests is never taken from the field.</summary>
     public bool NeverDepletes { get; init; }
+    /// <summary>Harvester: credits per full load and per tick at the field (0 = the baseline in EconomySystem).</summary>
+    public int HarvestLoad { get; init; }
+    public int HarvestRate { get; init; }
 
     // ---- support (sim/combat Support) ----
     /// <summary>Anchor / Warden: allies within ShieldRadius take ShieldPercent less damage (no stacking).
@@ -29,6 +38,15 @@ public sealed record Abilities
     /// <summary>Field Repair: heals other allied units (not buildings) within HealRadius.</summary>
     public Fix64 HealRadius { get; init; }
     public Fix64 HealPerTick { get; init; }
+
+    /// <summary>Weaver: its aura heals infantry only, and stops while it has a repair job.</summary>
+    public bool HealsInfantryOnly { get; init; }
+    /// <summary>Fixer, Repair Tower: mends the most hurt friendly vehicle or building within MendRadius,
+    /// one at a time (RepairSystem). On an armed building only while it is switched to repairing.</summary>
+    public Fix64 MendRadius { get; init; }
+    public Fix64 MendPerTick { get; init; }
+    /// <summary>Fixer: with no order it drives away from armed enemies it sees.</summary>
+    public bool Flees { get; init; }
 
     // ---- infiltrators (sim/combat CaptureSystem) ----
     /// <summary>Operative: a capture job on an enemy building shuts it down for SabotageTicks (consumed).</summary>
@@ -58,12 +76,16 @@ public sealed record Abilities
     // ---- stealth and detection (sim/combat Stealth) ----
     /// <summary>Cloaked unless an enemy detector is near (or it fired in the last RevealTicks).</summary>
     public bool Stealth { get; init; }
+    /// <summary>Marksman: a stealth unit that any enemy this close sees without a detector (0 = only detectors do).</summary>
+    public Fix64 RevealRadius { get; init; }
     /// <summary>Mindbender: cloaks friendly units within CloakRadius (and itself).</summary>
     public Fix64 CloakRadius { get; init; }
     /// <summary>Spotlight Bunker / Scout Halftrack: reveals cloaked enemies within DetectRadius.</summary>
     public Fix64 DetectRadius { get; init; }
-    /// <summary>Seam Radar: its owner sees this far around it (vision only: fog is presentation).</summary>
+    /// <summary>Seam Radar / Lookout Towers: its owner sees this far around it (vision only: fog is presentation).</summary>
     public Fix64 RadarRadius { get; init; }
+    /// <summary>Lookout towers: unarmed vision-only structures that enemies only auto-target when no higher-priority target is available.</summary>
+    public bool LowPriority { get; init; }
 
     // ---- hold-to-capture (sim/combat Control) ----
     /// <summary>Tri-Point rig: a side with the majority of units within HoldRadius takes it over time.</summary>

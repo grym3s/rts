@@ -6,6 +6,7 @@
 *.json text
 *.md text
 *.sh text eol=lf
+*.bat text eol=crlf
 # binaries via LFS
 *.png filter=lfs diff=lfs merge=lfs -text
 *.jpg filter=lfs diff=lfs merge=lfs -text

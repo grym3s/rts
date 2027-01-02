@@ -52,6 +52,19 @@ public class NavigationTests
     }
 
     [Fact]
+    public void A_unit_sent_right_up_against_a_wall_arrives_as_near_as_its_body_fits()
+    {
+        var map = EmptyMap();
+        map.BlockRect(4, 6, 8, 7);
+        var (world, units, orders, _) = Build(map);
+        var u = units.Spawn(world.Ids.Next(), new FixVec2(Fix64.Ratio(11, 2), C(1)), C(4), Fix64.Ratio(3, 5));
+        var spot = new FixVec2(Fix64.Ratio(11, 2), Fix64.Ratio(59, 10)); // a tenth of a cell from the wall
+        for (var t = 0; t < 120; t++) world.Step(t == 0 ? new Command[] { new MoveCommand(0, 0, new[] { u.Id }, spot, false) } : Array.Empty<Command>());
+        Assert.False(orders.ContainsKey(u.Id));
+        Assert.True((u.Position - spot).Length <= Fix64.One);
+    }
+
+    [Fact]
     public void Two_units_head_on_never_end_overlapping()
     {
         var map = EmptyMap();
@@ -290,5 +303,31 @@ public class NavigationTests
         Assert.Equal(ha.Count, hb.Count);
         for (var i = 0; i < ha.Count; i++) Assert.Equal(ha[i], hb[i]);
         Assert.Equal(wa.Tick, wb.Tick);
+    }
+
+    [Fact]
+    public void CanReach_tracks_walls_bridges_and_domains()
+    {
+        var map = new GameMap(12, 12);
+        // Split land with a vertical river at x=5 and a single bridge at (5,5)
+        for (var y = 0; y < 12; y++)
+            map.SetTerrain(5, y, y == 5 ? Terrain.Bridge : Terrain.Water);
+
+        Assert.True(map.CanReach(1, 5, 9, 5, MoveDomain.Land));
+        Assert.NotNull(Pathfinding.FindPath(map, (1, 5), (9, 5), MoveDomain.Land));
+
+        // Collapse bridge -> land regions split immediately; naval & hover & air still pass
+        var bridge = new[] { (5, 5) };
+        map.SetBridgeIntact(bridge, intact: false);
+        Assert.False(map.CanReach(1, 5, 9, 5, MoveDomain.Land));
+        Assert.Null(Pathfinding.FindPath(map, (1, 5), (9, 5), MoveDomain.Land));
+        Assert.True(map.CanReach(5, 1, 5, 9, MoveDomain.Naval));
+        Assert.True(map.CanReach(1, 5, 9, 5, MoveDomain.Hover));
+        Assert.True(map.CanReach(1, 5, 9, 5, MoveDomain.Air));
+
+        // Repair bridge -> land reconnects immediately
+        map.SetBridgeIntact(bridge, intact: true);
+        Assert.True(map.CanReach(1, 5, 9, 5, MoveDomain.Land));
+        Assert.NotNull(Pathfinding.FindPath(map, (1, 5), (9, 5), MoveDomain.Land));
     }
 }

@@ -6,7 +6,7 @@ const UIStyle := preload("res://ui/bastion/ui_style.gd")
 const MatchConfig := preload("res://ui/bastion/match_config.gd")
 
 const MAIN_MENU_SCENE := "res://ui/bastion/main_menu/main_menu.tscn"
-const GAME_SCENE := "res://ui/bastion/demo/skirmish_game.tscn"
+const GAME_SCENE := "res://main.tscn"
 const PRESET_PATH := "user://skirmish_preset.cfg"
 var BG_TEXTURE: Texture2D = UIStyle.art("menu_bg.png")
 var MAP_TEXTURE: Texture2D = UIStyle.art("tripoint_map.jpg")
@@ -14,9 +14,12 @@ var MAP_TEXTURE: Texture2D = UIStyle.art("tripoint_map.jpg")
 const FACTION_CHOICES := ["Coalition", "Hegemony", "Ascendant", "Random"]
 const WHO_OPTIONS := [
 	["You", "Open", "Closed"],
-	["AI · Hard", "AI · Normal", "AI · Easy", "Open", "Closed"],
-	["AI · Normal", "AI · Hard", "AI · Easy", "Open", "Closed"],
+	["AI · Normal", "AI · Easy", "AI · Hard", "Open", "Closed"],
+	["AI · Normal", "AI · Easy", "AI · Hard", "Open", "Closed"],
 ]
+# Shown but greyed out: the computer has one strength so far.
+const NOT_YET := ["AI · Easy", "AI · Hard"]
+const NOT_YET_TIP := "Not in the game yet"
 const TEAM_OPTIONS := ["None", "1", "2", "3"]
 const CREDIT_OPTIONS := ["Standard", "Low", "High"]
 const SPEED_OPTIONS := ["Normal", "Slow", "Fast"]
@@ -44,12 +47,18 @@ var _slot_dot: ColorRect
 var _credits_select: OptionButton
 var _speed_select: OptionButton
 var _toast: PanelContainer
+var _map_img: TextureRect
+var _map_rig: Panel
+var _map_pins: Array = []
+var _map_title: Label
+var _map_subtitle: Label
 
 
 func _ready() -> void:
 	UIStyle.apply_design_scale(self)
 	theme = UIStyle.get_ui_theme()
 	_load_preset()
+	MatchConfig.sanitize()
 	_build_background()
 
 	var root := VBoxContainer.new()
@@ -170,25 +179,29 @@ func _build_map_section() -> Control:
 	frame.add_theme_stylebox_override("panel", UIStyle.box(Color("#0A2238"), UIStyle.LINE_3, 1))
 	col.add_child(frame)
 
+	var cur_map: Dictionary = MatchConfig.current_map()
 	var img := TextureRect.new()
-	img.texture = MAP_TEXTURE
+	img.texture = UIStyle.art(cur_map["art"])
 	img.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	img.stretch_mode = TextureRect.STRETCH_SCALE
-	img.tooltip_text = "Tri-Point: three islands with harbours, joined by causeways through three small seam islands, around a central lagoon with an oil rig"
+	img.tooltip_text = cur_map["tooltip"]
 	frame.add_child(UIStyle.full_rect(img))
+	_map_img = img
 
 	# Oil rig
 	var rig := Panel.new()
 	var rig_box := UIStyle.box(Color(0.024, 0.035, 0.047, 0.9), Color.WHITE, 2)
 	rig_box.set_corner_radius_all(17)
 	rig.add_theme_stylebox_override("panel", rig_box)
-	UIStyle.place(rig, Vector2(363, 321), Vector2(34, 34))
+	UIStyle.place(rig, cur_map["rig"], Vector2(34, 34))
 	rig.tooltip_text = "Contested oil rig"
 	var rig_icon := UIStyle.icon_rect("rig", Color.WHITE, 18, 2.0)
 	rig.add_child(UIStyle.full_rect(rig_icon))
 	frame.add_child(rig)
+	_map_rig = rig
 
-	for p in PINS:
+	_map_pins.clear()
+	for p in cur_map["pins"]:
 		var pin := Panel.new()
 		var pin_box := UIStyle.box(Color(0.024, 0.035, 0.047, 0.88), UIStyle.TEXT_3, 1)
 		pin_box.set_corner_radius_all(14)
@@ -198,11 +211,13 @@ func _build_map_section() -> Control:
 		pin.tooltip_text = p[2]
 		pin.add_child(UIStyle.full_rect(UIStyle.icon_rect(p[1], UIStyle.TEXT, 16, 2.0)))
 		frame.add_child(pin)
+		_map_pins.append(pin)
 
 	# Start markers (coloured per slot, refreshed in _refresh_row)
-	for i in START_SPOTS.size():
+	var starts: Array = cur_map["starts"]
+	for i in starts.size():
 		var m := Panel.new()
-		var spot: Vector2 = START_SPOTS[i]
+		var spot: Vector2 = starts[i]
 		UIStyle.place(m, spot - Vector2(19, 19), Vector2(38, 38))
 		var n := UIStyle.title(str(i + 1), 20, UIStyle.INK, 0)
 		n.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -236,15 +251,17 @@ func _build_map_section() -> Control:
 	var names := VBoxContainer.new()
 	names.add_theme_constant_override("separation", 4)
 	names.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	names.add_child(UIStyle.title(MatchConfig.map_name, 34, UIStyle.TEXT, 2))
-	names.add_child(UIStyle.caption("Large · 3 players · Naval", 14, UIStyle.TEXT_3, 1))
+	_map_title = UIStyle.title(cur_map["name"], 34, UIStyle.TEXT, 2)
+	_map_subtitle = UIStyle.caption(cur_map["subtitle"], 14, UIStyle.TEXT_3, 1)
+	names.add_child(_map_title)
+	names.add_child(_map_subtitle)
 	name_row.add_child(names)
 	var change := Button.new()
 	change.text = "Change map"
 	change.custom_minimum_size = Vector2(0, 44)
 	change.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	change.add_theme_font_size_override("font_size", 14)
-	change.pressed.connect(func(): _toast_msg("Tri-Point is the only map so far."))
+	change.pressed.connect(_cycle_map)
 	name_row.add_child(change)
 	col.add_child(name_row)
 
@@ -374,6 +391,9 @@ func _build_player_row(i: int) -> Control:
 	var opts: Array = WHO_OPTIONS[i] if i < WHO_OPTIONS.size() else WHO_OPTIONS[2]
 	for o in opts:
 		who.add_item(o)
+		if NOT_YET.has(o):
+			who.set_item_disabled(who.item_count - 1, true)
+			who.set_item_tooltip(who.item_count - 1, NOT_YET_TIP)
 	who.select(maxi(opts.find(p["who"]), 0))
 	who.item_selected.connect(func(idx: int):
 		MatchConfig.players[i]["who"] = opts[idx]
@@ -395,8 +415,9 @@ func _build_player_row(i: int) -> Control:
 		fb.tooltip_text = fname
 		fb.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		fb.pressed.connect(func():
-			MatchConfig.players[i]["faction"] = fname
-			_refresh_row(i)
+			MatchConfig.choose_faction(i, fname)
+			for k in MatchConfig.players.size():
+				_refresh_row(k)
 		)
 		group.add_child(fb)
 		buttons.append(fb)
@@ -416,6 +437,8 @@ func _build_player_row(i: int) -> Control:
 	for t in TEAM_OPTIONS:
 		team.add_item(t)
 	team.select(clampi(int(p["team"]), 0, 3))
+	team.disabled = true
+	team.tooltip_text = "Teams: " + NOT_YET_TIP.to_lower()
 	team.item_selected.connect(func(idx: int): MatchConfig.players[i]["team"] = idx)
 	row.add_child(team)
 
@@ -423,30 +446,16 @@ func _build_player_row(i: int) -> Control:
 	var colour := Button.new()
 	colour.custom_minimum_size = Vector2(44, 44)
 	colour.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	colour.pressed.connect(func(): _next_colour(i))
 	row.add_child(colour)
 	row_data["colour_button"] = colour
 	return card
 
 
-func _next_colour(i: int) -> void:
-	var used := []
-	for p in MatchConfig.players:
-		used.append(int(p["colour_index"]))
-	var n: int = int(MatchConfig.players[i]["colour_index"])
-	for _step in UIStyle.PLAYER_COLOURS.size():
-		n = (n + 1) % UIStyle.PLAYER_COLOURS.size()
-		if not used.has(n):
-			break
-	MatchConfig.players[i]["colour_index"] = n
-	_refresh_row(i)
-
-
 func _refresh_row(i: int) -> void:
 	var r: Dictionary = _rows[i]
 	var p: Dictionary = MatchConfig.players[i]
-	var pc: Array = UIStyle.PLAYER_COLOURS[int(p["colour_index"])]
-	var colour: Color = pc[1]
+	# A side's colour is its faction's: the game can't recolour units yet.
+	var colour: Color = UIStyle.faction(p["faction"])["accent"] if p["faction"] != "Random" else UIStyle.TEXT
 
 	var badge: Panel = r["badge"]
 	badge.add_theme_stylebox_override("panel", UIStyle.box(colour, Color(0, 0, 0, 0), 0, 10))
@@ -484,7 +493,7 @@ func _refresh_row(i: int) -> void:
 	cb.add_theme_stylebox_override("hover", UIStyle.box(colour.lightened(0.15), UIStyle.INK, 2))
 	cb.add_theme_stylebox_override("pressed", cbox)
 	cb.add_theme_stylebox_override("hover_pressed", cbox)
-	cb.tooltip_text = "Player %d colour: %s. Click to change" % [i + 1, pc[0]]
+	cb.tooltip_text = "Each faction has its own colour"
 
 
 func _refresh_status() -> void:
@@ -586,6 +595,10 @@ func _toggle_cell(id: String, text: String) -> Control:
 	row.add_child(sw)
 	cell.add_child(row)
 
+	if not MatchConfig.LIVE_RULES.has(id):
+		sw.disabled = true
+		sw.tooltip_text = "Always on: turning it off is " + NOT_YET_TIP.to_lower()
+		cell.modulate.a = 0.6
 	_rule_toggles[id] = {"state": state, "track": track, "knob": knob}
 	sw.pressed.connect(func():
 		MatchConfig.rules[id] = not bool(MatchConfig.rules.get(id, false))
@@ -666,8 +679,29 @@ func _deploy() -> void:
 	UIStyle.goto(self, GAME_SCENE)
 
 
+func _cycle_map() -> void:
+	var m: Dictionary = MatchConfig.cycle_map()
+	_map_img.texture = UIStyle.art(m["art"])
+	_map_img.tooltip_text = m["tooltip"]
+	_map_title.text = m["name"]
+	_map_subtitle.text = m["subtitle"]
+	UIStyle.place(_map_rig, m["rig"], Vector2(34, 34))
+	var pins: Array = m["pins"]
+	for i in mini(_map_pins.size(), pins.size()):
+		var pin: Panel = _map_pins[i]
+		var p: Array = pins[i]
+		UIStyle.place(pin, (p[0] as Vector2) - Vector2(14, 14), Vector2(28, 28))
+		pin.tooltip_text = p[2]
+	var starts: Array = m["starts"]
+	for i in mini(_rows.size(), starts.size()):
+		if _rows[i].has("start_marker"):
+			UIStyle.place(_rows[i]["start_marker"], (starts[i] as Vector2) - Vector2(19, 19), Vector2(38, 38))
+	_toast_msg("Map: %s" % m["name"])
+
+
 func _save_preset() -> void:
 	var cfg := ConfigFile.new()
+	cfg.set_value("skirmish", "map_id", MatchConfig.map_id)
 	cfg.set_value("skirmish", "players", MatchConfig.players)
 	cfg.set_value("skirmish", "starting_credits", MatchConfig.starting_credits)
 	cfg.set_value("skirmish", "game_speed", MatchConfig.game_speed)
@@ -682,6 +716,7 @@ func _load_preset() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(PRESET_PATH) != OK:
 		return
+	MatchConfig.map_id = cfg.get_value("skirmish", "map_id", MatchConfig.map_id)
 	var players = cfg.get_value("skirmish", "players", null)
 	if players is Array and players.size() == MatchConfig.players.size():
 		MatchConfig.players = players

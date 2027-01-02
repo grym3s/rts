@@ -7,7 +7,7 @@
   "role": "artillery",
   "tier": 3,
   "builtFrom": "ascendant-forge",
-  "cost": 1200,
+  "cost": 1375,
   "buildTimeSeconds": 26,
   "armor": "light",
   "stats": {
@@ -17,11 +17,11 @@
   },
   "weapon": {
     "damageType": "energy",
-    "damage": 40,
-    "range": 14.0,
+    "damage": 60,
+    "range": 16.0,
     "cooldownTicks": 80,
     "targets": [
-      "ground"
+      "ground", "sea"
     ]
   },
   "verbs": {

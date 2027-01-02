@@ -63,6 +63,8 @@ if (doc.TryGetProperty("commands", out var cmds))
             "bridge" => new BridgeCommand(tick, faction, unitIds, c.GetProperty("bridge").GetInt32()),
             "phase" => new PhaseCommand(tick, faction, unitIds),
             "conscript" => new ConscriptCommand(tick, faction, unitIds),
+            "sell" => new SellCommand(tick, faction, new EntityId(c.GetProperty("building").GetInt32())),
+            "switch" => new SwitchCommand(tick, faction, new EntityId(c.GetProperty("building").GetInt32()), c.GetProperty("on").GetBoolean()),
             "rally" => new RallyCommand(tick, faction, new EntityId(c.GetProperty("building").GetInt32()),
                 new FixVec2(Fix64.FromDouble(c.GetProperty("at")[0].GetDouble()), Fix64.FromDouble(c.GetProperty("at")[1].GetDouble()))),
             var t => throw new InvalidDataException($"unknown command type '{t}'")

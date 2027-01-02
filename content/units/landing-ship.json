@@ -7,11 +7,11 @@
   "role": "sea-transport",
   "tier": 2,
   "builtFrom": "coalition-shipyard",
-  "cost": 1050,
+  "cost": 825,
   "buildTimeSeconds": 30,
   "armor": "light-naval",
   "stats": {
-    "hp": 360,
+    "hp": 440,
     "speed": 3.5,
     "sight": 8.0
   },
