@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using Godot;
+using Rts.Game.Net;
 using Rts.Game.Ui;
 using Rts.Game.World;
 using Rts.Sim.Core;
@@ -35,7 +36,7 @@ public partial class Main : Node3D
     private MatchState _match = null!;
     private PowerStore _power = null!;
     private readonly Dictionary<EntityId, MoveOrder> _orders = new();
-    private readonly List<Command> _outbox = new();
+    private ITurnDriver _driver = null!;
     private double _accumulator;
     private double _simMs; // ms spent in the last step (smoothed)
     private double _stepMs; // ms spent in sim Step only (smoothed)
@@ -114,6 +115,13 @@ public partial class Main : Node3D
         _match = match.Match;
         _power = match.Power;
         foreach (var kv in match.Orders) _orders[kv.Key] = kv.Value;
+
+        // Single-player turn driver. A multiplayer match replaces this with a LockstepSession
+        // via NetLobby.MatchStarted before the first step (see OnMatchStarted below).
+        _driver = new LocalTurnDriver();
+        // A multiplayer match created its LockstepSession in the NetLobby autoload before this
+        // scene loaded; adopt it as the turn driver and wire desync / peer-drop handling.
+        if (GetNodeOrNull<NetLobby>("/root/NetLobby") is { Session: { } mp }) HookLockstep(mp);
 
         var landmarks = new List<Vector2>();
         if (!_lineup)
@@ -241,7 +249,7 @@ public partial class Main : Node3D
             Camera = camera,
             Visibility = _renderer.Visibility,
             SelectedIds = () => _selection.Selected,
-            Emit = c => _outbox.Add(c),
+            Emit = c => _driver.Submit(c),
             LocalFactionChanged = OnLocalFactionChanged,
             UiSound = PlayHudSound,
         };
@@ -282,9 +290,45 @@ public partial class Main : Node3D
     /// <summary>OrdersInput orders: queue the Command and acknowledge it audibly.</summary>
     private void IssueOrder(Command c)
     {
-        _outbox.Add(c);
+        _driver.Submit(c);
         if (c is AttackCommand or AttackMoveCommand) _audio.PlayAttackConfirm();
         else _audio.PlayOrderAck();
+    }
+
+    /// <summary>Adopt a multiplayer LockstepSession as the turn driver and subscribe to its
+    /// desync and peer-drop events. Called from _Ready when the NetLobby autoload already holds a
+    /// session (the lobby started the match before this scene loaded).</summary>
+    private void HookLockstep(LockstepSession session)
+    {
+        _driver = session;
+        session.Event += OnLockstepEvent;
+        GD.Print($"Main: lockstep multiplayer driver adopted ({session.PeerCount} peers)");
+    }
+
+    private void OnLockstepEvent(LockstepEvent e)
+    {
+        switch (e.Kind)
+        {
+            case LockstepEventKind.Desync:
+                GD.PrintErr($"DESYNC tick {e.Tick}: {e.Detail}");
+                WriteDesyncDump(e);
+                break;
+            case LockstepEventKind.PeerDropped when _driver is LockstepSession ls:
+                // The dropped peer's timeout expired: hand its side to the computer player.
+                var faction = ls.FactionOf(e.PeerId);
+                _world.Ai.Add(faction);
+                GD.Print($"peer {e.PeerId} timed out — AI takes over faction {faction}");
+                break;
+        }
+    }
+
+    /// <summary>Dump the disagreeing hashes to user://desync_&lt;tick&gt;.json for post-mortem.</summary>
+    private void WriteDesyncDump(LockstepEvent e)
+    {
+        var path = $"user://desync_{e.Tick}.json";
+        using var f = FileAccess.Open(path, FileAccess.ModeFlags.Write);
+        f?.StoreString($"{{\"tick\": {e.Tick}, \"peer\": {e.PeerId}, \"hashes\": \"{e.Detail}\"}}\n");
+        GD.Print($"desync dump: {path}");
     }
 
     private void PlayHudSound(string kind)
@@ -541,7 +585,7 @@ public partial class Main : Node3D
         if (OS.GetEnvironment("RTS_SHOTS_CLOSE").Length > 0)
         {
             foreach (var u in _units.Units)
-                yield return (u.Building?.Id ?? u.TypeId, UnitRenderer.ToWorld(u.Position.X, u.Position.Y) + Vector3.Up,
+                yield return (u.Building?.Id ?? u.TypeId ?? string.Empty, UnitRenderer.ToWorld(u.Position.X, u.Position.Y) + Vector3.Up,
                     u.Armor is ArmorClass.Infantry ? 6f : u.Armor is ArmorClass.HeavyNaval ? 26f : u.Armor is ArmorClass.Air or ArmorClass.LightNaval ? 14f : 10f);
             yield break;
         }
@@ -613,8 +657,9 @@ public partial class Main : Node3D
         var startVeins = _econ.Veins.Count;
         for (var i = 0; i < 900; i++)
         {
-            _sim.Step(_outbox);
-            _outbox.Clear();
+            var due = _driver.CommandsDue(_sim.Tick);
+            _sim.Step(due);
+            _driver.AfterStep(_sim.Tick, _sim.StateHash());
         }
         var tickAdvanced = _sim.Tick > startTick;
         // every computer side has unpacked its base and started building
@@ -647,12 +692,16 @@ public partial class Main : Node3D
         var steps = 0;
         while (_accumulator >= step && steps < MaxSimStepsPerFrame)
         {
+            // Lockstep gate: in multiplayer the sim only steps once every peer's bundle for this
+            // tick has arrived. Locally ReadyFor is always true, so single-player is unchanged.
+            if (!_driver.ReadyFor(_sim.Tick)) break;
             steps++;
             _accumulator -= step;
             var isLastStep = _accumulator < step || steps == MaxSimStepsPerFrame;
             stepSw.Start();
-            _sim.Step(_outbox);
-            _outbox.Clear();
+            var due = _driver.CommandsDue(_sim.Tick);
+            _sim.Step(due);
+            _driver.AfterStep(_sim.Tick, _sim.StateHash());
             stepSw.Stop();
 
             snapSw.Start();

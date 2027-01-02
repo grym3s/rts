@@ -10,6 +10,10 @@ config/name="RTS"
 run/main_scene="res://boot.tscn"
 config/features=PackedStringArray("4.7", "C#", "Forward Plus")
 
+[autoload]
+
+NetLobby="*res://net/NetLobby.cs"
+
 [dotnet]
 
 project/assembly_name="Game"

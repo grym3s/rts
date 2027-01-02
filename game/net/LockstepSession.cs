@@ -1,3 +1,6 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
 using Rts.Sim.Core;
 
 namespace Rts.Game.Net;
@@ -49,6 +52,9 @@ public sealed class LockstepSession : ITurnDriver
     /// <summary>How long a dropped peer's side keeps waiting before Main takes it over with the AI.</summary>
     public const int DefaultDropTimeoutTicks = 200; // 10 s at 20 tps
 
+    /// <summary>Total peers in the session (including this one), reported by the transport.</summary>
+    public int PeerCount => _transport.PeerCount;
+
     private readonly ITurnTransport _transport;
     private readonly Func<int, int> _peerFaction;
     private readonly int _inputDelay;
@@ -75,6 +81,10 @@ public sealed class LockstepSession : ITurnDriver
     public event Action<LockstepEvent>? Event;
 
     public int Tick => _tick;
+
+    /// <summary>The faction a peer id controls (lobby slot mapping). Used for AI takeover when a
+    /// peer drops, and by Main to label desyncs.</summary>
+    public int FactionOf(int peerId) => _peerFaction(peerId);
 
     /// <summary>True while the match is paused waiting for a dropped peer's timeout to expire.</summary>
     public bool Paused => _dropCountdown >= 0;

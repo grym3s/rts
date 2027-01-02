@@ -7,6 +7,7 @@ const MatchConfig := preload("res://ui/bastion/match_config.gd")
 signal campaign_requested(faction: String)
 
 const SKIRMISH_SCENE := "res://ui/bastion/skirmish/skirmish_setup.tscn"
+const MULTIPLAYER_SCENE := "res://ui/bastion/multiplayer/multiplayer_lobby.tscn"
 var BG_TEXTURE: Texture2D = UIStyle.art("menu_bg.png")
 
 var _toast: Label
@@ -176,7 +177,7 @@ func _build_left_column() -> void:
 	var items := [
 		["01", "Campaign", func(): _toast_msg("Campaign missions aren't built yet.")],
 		["02", "Skirmish", func(): UIStyle.goto(self, SKIRMISH_SCENE)],
-		["03", "Multiplayer", func(): _toast_msg("Multiplayer isn't built yet.")],
+		["03", "Multiplayer", func(): UIStyle.goto(self, MULTIPLAYER_SCENE)],
 		["04", "Unit Codex", func(): _toast_msg("The Unit Codex isn't built yet.")],
 		["05", "Options", func(): _toast_msg("Options aren't built yet.")],
 		["06", "Quit", func(): get_tree().quit()],
